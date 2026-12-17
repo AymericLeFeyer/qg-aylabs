@@ -8,7 +8,7 @@ import { addUsage, choices, getAsk, recentAsks, saveAsk, usageSince } from './db
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
 import { ROUTER_MODEL, fresh, parseRouting, routingPrompt } from '../shared/routing.ts';
-import type { Ask, AskCard, Turn } from '../shared/types.ts';
+import type { Ask, AskCard, Turn, Working } from '../shared/types.ts';
 
 const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
 const HISTORY = z.array(z.object({
@@ -27,13 +27,28 @@ export function webHistory(except?: string): Turn[] {
   return fresh(turns);
 }
 
+/** Les réponses en train de s'écrire (en mémoire : un redémarrage du serveur les oublie, elles aussi). */
+const inflight = new Map<string, Working>();
+/** Qui travaille en ce moment : les réponses en cours et les longs travaux (Développeur), quelle que soit l'origine. */
+export function working(now = Date.now()): Working[] {
+  const long = recentAsks(30).filter((a) => a.status === 'working' && now - Date.parse(a.at) < 3 * 3600_000).map((a) => {
+    const last = a.steps?.at(-1);
+    return { agent: a.chosen ?? a.agent ?? '', ask: a.id, text: a.text.slice(0, 160), step: last?.text ?? null, since: a.steps?.[0]?.at ?? a.at, by: last?.agent };
+  });
+  // l'étape en cours peut être celle d'un autre agent (Déployeur, Chef de projet) : il travaille aussi
+  const extra = long.filter((w) => w.by && w.by !== w.agent).map((w) => ({ ...w, agent: w.by! }));
+  return [...inflight.values(), ...long.map(({ by: _, ...w }) => w), ...extra.map(({ by: _, ...w }) => w)].filter((w) => w.agent);
+}
+
 export async function createAsk(text: string, via: Ask['via'], history: Turn[] = []): Promise<Ask> {
   if (via === 'qg' && !history.length) history = webHistory();
   const agents = team().agents;
   const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], also: [], chosen: null, status: 'routed', via };
   try {
     const { system, prompt } = routingPrompt(agents, choices(), ask.text, history);
-    const out = await call<{ text: string; cost?: number | null }>('think', { model: ROUTER_MODEL, system, prompt });
+    inflight.set(`${ask.id}:standard`, { agent: 'standard', ask: ask.id, text: ask.text.slice(0, 160), step: 'aiguille la demande', since: ask.at });
+    const out = await call<{ text: string; cost?: number | null }>('think', { model: ROUTER_MODEL, system, prompt })
+      .finally(() => inflight.delete(`${ask.id}:standard`));
     addUsage('standard', out.cost, ask.id);
     Object.assign(ask, parseRouting(out.text, agents.filter((a) => a.kind !== 'standard').map((a) => a.id)));
   } catch (e) {
@@ -80,6 +95,8 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
     const crew = [agent, ...(agentId === ask.agent ? (ask.also ?? []) : []).flatMap((x) => team().agents.filter((a) => a.id === x && a.reply))];
     const answers = await Promise.all(crew.map(async (a) => {
       const note = crew.length > 1 ? `\n\n(Cette demande va aussi à ${crew.filter((o) => o !== a).map((o) => o.name).join(' et ')} : réponds seulement à ta partie, sans parler du reste ni dire qui s’en occupe.)` : '';
+      const key = `${ask.id}:${a.id}`;
+      inflight.set(key, { agent: a.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
       try {
         const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
         addUsage(a.id, out.cost, ask.id);
@@ -87,7 +104,7 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
       } catch (e) {
         if (a === agent) throw e;
         return { agent: a.id, text: `(${a.name} n’a pas pu répondre : ${(e as Error).message})` };
-      }
+      } finally { inflight.delete(key); }
     }));
     const answer = answers.length > 1 ? answers.map((x) => `${crew.find((a) => a.id === x.agent)!.name} :\n${x.text}`).join('\n\n') : answers[0]!.text;
     Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer, answers: answers.length > 1 ? answers : null });
@@ -129,6 +146,7 @@ export const notify = (text: string) => call<{ sent: boolean }>('notify', { text
 
 route('GET', '/api/moteur', () => status());
 route('GET', '/api/asks', () => recentAsks());
+route('GET', '/api/working', () => working());
 
 /** Ce qu'a consommé chaque agent : ce mois-ci et le mois dernier (estimation en dollars, équivalent API). */
 route('GET', '/api/usage', () => {

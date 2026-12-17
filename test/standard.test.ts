@@ -301,3 +301,16 @@ test('Coûts : un travail enregistré par agent, rien pour un coût absent ou nu
   assert.equal(rows[0]!.agent, 'cuisinier');
   assert.deepEqual(usageSince('2999-01-01'), []);
 });
+
+test('Qui travaille : un long travail en cours (et l’agent de l’étape en cours), pas les vieux ni les finis', async () => {
+  const { saveAsk } = await import('../server/db.ts');
+  const { working } = await import('../server/asks.ts');
+  const base = { why: '', others: [], also: [], agent: 'developpeur', chosen: 'developpeur', via: 'telegram' as const };
+  const t = new Date().toISOString();
+  saveAsk({ ...base, id: 'w1', text: 'enlève la bibliothèque', at: t, status: 'working', steps: [{ at: t, agent: 'developpeur', text: 's’y met' }, { at: t, agent: 'deploiement', text: 'met en ligne' }] });
+  saveAsk({ ...base, id: 'w2', text: 'vieux', at: '2020-01-01T00:00:00Z', status: 'working' });
+  saveAsk({ ...base, id: 'w3', text: 'fini', at: t, status: 'answered' });
+  const w = working().filter((x) => x.ask.startsWith('w'));
+  assert.deepEqual(w.map((x) => x.agent).sort(), ['deploiement', 'developpeur']);
+  assert.equal(w[0]!.step, 'met en ligne');
+});

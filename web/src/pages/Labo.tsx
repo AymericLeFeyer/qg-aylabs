@@ -4,11 +4,11 @@
 // Les rôles proposés (pas encore créés) dorment à leur poste. Tant que le moteur du Mac n'est pas branché, tout est simulé.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Loader2, Maximize2, Minimize2, Pause, Play, ScrollText, Send, X } from 'lucide-react';
 import { Notice, Empty, cx } from 'vibe-design';
-import { exists, type Agent, type Ask } from '@shared/types';
+import { exists, type Agent, type Ask, type Working } from '@shared/types';
 import { api } from '@/lib/api';
 import { Composer } from '@/components/Composer';
 import { Steps, useWorking } from '@/components/Steps';
@@ -387,6 +387,9 @@ function Scene({ agents }: { agents: Agent[] }) {
   const toggleSim = () => setSimulate((v) => { try { localStorage.setItem(SIM_KEY, v ? '0' : '1'); } catch { /* navigation privée */ } return !v; });
   const { rt, events, deliver, note } = useLab(agents, simulate);
   const [working, setWorking] = useState<string[]>([]);
+  // qui travaille en ce moment, d'où que vienne la demande (Telegram, « Demander », fiche, labo)
+  const { data: busyNow = [] } = useQuery({ queryKey: ['working'], queryFn: () => api<Working[]>('/api/working'), refetchInterval: 4000 });
+  const doing = (id: string) => busyNow.find((w) => w.agent === id);
   const now = Date.now();
   const furniture = useMemo(decor, []);
   const box = useRef<HTMLDivElement>(null);
@@ -404,7 +407,7 @@ function Scene({ agents }: { agents: Agent[] }) {
   const people: Item[] = agents.map((a) => {
     const r = rt[a.id]!;
     const at = where(r, now);
-    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id)} onOpen={() => navigate(`/agents/${a.id}`)} /> };
+    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id) || !!doing(a.id)} doing={doing(a.id)} onOpen={() => navigate(`/agents/${a.id}`)} /> };
   });
   const scene = [...furniture, ...people].sort((p, q) => p.depth - q.depth);
   const busy = agents.filter((a) => rt[a.id]!.steps.length || rt[a.id]!.hostUntil).length;
@@ -460,7 +463,7 @@ function Scene({ agents }: { agents: Agent[] }) {
 }
 
 /** Un agent dans le labo : son personnage, son étiquette, sa bulle quand il parle. */
-function Bot({ agent, r, at, onOpen, working }: { agent: Agent; r: Runtime; at: Pt; onOpen: () => void; working?: boolean }): ReactNode {
+function Bot({ agent, r, at, onOpen, working, doing }: { agent: Agent; r: Runtime; at: Pt; onOpen: () => void; working?: boolean; doing?: Working }): ReactNode {
   // il travaille sur ta demande : bulle « … » à son poste
   const mood: Mood = working && r.mood !== 'walk' ? 'talk' : r.mood;
   const [sx, sy] = P(at.x, at.y);
@@ -472,6 +475,7 @@ function Bot({ agent, r, at, onOpen, working }: { agent: Agent; r: Runtime; at: 
   return (
     <g className="labo-bot cursor-pointer" onClick={onOpen} role="button" aria-label={`${agent.name}, ${agent.role}`}
       transform={`translate(${sx.toFixed(2)} ${sy.toFixed(2)})`}>
+      {doing && <title>{`${agent.name} travaille depuis ${since(doing.since)}${doing.step ? ` : ${doing.step}` : ''}\n« ${doing.text} »`}</title>}
       <g transform={`translate(${-50 * scale * (r.flip ? -1 : 1)} ${-104 * scale}) scale(${r.flip ? -scale : scale} ${scale})`}>
         <CharacterArt color={agent.color} look={agent.look} mood={mood} posture={r.posture} uid={agent.id} />
       </g>
@@ -625,4 +629,10 @@ function LabAnswer({ ask, agent, byId, working, onGo }: { ask: Ask; agent?: Agen
         )}
     </div>
   );
+}
+
+/** « 3 min », « 1 h 05 » */
+function since(at: string): string {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000));
+  return m < 1 ? 'moins d’une minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 }
