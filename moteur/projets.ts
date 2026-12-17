@@ -5,7 +5,7 @@
 // Et pour le Développeur : « fais les tâches du labo » → les tâches ouvertes du projet de ce dépôt lui sont données,
 // il dit lesquelles il a faites, le moteur les passe « fait » dans Projets.
 
-export const PROJETS_URL = (process.env.PROJETS_URL || 'https://projets.lefeyer.fr').replace(/\/$/, '');
+export const PROJETS_URL = (process.env.PROJETS_URL || 'https://projects.lefeyer.fr').replace(/\/$/, '');
 
 export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'fait'; dueDate: string | null }
 export interface ProjetProject { id: string; name: string; folder: string | null; archived: boolean }
