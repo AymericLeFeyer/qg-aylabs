@@ -156,6 +156,19 @@ export async function tasksForRepo(repo: string): Promise<{ project: ProjetProje
   return { project, tasks: items.filter((i) => i.kind === 'tache' && i.status !== 'a_verifier'), stories: items.filter((i) => i.kind === 'story') };
 }
 
+/** Le dépôt que la demande désigne par Projets : une story qu'elle nomme, sinon le nom d'un projet (« le projet QG AyLabs »). */
+export async function repoFromProjets(text: string, repos: string[]): Promise<string | null> {
+  const repoOf = (p: ProjetProject) => { const r = p.folder?.replace(/^~\/Git\//, ''); return r && repos.includes(r) ? r : null; };
+  const projets = (await listProjets()).filter((p) => !p.archived && repoOf(p));
+  const stories = (await listItems('status=open&kind=story')).filter((s) => projets.some((p) => p.id === s.projectId));
+  const story = namedStory(text, stories);
+  if (story) return repoOf(projets.find((p) => p.id === story.projectId)!);
+  // le projet au nom le plus long que la demande contient ; à égalité (« une todo dans Bonap »), c'est au modèle de trancher
+  const said = new Set(stems(text));
+  const hits = projets.map((p) => ({ p, n: stems(p.name).length })).filter(({ p, n }) => n && stems(p.name).every((w) => said.has(w))).sort((a, b) => b.n - a.n);
+  return hits.length && (hits.length === 1 || hits[0]!.n > hits[1]!.n) ? repoOf(hits[0]!.p) : null;
+}
+
 /** La liste donnée au Développeur (avec les questions déjà posées et les réponses d'Aymeric), et comment rendre compte. */
 export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[]; story?: ProjetItem | null }): string {
   const story = (id: string | null) => p.stories.find((s) => s.id === id)?.title;

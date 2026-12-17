@@ -29,7 +29,7 @@ import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parse
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
-import { PROJETS_RULES, WANTS_TASKS, namedStory, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
+import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -366,7 +366,17 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   if (!/^[\w-]{1,64}$/.test(String(ask))) throw new Error('Demande inconnue');
   const repos = listRepos();
   const carte = fs.existsSync(CARTE) ? fs.readFileSync(CARTE, 'utf8') : '';
-  const { repo, why } = parseRepo((await think({ model: 'claude-haiku-5-5', ...repoPrompt(repos, carte, String(text), history) }, 60_000)).text, repos);
+  // une story ou un projet de Projets nommé dans la demande désigne son dépôt sans hésitation ; sinon le modèle choisit
+  // (une deuxième fois si sa réponse est illisible, qu'on garde dans le journal)
+  const known = await repoFromProjets(String(text), repos).catch(() => null);
+  let { repo, why } = known ? { repo: known, why: `C’est le projet ${known} dans Projets.` } : { repo: null as string | null, why: '' };
+  for (let i = 0; !repo && i < 2; i++) {
+    const raw = (await think({ model: 'claude-haiku-5-5', ...repoPrompt(repos, carte, String(text), history) }, 60_000)).text;
+    const r = parseRepo(raw, repos);
+    ({ repo, why } = r);
+    if (!r.unreadable) break;
+    console.log(`${new Date().toISOString()} choix du dépôt illisible : ${raw.replace(/\s+/g, ' ').slice(0, 300)}`);
+  }
   if (!repo) throw new Error(why);
   if (busyRepos.has(repo)) throw new Error(`le Développeur travaille déjà dans ${repo} : attends son compte rendu`);
   await precheck(path.join(GIT, repo));

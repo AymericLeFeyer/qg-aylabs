@@ -44,10 +44,10 @@ Choisis LE dépôt où faire la modification demandée. Réponds uniquement par 
 }
 
 /** Lit le choix du dépôt ; un nom absent de la liste devient null. */
-export function parseRepo(raw: string, repos: string[]): { repo: string | null; why: string } {
+export function parseRepo(raw: string, repos: string[]): { repo: string | null; why: string; unreadable?: boolean } {
   const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
   let v: { repo?: unknown; why?: unknown };
-  try { v = JSON.parse(json); } catch { return { repo: null, why: 'Je n’ai pas compris de quelle appli il s’agit.' }; }
+  try { v = JSON.parse(json); } catch { return { repo: null, why: 'Je n’ai pas compris de quelle appli il s’agit.', unreadable: true }; }
   const repo = typeof v.repo === 'string' && repos.includes(v.repo) ? v.repo : null;
   const why = typeof v.why === 'string' ? v.why.trim().slice(0, 300) : '';
   return { repo, why: why || (repo ? '' : 'Je ne vois pas de quelle appli il s’agit : dis-moi laquelle.') };

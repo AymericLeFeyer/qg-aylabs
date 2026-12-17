@@ -338,3 +338,9 @@ test('Chantier : la story nommée est retrouvée, et « chantier » / « story �
   assert.ok(WANTS_TASKS.test('fais la story Proxmox'));
   assert.ok(!WANTS_TASKS.test('enlève la bibliothèque de la salle serveurs'));
 });
+
+test('Choix du dépôt : une réponse illisible est signalée pour être redemandée', async () => {
+  const { parseRepo } = await import('../moteur/dev.ts');
+  assert.equal(parseRepo('Je pense que c’est le QG.', ['qg-aylabs']).unreadable, true);
+  assert.deepEqual(parseRepo('{"repo":"qg-aylabs","why":"ok"}', ['qg-aylabs']), { repo: 'qg-aylabs', why: 'ok' });
+});
