@@ -380,12 +380,12 @@ export const AGENTS: AgentDef[] = [
     with: ['mecano', 'deploiement'],
   },
   {
-    id: 'diffuseur', name: 'Diffuseur', role: 'Publication et réseaux', kind: 'agent', team: 'video', color: '#f0782f',
+    id: 'diffuseur', name: 'Diffuseur', role: 'Calendrier des sorties et diffusion', kind: 'agent', team: 'video', color: '#f0782f',
     look: { hat: { kind: 'casquette-envers', color: '#f0782f' }, shirt: { color: '#f4f6fb', motif: 'logo', motifColor: '#398fba' }, shoes: '#398fba' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Programme les shorts (YouTube, Instagram, TikTok), le relais Discord et le linktree, toujours avec ta confirmation avant de publier.',
+    mission: 'Tient le calendrier des sorties : la prochaine vidéo, ce qui sort quand, les vidéos en cours et leurs dates prévues, les shorts et les posts programmés. Gère la diffusion (shorts YouTube, Instagram, TikTok, relais Discord, linktree), toujours avec ta confirmation avant de publier.',
     grants: [
-      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'brouillons de posts ; la publication reste dans Creator Studio' },
+      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'calendrier des vidéos (productions) et brouillons de posts ; la publication reste dans Creator Studio' },
     ],
     reply: { context: [
       { label: 'Posts prévus et en brouillon (Creator Studio)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/post-drafts',
@@ -395,14 +395,14 @@ export const AGENTS: AgentDef[] = [
       PLANNING,
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : ce qui sort quand (planning des vidéos et posts), textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
+    today: 'Répond sur Telegram, dans « Demander » et dans le labo : la prochaine sortie, le calendrier des vidéos et des posts, textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
     with: ['referenceur'],
   },
   {
     id: 'analyste', name: 'Analyste', role: 'Analyse business', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#1e3a8a', motif: 'rayures', motifColor: '#93c5fd' }, shoes: '#f4f6fb' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Analyse tout le business de la chaîne : audience, ce que rapporte chaque vidéo (AdSense, sponsos, affiliation, produits), marques et contrats, le planning des vidéos (prochaine sortie, vidéos en cours), ce qui reste à livrer. Te dit ce qui marche, ce qui rapporte, et où mettre ton temps.',
+    mission: 'Analyse tout le business de la chaîne : audience, ce que rapporte chaque vidéo (AdSense, sponsos, affiliation, produits), marques et contrats (ce qu’ils rapportent, ce qui reste à encaisser). Te dit ce qui marche, ce qui rapporte, et où mettre ton temps. Le calendrier des sorties (prochaine vidéo, ce qui sort quand), c’est le Diffuseur.',
     grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'stats, revenus par vidéo, sponsos, marques, produits' }],
     reply: { context: [
       { label: 'Les 30 derniers jours (audience et argent, Creator Studio ; montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={ago:30}&to={today}&granularity=week',
@@ -422,10 +422,9 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => d.map((s: any) => ({ sponso: s.label, marque: s.brandName, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt, video: s.videoTitle ?? s.productionTitle, produits: s.productsCount, valeurProduits: s.productsValueCents, exigences: s.requirements ? String(s.requirements).slice(0, 300) : null })) },
       { label: 'Produits reçus des marques (valeur en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
         pick: (d: any) => d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeur: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) })) },
-      PLANNING,
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques, produits et planning des vidéos (Creator Studio).',
+    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio).',
     with: ['comptable', 'contrats', 'referenceur'],
   },
   {
