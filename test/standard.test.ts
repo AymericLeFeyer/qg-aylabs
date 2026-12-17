@@ -72,8 +72,8 @@ test('Intendant : seules les actions permises et bien formées passent', () => {
     { title: 'Sans date' },
   ]);
   assert.deepEqual(actions.complete, ['t1']);
-  assert.deepEqual(parseActions('rien à faire', new Set()).actions, { add: [], complete: [] });
-  assert.deepEqual(parseActions('```actions\npas du json```', new Set()).actions, { add: [], complete: [] });
+  assert.deepEqual(parseActions('rien à faire', new Set()).actions, { add: [], update: [], complete: [] });
+  assert.deepEqual(parseActions('```actions\npas du json```', new Set()).actions, { add: [], update: [], complete: [] });
 });
 
 test('Intendant : la confirmation dit ce qui a vraiment été fait', () => {
@@ -109,4 +109,37 @@ test('les agents qui répondent ont de quoi lire', async () => {
     const a = AGENTS.find((x) => x.id === id)!;
     assert.ok(a.running && a.reply && a.reply.context.length > 0, id);
   }
+});
+
+import { parseActions as parseTodo, changeLabel } from '../moteur/actions.ts';
+import { parseHomelab } from '../moteur/homelab.ts';
+import { fresh, remember } from '../moteur/telegram.ts';
+import { routingPrompt as routing } from '../shared/routing.ts';
+import type { Turn } from '../shared/types.ts';
+
+test('Intendant : modifier une tâche ouverte, seulement les champs valides', () => {
+  const raw = 'Décalée.\n```actions\n{"update": [{"id": "t1", "dueDate": "2026-12-22", "duration": 45}, {"id": "inconnue", "title": "x"}, {"id": "t2", "dueDate": null}]}\n```';
+  const { text, actions } = parseTodo(raw, new Set(['t1', 't2']));
+  assert.equal(text, 'Décalée.');
+  assert.deepEqual(actions.update, [{ id: 't1', dueDate: '2026-12-22' }, { id: 't2', dueDate: null }]);
+  assert.equal(changeLabel(actions.update[0]!, '2026-12-17'), 'pour mardi 22/12');
+  assert.equal(changeLabel(actions.update[1]!, '2026-12-17'), 'sans date');
+});
+
+test('Telegram garde les 3 derniers échanges, oubliés après 12 h', () => {
+  const t = (n: number, at: string): Turn => ({ text: `q${n}`, answer: `r${n}`, agent: 'intendant', at });
+  const now = Date.parse('2026-12-17T18:00:00Z');
+  let h = [t(1, '2026-12-17T17:00:00Z'), t(2, '2026-12-17T17:10:00Z'), t(3, '2026-12-17T17:20:00Z')];
+  h = remember(h, t(4, '2026-12-17T17:59:00Z'), now);
+  assert.deepEqual(h.map((x) => x.text), ['q2', 'q3', 'q4']);
+  assert.deepEqual(fresh(h, Date.parse('2026-12-18T07:00:00Z')), []);
+  const { prompt } = routing([], [], 'modifie-la', h);
+  assert.match(prompt, /q4[\s\S]*intendant : r4[\s\S]*garde le même agent[\s\S]*modifie-la$/);
+});
+
+test('Mécano : seulement redémarrer, démarrer, redéployer des stacks connues', () => {
+  const raw = 'Je relance.\n```actions\n{"restart": ["todo", "inconnue"], "deploy": ["todo", "people"], "down": ["people"], "start": []}\n```';
+  const { text, actions } = parseHomelab(raw, new Set(['todo', 'people']));
+  assert.equal(text, 'Je relance.');
+  assert.deepEqual(actions, [{ op: 'restart', stack: 'todo' }, { op: 'deploy', stack: 'people' }]);
 });

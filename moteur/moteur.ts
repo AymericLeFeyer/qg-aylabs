@@ -20,7 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage } from './launch.ts';
 import { startTelegram } from './telegram.ts';
-import { TODO_RULES, confirmation, parseActions, type NewTask } from './actions.ts';
+import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
+import { conversation } from '../shared/routing.ts';
+import type { Turn } from '../shared/types.ts';
+import { HOMELAB_RULES, homelabReport, parseHomelab, runHomelab } from './homelab.ts';
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 
@@ -147,7 +150,7 @@ async function todo(method: string, p: string, body?: unknown): Promise<{ title?
   return res.json() as Promise<{ title?: string }>;
 }
 
-async function reply({ agent: id, name, role, text }: { agent: string; name: string; role: string; text: string }): Promise<{ text: string; cost: number | null }> {
+async function reply({ agent: id, name, role, text, history = [] }: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ text: string; cost: number | null }> {
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
   // ses consignes : agents/<id>/CLAUDE.md, ou le CLAUDE.md du dossier de sa session
@@ -155,6 +158,7 @@ async function reply({ agent: id, name, role, text }: { agent: string; name: str
   const rules = persona ? fs.readFileSync(persona, 'utf8') : `Tu es ${name} (${role}) : ${agent.mission}`;
   const day = today();
   const raw = await Promise.all(agent.reply.context.map(async (c) => {
+    if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
     const url = expandUrl(c.url, day.iso);
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: headersFor(url) });
     let body = await res.text();
@@ -181,8 +185,16 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}`;
-  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, 160_000);
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, 160_000);
+  if (agent.reply.actions === 'homelab') {
+    const stacks = new Set<string>();
+    for (const { c, body } of raw) if (c.url === 'homelab:') for (const s of (JSON.parse(body) as { stacks: { nom: string }[] }).stacks) stacks.add(s.nom);
+    const { text: answer, actions } = parseHomelab(out.text, stacks);
+    const done: string[] = [];
+    for (const a of actions) done.push(await runHomelab(a).catch((e: Error) => `Pas fait : ${a.stack} (${e.message})`));
+    return { text: [answer, done.join('\n')].filter(Boolean).join('\n\n'), cost: out.cost };
+  }
   if (agent.reply.actions !== 'todo') return out;
 
   const { text: answer, actions } = parseActions(out.text, new Set(open.keys()));
@@ -190,10 +202,16 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
   for (const t of actions.add) {
     try { await todo('POST', '/api/tasks', t); added.push(t); } catch (e) { failed.push(`${t.title} (${(e as Error).message})`); }
   }
+  const updated: { title: string; change: TaskChange }[] = [];
+  for (const c of actions.update) {
+    const { id: tid, ...fields } = c;
+    const title = open.get(tid) ?? tid;
+    try { await todo('PATCH', `/api/tasks/${encodeURIComponent(tid)}`, fields); updated.push({ title, change: c }); } catch (e) { failed.push(`${title} (${(e as Error).message})`); }
+  }
   for (const tid of actions.complete) {
     try { await todo('POST', `/api/tasks/${encodeURIComponent(tid)}/complete`); completed.push(open.get(tid) ?? tid); } catch (e) { failed.push(`${open.get(tid) ?? tid} (${(e as Error).message})`); }
   }
-  const done = confirmation(added, completed, failed, day.iso);
+  const done = confirmation(added, completed, failed, day.iso, updated);
   return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
 }
 
@@ -212,13 +230,13 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;
-if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(`${text}\n\nDis « répare » et le Mécano s’en occupe.`, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
   return telegram.notify(String(text));
 }
 
-async function launch({ agent: id, name, role, text }: { agent: string; name: string; role: string; text: string }): Promise<{ cwd: string }> {
+async function launch({ agent: id, name, role, text, history = [] }: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ cwd: string }> {
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.launch) throw new Error(`Agent sans session : ${id}`);
   const cwd = expandHome(agent.launch.cwd);
@@ -226,7 +244,7 @@ async function launch({ agent: id, name, role, text }: { agent: string; name: st
   const stamp = `${id}-${Date.now()}`;
   const promptFile = path.join(CACHE, `${stamp}.txt`);
   const script = path.join(CACHE, `${stamp}.command`);
-  fs.writeFileSync(promptFile, firstMessage(agent, String(name).slice(0, 40), String(role).slice(0, 80), String(text).slice(0, 4000)), { mode: 0o600 });
+  fs.writeFileSync(promptFile, firstMessage(agent, String(name).slice(0, 40), String(role).slice(0, 80), (history.length ? `Ce qu'on s'est dit juste avant, sur Telegram :\n${conversation(history)}\n\nMaintenant : ` : '') + String(text).slice(0, 4000)), { mode: 0o600 });
   const title = `QG AyLabs · ${String(name).slice(0, 40)}`;
   fs.writeFileSync(script, commandScript({ cwd, claude: CLAUDE, promptFile, title, mcpFile: agent.launch.mcp === 'app-claude' ? appMcpFile() : undefined }), { mode: 0o700 });
   await new Promise<void>((resolve, reject) => execFile('open', ['-a', 'Terminal', script], (e) => (e ? reject(e) : resolve())));

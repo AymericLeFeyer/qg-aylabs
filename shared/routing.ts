@@ -1,5 +1,5 @@
 // Le Standardiste : la consigne qu'il reçoit et la lecture de sa réponse. Partagé par le serveur et les tests.
-import { exists, type Agent } from './types.ts';
+import { exists, type Agent, type Turn } from './types.ts';
 
 export const ROUTER_MODEL = 'claude-haiku-5-5';
 
@@ -15,7 +15,12 @@ function how(a: Agent): string {
 export interface Example { text: string; agent: string }
 
 /** La consigne du Standardiste : l'annuaire, les corrections passées, le format de réponse. */
-export function routingPrompt(agents: Agent[], examples: Example[], text: string): { system: string; prompt: string } {
+/** Les derniers échanges, à donner au Standardiste et à l'agent (du plus ancien au plus récent). */
+export function conversation(history: Turn[]): string {
+  return history.map((h) => `- Aymeric : ${h.text.slice(0, 600)}\n  ${h.agent ?? 'Le QG'} : ${h.answer.slice(0, 1500)}`).join('\n');
+}
+
+export function routingPrompt(agents: Agent[], examples: Example[], text: string, history: Turn[] = []): { system: string; prompt: string } {
   const directory = agents
     .filter((a) => a.kind !== 'standard')
     .map((a) => `- ${a.id} : ${a.name} (${a.role}). ${a.mission} [${how(a)}]`)
@@ -23,14 +28,17 @@ export function routingPrompt(agents: Agent[], examples: Example[], text: string
   const learned = examples.length
     ? `\n\nCe qu'Aymeric a choisi les fois précédentes (fais pareil pour des demandes semblables) :\n${examples.map((e) => `- « ${e.text.slice(0, 160)} » → ${e.agent}`).join('\n')}`
     : '';
-  const system = `Tu es le Standardiste d'QG AyLabs, l'équipe d'agents IA d'Aymeric. Tu ne fais jamais le travail toi-même : tu choisis l'agent qui doit s'occuper de la demande.
+  const system = `Tu es le Standardiste du QG AyLabs, l'équipe d'agents IA d'Aymeric. Tu ne fais jamais le travail toi-même : tu choisis l'agent qui doit s'occuper de la demande.
 
 Annuaire (identifiant : nom, rôle, mission, [comment on lui parle]) :
 ${directory}${learned}
 
 Réponds uniquement par un objet JSON, sans texte autour :
 {"agent": "<identifiant ou null si personne ne s'en occupe>", "why": "<une phrase courte en français, adressée à Aymeric (tu)>", "others": ["<autres identifiants possibles, 0 à 2>"]}`;
-  return { system, prompt: `Demande d'Aymeric :\n${text}` };
+  const before = history.length
+    ? `Conversation en cours (du plus ancien au plus récent) :\n${conversation(history)}\n\nSi la nouvelle demande en est la suite (« modifie-la », « et demain ? », « oui vas-y », « plutôt lundi »), garde le même agent, sauf s'il ne sait pas faire ce qui est demandé (ex. le Veilleur signale, le Mécano répare).\n\n`
+    : '';
+  return { system, prompt: `${before}Demande d'Aymeric :\n${text}` };
 }
 
 /** Lit la réponse du Standardiste ; un identifiant inconnu devient « personne ». */

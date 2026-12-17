@@ -2,7 +2,10 @@
 // rien à ouvrir sur internet. Seul le compte TELEGRAM_CHAT_ID est servi ; les autres sont ignorés.
 // Un message (texte ou vocal, transcrit par Whisper sur le Mac) devient une demande au QG, comme la page
 // « Demander » ; la réponse arrive avec des boutons : réponse directe, session, page de l'appli.
-import type { Ask, AskCard } from '../shared/types.ts';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { Ask, AskCard, Turn } from '../shared/types.ts';
 
 export interface TelegramDeps {
   token: string;
@@ -47,7 +50,24 @@ export function chunks(text: string, max = 3900): string[] {
   return out;
 }
 
+/** La mémoire de la conversation : les 3 derniers échanges, oubliés après 12 h de silence. */
+export function remember(history: Turn[], turn: Turn, now = Date.now()): Turn[] {
+  return [...fresh(history, now), turn].slice(-3);
+}
+export function fresh(history: Turn[], now = Date.now()): Turn[] {
+  const last = history.at(-1);
+  return last && now - Date.parse(last.at) < 12 * 3600_000 ? history : [];
+}
+
+const MEMORY = join(homedir(), 'Library/Caches/qg-aylabs/telegram-conversation.json');
+
 export function startTelegram(d: TelegramDeps) {
+  let history: Turn[] = [];
+  try { history = JSON.parse(readFileSync(MEMORY, 'utf8')) as Turn[]; } catch { /* première conversation */ }
+  const keep = (text: string, answer: string, agent: string | null) => {
+    history = remember(history, { text: text.slice(0, 4000), answer: answer.slice(0, 8000), agent, at: new Date().toISOString() });
+    try { mkdirSync(join(MEMORY, '..'), { recursive: true }); writeFileSync(MEMORY, JSON.stringify(history), { mode: 0o600 }); } catch { /* en mémoire seulement */ }
+  };
   const api = async <T>(method: string, body: Record<string, unknown> = {}): Promise<T> => {
     const res = await fetch(`https://api.telegram.org/bot${d.token}/${method}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -84,22 +104,36 @@ export function startTelegram(d: TelegramDeps) {
       if (!d.chatId) await api('sendMessage', { chat_id: m.chat.id, text: `Bot privé. Ton identifiant Telegram : ${m.from?.id}` }).catch(() => {});
       return;
     }
-    if (m.text === '/start') { await send('Salut ! Écris-moi ou envoie un vocal.'); return; }
+    if (m.text === '/start') { await send('Salut ! Écris-moi ou envoie un vocal. /nouveau pour repartir de zéro.'); return; }
+    if (m.text === '/nouveau') {
+      history = [];
+      try { writeFileSync(MEMORY, '[]'); } catch { /* rien à oublier */ }
+      await send('C’est noté, on repart de zéro.');
+      return;
+    }
     await typing(async () => {
       let text = m.text?.trim() ?? '';
       const voice = m.voice ?? m.audio;
       if (voice) text = await d.transcribe(await download(voice.file_id), voice.mime_type || 'audio/ogg');
       if (text.length < 2) { await send(voice ? 'Je n’ai rien entendu dans ce vocal.' : 'Dis-m’en un peu plus ?'); return; }
-      const { ask, cards } = await d.qg<{ ask: Ask; cards: AskCard[] }>('/api/moteur/asks', { text: text.slice(0, 4000) });
+      const before = fresh(history);
+      const { ask, cards } = await d.qg<{ ask: Ask; cards: AskCard[] }>('/api/moteur/asks', { text: text.slice(0, 4000), history: before });
       const c = cards[0];
       switch (plan(ask, cards)) {
         case 'reply': {
-          const { ask: done } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/go`, { agent: c!.id, mode: 'reply' });
+          const { ask: done } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/go`, { agent: c!.id, mode: 'reply', history: before });
+          keep(text, done.answer || '', c!.id);
           const parts = chunks(done.answer || 'Je n’ai pas de réponse.');
-          for (const [i, part] of parts.entries()) await send(esc(part) + (i === parts.length - 1 ? details(ask.id) : ''));
+          // un agent qui a aussi une session : le bouton sous sa réponse, si ça demande du vrai travail
+          const session = c!.launch ? { reply_markup: { inline_keyboard: [[{ text: `Session avec ${c!.name}`, callback_data: `s:${ask.id}:${c!.id}` }]] } } : {};
+          for (const [i, part] of parts.entries()) {
+            const last = i === parts.length - 1;
+            await send(esc(part) + (last ? details(ask.id) : ''), last ? session : {});
+          }
           return;
         }
         case 'launch':
+          keep(text, `(propose une session de travail avec ${c!.name})`, c!.id);
           await send(`Ça demande une vraie session de travail (${esc(c!.name)}).`, {
             reply_markup: { inline_keyboard: [[{ text: 'Lancer la session', callback_data: `s:${ask.id}:${c!.id}` }]] },
           });
@@ -119,10 +153,10 @@ export function startTelegram(d: TelegramDeps) {
     if (!m) return;
     const [, askId, agent] = m;
     await api('answerCallbackQuery', { callback_query_id: c.id, text: 'Je lance la session…' }).catch(() => {});
-    await d.qg(`/api/moteur/asks/${askId}/go`, { agent, mode: 'launch' });
-    const text = 'Session lancée. Reprends-la dans l’appli Claude, onglet Code.';
-    if (c.message) await api('editMessageText', { chat_id: d.chatId, message_id: c.message.message_id, text }).catch(() => send(text));
-    else await send(text);
+    // l'échange en cours (celui du bouton) fait partie de ce que la session doit savoir
+    await d.qg(`/api/moteur/asks/${askId}/go`, { agent, mode: 'launch', history: fresh(history) });
+    if (c.message) await api('editMessageReplyMarkup', { chat_id: d.chatId, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    await send('Session lancée. Reprends-la dans l’appli Claude, onglet Code.');
   }
 
   let offset = 0;
@@ -160,9 +194,11 @@ export function startTelegram(d: TelegramDeps) {
 
   return {
     /** Un message du QG pour Aymeric (alertes, routines). */
-    notify: async (text: string) => {
+    notify: async (text: string, from?: string) => {
       if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');
       for (const part of chunks(text)) await api('sendMessage', { chat_id: d.chatId, text: part });
+      // une alerte fait partie de la conversation : « répare-le » juste après sait de quoi on parle
+      if (from) keep('(message spontané)', text, from);
       return { sent: true };
     },
   };

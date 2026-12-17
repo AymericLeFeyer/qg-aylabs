@@ -8,16 +8,19 @@ import { choices, getAsk, recentAsks, saveAsk } from './db.ts';
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
 import { ROUTER_MODEL, parseRouting, routingPrompt } from '../shared/routing.ts';
-import type { Ask, AskCard } from '../shared/types.ts';
+import type { Ask, AskCard, Turn } from '../shared/types.ts';
 
 const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
-const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).optional() };
+const HISTORY = z.array(z.object({
+  text: z.string().max(4000), answer: z.string().max(8000), agent: z.string().max(60).nullable(), at: z.string().max(40),
+})).max(3).optional();
+const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).optional(), history: HISTORY };
 
-export async function createAsk(text: string, via: Ask['via']): Promise<Ask> {
+export async function createAsk(text: string, via: Ask['via'], history: Turn[] = []): Promise<Ask> {
   const agents = team().agents;
   const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], chosen: null, status: 'routed', via };
   try {
-    const { system, prompt } = routingPrompt(agents, choices(), ask.text);
+    const { system, prompt } = routingPrompt(agents, choices(), ask.text, history);
     const out = await call<{ text: string }>('think', { model: ROUTER_MODEL, system, prompt });
     Object.assign(ask, parseRouting(out.text, agents.filter((a) => a.kind !== 'standard').map((a) => a.id)));
   } catch (e) {
@@ -41,7 +44,7 @@ export function cards(ask: Ask): AskCard[] {
  * Lance l'agent choisi. `reply` : il répond directement (lecture seule) ; `launch` : session Claude Code sur le Mac,
  * reprenable depuis le téléphone (Remote Control) ; sinon, pour un agent d'appli, la page de son appli.
  */
-export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launch'): Promise<{ ask: Ask; url: string | null }> {
+export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launch', history: Turn[] = []): Promise<{ ask: Ask; url: string | null }> {
   const ask = getAsk(id);
   if (!ask) throw notFound();
   const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
@@ -49,11 +52,11 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
   const m = mode ?? (agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
   if (m === 'reply') {
     if (!agent.reply) throw bad(`${agent.name} ne sait pas encore répondre directement`);
-    const out = await call<{ text: string }>('reply', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text }, 170_000);
+    const out = await call<{ text: string }>('reply', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, agent.reply.actions === 'homelab' ? 480_000 : 170_000);
     Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer: out.text });
   } else if (m === 'launch') {
     if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);
-    await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text }, 30_000);
+    await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, 30_000);
     Object.assign(ask, { chosen: agent.id, status: 'launched', error: null });
   } else if (agent.open) {
     Object.assign(ask, { chosen: agent.id, status: 'opened', error: null });
@@ -106,13 +109,14 @@ route('POST', '/api/notify', async ({ body }) => notify(fields({ text: z.string(
 // ── les mêmes, pour le moteur (Telegram) : derrière sa clé, sous /api/moteur/ ──
 export async function moteurRoute(method: string, pathname: string, body: Record<string, unknown>): Promise<unknown | undefined> {
   if (method === 'POST' && pathname === '/api/moteur/asks') {
-    const ask = await createAsk(fields({ text: TEXT }, body).text!, 'telegram');
+    const { text, history } = fields({ text: TEXT, history: HISTORY }, body);
+    const ask = await createAsk(text!, 'telegram', history ?? []);
     return { ask, cards: cards(ask) };
   }
   const m = /^\/api\/moteur\/asks\/([\w-]{1,64})\/go$/.exec(pathname);
   if (method === 'POST' && m) {
-    const { agent, mode } = fields(GO, body);
-    return goAsk(m[1]!, agent!, mode);
+    const { agent, mode, history } = fields(GO, body);
+    return goAsk(m[1]!, agent!, mode, history ?? []);
   }
   return undefined;
 }

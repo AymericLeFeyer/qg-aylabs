@@ -112,7 +112,8 @@ export interface AgentDef {
    * `context: []` : il répond avec ce qu'il sait (idées, titres, brouillons), sans données.
    * `actions: 'todo'` : il peut aussi ajouter ou cocher des tâches dans Todo ; c'est le moteur qui les fait, après vérification.
    */
-  reply?: { context: ReplyContext[]; actions?: 'todo' };
+  /** actions : 'todo' (Intendant) ou 'homelab' (Mécano : redémarrer, redéployer) */
+  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' };
   /** déjà autonome (tourne seul) ou déjà au travail en session Claude Code avec Aymeric */
   running?: 'autonome' | 'appli' | 'session' | 'demande';
 }
@@ -165,12 +166,15 @@ export interface Team { agents: Agent[]; tools: Tool[]; llms: Llm[]; probes: Rec
 /** Une page qu'un agent lit avant de répondre (lue par le moteur du Mac). */
 export interface ReplyContext {
   label: string;
-  /** `{today}`, `{in:N}`, `{ago:N}`, `{yearStart}` ; `mealie:/api/…` = Mealie (adresse et jeton dans le .env du Mac) */
+  /** `{today}`, `{in:N}`, `{ago:N}`, `{yearStart}` ; `mealie:/api/…` = Mealie (adresse et jeton dans le .env du Mac) ; `homelab:` = état de Dockhand et logs de ce qui va mal */
   url: string;
   /** ne garder que l'utile ; exécuté sur le Mac, absent de ce que reçoit le navigateur */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   pick?: (data: any) => unknown;
 }
+
+/** Un échange récent sur Telegram : la conversation suit d'un message à l'autre (3 derniers). */
+export interface Turn { text: string; answer: string; agent: string | null; at: string }
 
 export interface Ask {
   id: string;

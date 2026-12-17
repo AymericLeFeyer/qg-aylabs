@@ -199,6 +199,21 @@ export const AGENTS: AgentDef[] = [
     with: ['archiviste'],
   },
   {
+    id: 'mecano', name: 'Mécano', role: 'Sysadmin du homelab', kind: 'agent', team: 'infra', color: '#7bd88f',
+    look: { hat: { kind: 'casquette-envers', color: '#ef4444' }, shirt: { color: '#1f2937', motif: 'eclair', motifColor: '#ef4444' }, shoes: '#111827' },
+    llm: 'claude-sonnet', internet: true,
+    mission: 'Répare le homelab : lit l’état et les logs dans Dockhand, redémarre ou redéploie une stack, et en session corrige le code ou le compose puis redéploie.',
+    launch: { cwd: '~/Git' },
+    grants: [
+      { tool: 'dockhand', access: 'ecriture', via: 'api', note: 'redémarrer, démarrer, redéployer ; jamais arrêter ni supprimer' },
+      { tool: 'github', access: 'ecriture', via: 'api', note: 'en session : corriger puis ship' },
+    ],
+    reply: { context: [{ label: 'Le homelab maintenant (stacks, conteneurs, logs de ce qui va mal)', url: 'homelab:' }], actions: 'homelab' },
+    running: 'demande',
+    today: 'Répond sur Telegram et dans « Demander », redémarre ou redéploie une stack ; pour réparer du code, une session d’un bouton.',
+    with: ['veilleur', 'deploiement'],
+  },
+  {
     id: 'archiviste', name: 'Archiviste', role: 'Mémoire', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { glasses: { kind: 'rondes', color: '#7c5a2a' }, shirt: { color: '#78350f' }, neck: { kind: 'noeud-pap', color: '#065f46' }, shoes: '#3b2416' },
     llm: 'claude-sonnet', internet: false,
@@ -301,7 +316,7 @@ export const AGENTS: AgentDef[] = [
     id: 'veilleur', name: 'Veilleur', role: 'Ronde de l’infra', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { hat: { kind: 'casquette', color: '#166534' }, glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#14532d', motif: 'eclair', motifColor: '#7bd88f' }, shoes: '#111827' },
     llm: 'claude-haiku', internet: true,
-    mission: 'Fait sa ronde et te prévient : stack qui redémarre en boucle, mise à jour disponible, pipeline rouge, service du Mac arrêté.',
+    mission: 'Fait sa ronde et te prévient : stack qui redémarre en boucle, service du Mac arrêté. Pour réparer, c’est le Mécano.',
     grants: [
       { tool: 'dockhand', access: 'lecture', via: 'api' },
       { tool: 'mac-admin', access: 'lecture', via: 'api' },
@@ -315,7 +330,7 @@ export const AGENTS: AgentDef[] = [
     ] },
     running: 'autonome',
     today: 'Fait sa ronde toutes les 10 min (moteur du Mac) et t’écrit sur Telegram si quelque chose tombe ; répond aussi à « tout va bien ? ».',
-    with: ['deploiement'],
+    with: ['mecano', 'deploiement'],
   },
   {
     id: 'diffuseur', name: 'Diffuseur', role: 'Publication et réseaux', kind: 'agent', team: 'video', color: '#f0782f',

@@ -59,3 +59,12 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Tous en lecture seule. Le Diffuseur ne publie jamais : la publication reste dans Creator Studio.
 - Ronde du Veilleur (`moteur/veille.ts`) : toutes les 10 min, Dockhand + Mac admin ; un message Telegram seulement quand un souci apparaît ou se règle (état gardé dans `~/Library/Caches/qg-aylabs/veille.json`). `VEILLE=off` pour la couper.
 - Encore proposés : Vidéothécaire (Plex/Radarr/Sonarr introuvables sur le homelab) et Interprète (pas de synthèse vocale installée).
+
+## Conversation, modifications, Mécano
+- Telegram garde les 3 derniers échanges (oubliés après 12 h de silence, `/nouveau` pour repartir de zéro), dans
+  `~/Library/Caches/qg-aylabs/telegram-conversation.json`. Ils vont au Standardiste (une suite reste chez le même agent)
+  et à l'agent (« modifie-la »). Les alertes du Veilleur en font partie : « répare » juste après part au Mécano.
+- L'Intendant modifie une tâche (`update` → `PATCH /api/tasks/:id` de Todo) au lieu de la recréer. Toujours aucune suppression.
+- Le Mécano (`moteur/homelab.ts`) lit `homelab:` (stacks, conteneurs, 40 dernières lignes de logs de ce qui va mal) et peut
+  seulement redémarrer, démarrer ou redéployer une stack existante. Le reste (code, compose) : session dans ~/Git, avec `ship`.
+- Sous une réponse d'un agent qui a aussi une session, Telegram met un bouton « Session avec … ».

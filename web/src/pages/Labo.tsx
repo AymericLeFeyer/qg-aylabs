@@ -52,6 +52,7 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   veilleur: { desk: { x: 28.3, y: 11.4 }, screen: '#7bd88f' },
   deploiement: { desk: { x: 31.3, y: 11.4 }, screen: '#38bdf8' },
   archiviste: { desk: { x: 28.3, y: 14.6 }, screen: '#c792ea' },
+  mecano: { desk: { x: 31.3, y: 14.6 }, screen: '#ef4444' },
   intendant: { desk: { x: 2.2, y: 11.4 }, screen: '#b39ddb' },
   domotique: { desk: { x: 2.2, y: 13.9 }, screen: '#ffd166' },
 };
