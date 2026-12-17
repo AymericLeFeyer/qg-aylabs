@@ -119,7 +119,7 @@ function MoteurChip({ m }: { m?: MoteurStatus }) {
 }
 
 /** La réponse du Standardiste : l'agent choisi, pourquoi, et de quoi lancer lui ou un autre. */
-function Answer({ ask, agents, byId, busy, onGo }: {
+export function Answer({ ask, agents, byId, busy, onGo }: {
   ask: Ask; agents: Agent[]; byId: (id: string | null) => Agent | undefined; busy: boolean; onGo: (agent: string, mode?: 'reply' | 'launch') => void;
 }) {
   const [other, setOther] = useState('');
