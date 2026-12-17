@@ -113,6 +113,7 @@ function decor(): Item[] {
   add(F.meetingTable(13.3, 11.1, 5.9, 2.4));
   MEETING.forEach((m) => add(F.chair(m.x, m.y, '#5b4d8a')));
   add(F.coffeeBar(12.1, 16.6, 3.6)); add(F.highTable(15.8, 18.6)); add(F.plant(19.9, 16.5, 1));
+  add(F.plant(15.9, 16.6, 0.8)); // petite plante au bout du comptoir
   add(F.armchair(14.15, 20.4, '#34d399')); add(F.bistroTable(15.6, 20.9));
   add(F.sofa(19.1, 18.8, 2.4, '#c08457', 'droite'));
   // parois vitrées basses (aucune ne coupe l'allée centrale)
