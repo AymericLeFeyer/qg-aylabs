@@ -1,12 +1,12 @@
-# Ayquipe — contexte pour Claude
+# AI Labs — contexte pour Claude
 
-Annuaire de l'équipe d'agents IA d'Aymeric (décisions dans la mémoire globale, `ayquipe.md`).
+Annuaire de l'équipe d'agents IA d'Aymeric (décisions dans la mémoire globale, `ailabs.md` ; ex-« Ayquipe », renommé le 2026-12-17).
 Étape 1 livrée : organigramme, fiches, accès, outils, en lecture ; seuls le nom et la phrase des agents se changent.
 
 ## Où tourne quoi
-- Ce site : stack Dockhand `ayquipe` sur le homelab, port hôte **3280**, volume `ayquipe-data` (SQLite : noms choisis).
+- Ce site : stack Dockhand `ailabs` sur le homelab, port hôte **3280**, volume `ailabs-data` (SQLite : noms choisis).
 - Toute l'IA (étape 2 et suivantes) tourne sur le **Mac** ; le site ne fait que l'annuaire et l'affichage.
-- Ayko = porte d'entrée vocale, il parlera à Ayquipe par MCP (étape 4).
+- Ayko = porte d'entrée vocale, il parlera à AI Labs par MCP (étape 4).
 
 ## Modèle
 - `shared/team.ts` : `TOOLS` (outils, machine, port sondé, MCP oui/prévu/non) et `AGENTS` (id fixe, nom par défaut, chef, modèle, internet, accès `grants`, mémoire, tâches, collègues, `running`).

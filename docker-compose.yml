@@ -3,9 +3,9 @@
 # L'image est construite par la CI (.github/workflows/release.yml) et publiée sur GHCR.
 
 services:
-  ayquipe:
-    image: ghcr.io/aymericlefeyer/ayquipe:${TAG:-latest}
-    container_name: ayquipe
+  ailabs:
+    image: ghcr.io/aymericlefeyer/ailabs:${TAG:-latest}
+    container_name: ailabs
     restart: unless-stopped
     environment:
       TZ: ${TZ:-Europe/Paris}
@@ -16,10 +16,10 @@ services:
       MAC_HOST: ${MAC_HOST:-192.168.68.97}
       NAS_HOST: ${NAS_HOST:-192.168.68.99}
     volumes:
-      - ayquipe-data:/app/data
+      - ailabs-data:/app/data
     ports:
       - '${WEB_PORT:-3280}:3000'
 
 volumes:
-  ayquipe-data:
-    name: ayquipe-data
+  ailabs-data:
+    name: ailabs-data

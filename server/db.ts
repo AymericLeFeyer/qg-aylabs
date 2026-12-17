@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DATA_DIR } from './config.ts';
 import type { Override } from '../shared/org.ts';
 
-export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'ayquipe.db'));
+export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'ailabs.db'));
 db.exec('PRAGMA journal_mode = WAL;');
 
 const MIGRATIONS = [

@@ -59,7 +59,7 @@ export interface AgentDef {
  * État d'un agent :
  * - autonome : il tourne déjà seul (tâche planifiée, agent intégré à une app) ;
  * - session : il existe, mais travaille avec Aymeric dans une session Claude Code ;
- * - a-brancher : ses outils sont prêts, il reste à le lancer depuis Ayquipe (étape 2) ;
+ * - a-brancher : ses outils sont prêts, il reste à le lancer depuis AI Labs (étape 2) ;
  * - a-outiller : il lui manque au moins un branchement (MCP ou API).
  */
 export type State = 'autonome' | 'session' | 'a-brancher' | 'a-outiller';
@@ -73,7 +73,7 @@ export const STATE_LABEL: Record<State, string> = {
 export const STATE_HELP: Record<State, string> = {
   autonome: 'Il tourne déjà tout seul.',
   session: 'Il existe déjà, mais travaille avec toi dans une session Claude Code.',
-  'a-brancher': 'Ses outils sont prêts : il reste à le lancer depuis Ayquipe.',
+  'a-brancher': 'Ses outils sont prêts : il reste à le lancer depuis AI Labs.',
   'a-outiller': 'Il lui manque au moins un branchement (MCP ou API) pour faire son travail.',
 };
 export const VIA_LABEL: Record<Via, string> = { mcp: 'MCP', api: 'API', fichiers: 'Fichiers', scripts: 'Scripts', 'a-faire': 'À faire' };

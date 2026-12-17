@@ -29,7 +29,7 @@ export function Acces() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader kicker="Ayquipe" title="Qui a accès à quoi" />
+      <PageHeader kicker="AI Labs" title="Qui a accès à quoi" />
       <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5"><Cell g={{ tool: '', access: 'lecture', via: 'api' }} /> Lecture</span>
         <span className="inline-flex items-center gap-1.5"><Cell g={{ tool: '', access: 'ecriture', via: 'api' }} /> Écriture</span>

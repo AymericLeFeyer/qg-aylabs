@@ -91,7 +91,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  Ayquipe → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n  Données : ${DATA_DIR} · homelab ${HOSTS.homelab} · Mac ${HOSTS.mac}\n`);
+  console.log(`\n  AI Labs → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n  Données : ${DATA_DIR} · homelab ${HOSTS.homelab} · Mac ${HOSTS.mac}\n`);
 });
 
 const stopProbes = NO_PROBES ? () => {} : startProbes();

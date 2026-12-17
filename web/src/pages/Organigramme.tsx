@@ -22,7 +22,7 @@ export function Organigramme() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader kicker="Ayquipe" title="L’équipe" />
+      <PageHeader kicker="AI Labs" title="L’équipe" />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Agents" value={team.agents.length} color="var(--hud)" />

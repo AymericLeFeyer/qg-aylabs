@@ -36,7 +36,7 @@ export const TOOLS: Tool[] = [
   { id: 'home-assistant', name: 'Home Assistant', what: 'la maison (uniquement par ha-mcp)', where: 'ailleurs', mcp: 'oui' },
   { id: 'mealie', name: 'Mealie / Bonap', what: 'recettes, planning des repas, courses', where: 'ailleurs', repo: 'bonap', mcp: 'prevu' },
   { id: 'github', name: 'GitHub', what: 'dépôts et pipelines de release', where: 'cloud', mcp: 'non' },
-  { id: 'ayquipe', name: 'Ayquipe', what: 'cette page : l’annuaire de l’équipe', where: 'homelab', repo: 'ayquipe', mcp: 'prevu' },
+  { id: 'ailabs', name: 'AI Labs', what: 'cette page : l’annuaire de l’équipe', where: 'homelab', repo: 'ailabs', mcp: 'prevu' },
 ];
 
 export const AGENTS: AgentDef[] = [
@@ -44,16 +44,16 @@ export const AGENTS: AgentDef[] = [
     id: 'ayko', name: 'Ayko', role: 'Assistant vocal', kind: 'entree', color: '#5fd4ff', model: 'ollama', internet: false,
     mission: 'Ta voix à la maison : il t’écoute, transmet ta demande à l’équipe et te répond avec le nom de l’agent qui s’en occupe.',
     grants: [
-      { tool: 'ayquipe', access: 'lecture', via: 'a-faire', note: 'outil « demander à un agent » à exposer par Ayquipe' },
+      { tool: 'ailabs', access: 'lecture', via: 'a-faire', note: 'outil « demander à un agent » à exposer par AI Labs' },
       { tool: 'home-assistant', access: 'ecriture', via: 'mcp' },
     ],
-    today: 'Ayko Core (Ollama + MCP) pilote déjà Home Assistant ; il n’est pas encore relié à Ayquipe.',
+    today: 'Ayko Core (Ollama + MCP) pilote déjà Home Assistant ; il n’est pas encore relié à AI Labs.',
     running: 'autonome', with: ['standard'],
   },
   {
     id: 'standard', name: 'Standard', role: 'Standardiste', kind: 'standard', chef: 'ayko', color: '#e8f6ff', model: 'ollama', internet: false,
     mission: 'Reçoit chaque demande, choisit le bon agent (par son nom ou son domaine) et lui passe le travail.',
-    grants: [{ tool: 'ayquipe', access: 'lecture', via: 'a-faire', note: 'annuaire des agents et lanceur (étape 2)' }],
+    grants: [{ tool: 'ailabs', access: 'lecture', via: 'a-faire', note: 'annuaire des agents et lanceur (étape 2)' }],
   },
 
   // ─── Vidéo ───

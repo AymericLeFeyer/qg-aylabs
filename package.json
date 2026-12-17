@@ -1,7 +1,7 @@
 {
-  "name": "ayquipe",
+  "name": "ailabs",
   "version": "0.1.0",
-  "description": "Ayquipe : l'équipe d'agents IA d'AyLabs, son organigramme, ses accès et ses outils",
+  "description": "AI Labs : toute l'IA d'AyLabs au même endroit (équipe d'agents, accès, outils)",
   "type": "module",
   "private": true,
   "scripts": {
