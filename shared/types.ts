@@ -114,7 +114,7 @@ export interface AgentDef {
    * `actions: 'todo'` : il peut aussi ajouter ou cocher des tâches dans Todo ; c'est le moteur qui les fait, après vérification.
    */
   /** actions : 'todo' (Intendant) ou 'homelab' (Mécano : redémarrer, redéployer) */
-  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' };
+  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' | 'script' };
   /** déjà autonome (tourne seul) ou déjà au travail en session Claude Code avec Aymeric */
   running?: 'autonome' | 'appli' | 'session' | 'demande';
 }
@@ -167,7 +167,7 @@ export interface Team { agents: Agent[]; tools: Tool[]; llms: Llm[]; probes: Rec
 /** Une page qu'un agent lit avant de répondre (lue par le moteur du Mac). */
 export interface ReplyContext {
   label: string;
-  /** `{today}`, `{in:N}`, `{ago:N}`, `{yearStart}` ; `mealie:/api/…` = Mealie (adresse et jeton dans le .env du Mac) ; `homelab:` = état de Dockhand et logs de ce qui va mal */
+  /** `{today}`, `{in:N}`, `{ago:N}`, `{yearStart}` ; `mealie:/api/…` = Mealie (adresse et jeton dans le .env du Mac) ; `homelab:` = état de Dockhand et logs de ce qui va mal ; `file:~/…` = un fichier du Mac ; `studio-script:` = la vidéo dont il parle et son script */
   url: string;
   /** ne garder que l'utile ; exécuté sur le Mac, absent de ce que reçoit le navigateur */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

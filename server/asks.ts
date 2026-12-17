@@ -52,7 +52,7 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
   const m = mode ?? (agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
   if (m === 'reply') {
     if (!agent.reply) throw bad(`${agent.name} ne sait pas encore répondre directement`);
-    const out = await call<{ text: string }>('reply', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, agent.reply.actions === 'homelab' ? 480_000 : 170_000);
+    const out = await call<{ text: string }>('reply', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, agent.reply.actions === 'homelab' || agent.reply.actions === 'script' ? 480_000 : 170_000);
     Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer: out.text });
   } else if (m === 'launch') {
     if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);

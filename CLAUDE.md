@@ -74,3 +74,6 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   si la demande le dit, 2 au plus, 15 min entre deux relances d'une même stack, journal `~/Library/Logs/qg-aylabs-mecano.log`.
   En session (`launch.guard: 'homelab'`) : `--settings` avec le hook `moteur/guards/homelab-guard.py` (bloque le destructif
   même accepté) et `--permission-mode default` (chaque commande demande l'accord d'Aymeric).
+- Scénariste (`moteur/script.ts`) : `studio-script:` retrouve la vidéo dont il parle (Haiku sur les productions en cours) et
+  donne son script HTML ; `file:` donne STYLE.md et RETOURS.md d'aylabs-scripts. Il modifie par remplacements exacts
+  (tout ou rien), après sauvegarde dans `~/Library/Caches/qg-aylabs/scripts/` ; « annule » remet la version d'avant.

@@ -25,6 +25,7 @@ import { conversation } from '../shared/routing.ts';
 import type { Turn } from '../shared/types.ts';
 import { HOMELAB_RULES, homelabReport, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
 import { withoutGhosts } from './voice.ts';
+import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 
@@ -176,8 +177,26 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
   const persona = [path.join(ROOT, 'agents', agent.id, 'CLAUDE.md'), agent.launch ? path.join(expandHome(agent.launch.cwd), 'CLAUDE.md') : ''].find((f) => f && fs.existsSync(f));
   const rules = persona ? fs.readFileSync(persona, 'utf8') : `Tu es ${name} (${role}) : ${agent.mission}`;
   const day = today();
+  let scriptTarget: string | null = null;
   const raw = await Promise.all(agent.reply.context.map(async (c) => {
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
+    if (c.url.startsWith('file:')) {
+      const b = fs.readFileSync(expandHome(c.url.slice('file:'.length)), 'utf8');
+      return { c, body: b, tasks: '' };
+    }
+    if (c.url === 'studio-script:') {
+      // d'abord : de quelle vidéo parle-t-il ? (Haiku, sur la liste des vidéos en cours)
+      const list = await openProductions();
+      const ask = whichPrompt(list, String(text), conversation(history));
+      const id = parseWhich((await think({ model: 'claude-haiku-5-5', ...ask }, 60_000)).text, list.map((p) => p.id));
+      if (!id) {
+        const b = `Aucune vidéo précise identifiée. Vidéos en cours :\n${list.map((p) => `- ${p.title} (${p.status})`).join('\n')}\nS'il parle d'un script, demande-lui de quelle vidéo.`;
+        return { c, body: b, tasks: '' };
+      }
+      const p = await getProduction(id);
+      scriptTarget = id;
+      return { c: { ...c, label: `${c.label} : « ${p.title} » (${p.status}${p.plannedDate ? `, prévue le ${p.plannedDate}` : ''})` }, body: p.script || '(script vide)', tasks: '' };
+    }
     const url = expandUrl(c.url, day.iso);
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: headersFor(url) });
     let body = await res.text();
@@ -204,8 +223,14 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
-  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, 160_000);
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' ? 400_000 : 160_000);
+  if (agent.reply.actions === 'script') {
+    const { text: answer, actions } = parseScriptActions(out.text);
+    if (!scriptTarget || (!actions.edits.length && !actions.undo)) return { text: answer, cost: out.cost };
+    const done = await runScript(scriptTarget, actions).catch((e: Error) => `Pas fait : ${e.message}`);
+    return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
+  }
   if (agent.reply.actions === 'homelab') {
     const stacks = new Set<string>();
     for (const { c, body } of raw) if (c.url === 'homelab:') for (const s of (JSON.parse(body) as { stacks: { nom: string }[] }).stacks) stacks.add(s.nom);

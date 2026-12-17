@@ -173,3 +173,19 @@ test('dictée : les inventions de Whisper sur du silence ne passent pas', () => 
   assert.equal(withoutGhosts('Merci de me rappeler le garagiste'), 'Merci de me rappeler le garagiste');
   assert.equal(withoutGhosts('Thank you for the video idea, add it'), 'Thank you for the video idea, add it');
 });
+
+import { applyEdits, parseScriptActions, parseWhich } from '../moteur/script.ts';
+
+test('Scénariste : remplacements précis, tout ou rien', () => {
+  const html = '<h1>Hook</h1><p><span data-shot-angle="face">Il y a quelques jours.</span></p><p>La bague.</p>';
+  const { actions } = parseScriptActions('Je l’ajoute.\n```actions\n{"edits": [{"find": "<p>La bague.</p>", "replace": "<p>La bague.</p><p>Moi, de base, je porte pas de bague.</p>"}]}\n```');
+  assert.equal(applyEdits(html, actions.edits).html, '<h1>Hook</h1><p><span data-shot-angle="face">Il y a quelques jours.</span></p><p>La bague.</p><p>Moi, de base, je porte pas de bague.</p>');
+  const bad = applyEdits(html, [...actions.edits, { find: 'absent du script', replace: 'x' }]);
+  assert.equal(bad.html, html);
+  assert.match(bad.missing[0]!, /introuvable/);
+  assert.equal(applyEdits('<p>a</p><p>a</p>', [{ find: '<p>a</p>', replace: '' }]).missing.length, 1);
+  assert.equal(parseScriptActions('```actions\n{"undo": true}\n```').actions.undo, true);
+  const id = '908d750f-8c0c-4a06-97cd-8de72b4d77dd';
+  assert.equal(parseWhich(`"${id}"`, [id]), id);
+  assert.equal(parseWhich('null', [id]), null);
+});

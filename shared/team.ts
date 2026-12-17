@@ -120,13 +120,17 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-opus', internet: false,
     mission: 'Écrit le script avec toi, à la voix : plan, passages, angles de tournage. Il apprend de tes retours (STYLE.md, RETOURS.md).',
     open: { url: 'https://aylabs-creator-studio.lefeyer.fr/production', label: 'Production, puis Brainstorming de la vidéo' },
-    reply: { context: [] },
+    reply: { context: [
+      { label: 'Son style (aylabs-scripts/STYLE.md)', url: 'file:~/Git/aylabs-scripts/STYLE.md' },
+      { label: 'Ses derniers retours (aylabs-scripts/RETOURS.md)', url: 'file:~/Git/aylabs-scripts/RETOURS.md' },
+      { label: 'La vidéo et son script dans Creator Studio (HTML)', url: 'studio-script:' },
+    ], actions: 'script' },
     grants: [
-      { tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'brainstorming par le relais ; jamais de push du script sans toi' },
+      { tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'lit le script de la vidéo et le modifie quand tu le demandes (ancienne version gardée, « annule »)' },
       { tool: 'whisper', access: 'lecture', via: 'api', note: 'ta voix transcrite' },
     ],
     memory: '~/Git/aylabs-scripts (CLAUDE.md, STYLE.md, RETOURS.md)',
-    today: 'Brainstorming à la voix de Creator Studio : le relais du Mac lance Claude Code (abonnement claude.ai) dans aylabs-scripts.', running: 'appli',
+    today: 'Brainstorming à la voix dans Creator Studio ; sur Telegram et dans « Demander », il lit le script de la vidéo et le modifie directement.', running: 'appli',
     with: ['redacteur', 'referenceur'],
   },
   {
