@@ -17,7 +17,7 @@ export function Layout({ children }: { children: ReactNode }) {
     { to: '/demander', label: 'Demander', icon: MessageSquareText },
     { to: '/organigramme', label: 'Organigramme', short: 'Équipe', icon: Network },
     { to: '/llm', label: 'LLM', icon: BrainCircuit },
-    { to: '/acces', label: 'Qui a accès à quoi', short: 'Accès', icon: KeyRound },
+    { to: '/acces', label: 'Accès', icon: KeyRound },
     { to: '/outils', label: 'Outils', icon: Wrench },
   ];
 
