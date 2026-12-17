@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2, Maximize2, Minimize2, Pause, Play, ScrollText, Send, X } from 'lucide-react';
-import { Notice, Empty, cx } from 'vibe-design';
+import { Loader2, Maximize2, MessageSquareText, Minimize2, Pause, Play, ScrollText, Send, X } from 'lucide-react';
+import { Notice, Empty, cx, useMedia } from 'vibe-design';
 import { exists, type Agent, type Ask, type Team, type Working } from '@shared/types';
 import { api } from '@/lib/api';
 import { Composer } from '@/components/Composer';
@@ -369,6 +369,8 @@ function useLab(agents: Agent[], simulate: boolean) {
 // ─── la page ───
 const MIN_X = P(0, D)[0] - 40, MAX_X = P(W, 0)[0] + 40, MIN_Y = P(0, 0, 3.3)[1] - 20, MAX_Y = P(W, D)[1] + 0.45 * T + 24;
 const VB = `${MIN_X} ${MIN_Y} ${MAX_X - MIN_X} ${MAX_Y - MIN_Y}`;
+/** Sur téléphone, la scène prend toute la hauteur et se parcourt du doigt de gauche à droite. */
+const MOBILE = '(max-width: 767px)';
 
 export function Labo() {
   const { data: team, error } = useTeam();
@@ -395,6 +397,13 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [journal, setJournal] = useState(false);
+  const mobile = useMedia(MOBILE);
+  const scroller = useRef<HTMLDivElement>(null);
+  // sur téléphone : on arrive au milieu du labo (l'allée, la salle de réunion)
+  useEffect(() => {
+    const el = scroller.current;
+    if (mobile && el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+  }, [mobile]);
 
   useEffect(() => {
     const on = () => setFull(document.fullscreenElement === box.current);
@@ -414,17 +423,21 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
 
   return (
     <div ref={box} className={cx('labo-sky relative h-full min-h-[420px] overflow-hidden', full && 'h-screen')}>
-      <svg viewBox={VB} preserveAspectRatio="xMidYMid meet" className="absolute inset-0 h-full w-full">
-        <Shell />
-        {scene.map((it) => <g key={it.key}>{it.node}</g>)}
-      </svg>
+      <div ref={scroller} className={cx('absolute inset-0', mobile && 'overflow-x-auto overflow-y-hidden overscroll-x-contain')}>
+        <svg viewBox={VB} preserveAspectRatio="xMidYMid meet"
+          className={mobile ? 'block h-full max-w-none' : 'absolute inset-0 h-full w-full'}
+          style={mobile ? { aspectRatio: `${MAX_X - MIN_X} / ${MAX_Y - MIN_Y}` } : undefined}>
+          <Shell />
+          {scene.map((it) => <g key={it.key}>{it.node}</g>)}
+        </svg>
+      </div>
 
       {/* barre du haut, par-dessus la scène */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3 md:p-4">
         <div className="pointer-events-auto rounded-xl bg-panel/80 px-3 py-2 shadow backdrop-blur">
-          <div className="label !text-hud/80">QG AyLabs</div>
+          <div className="label hidden !text-hud/80 md:block">QG AyLabs</div>
           <div className="text-lg font-semibold text-text">Le labo</div>
-          <div className="text-xs text-muted">
+          <div className="hidden text-xs text-muted md:block">
             {agents.filter((a) => exists(a.state)).length} agents en place · {agents.filter((a) => !exists(a.state)).length} proposés qui dorment
             {simulate ? ` · ${busy ? `${busy} en vadrouille` : 'tout le monde à son poste'} (simulé)` : ''}
           </div>
@@ -443,10 +456,10 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
         <AgentModal agent={agents.find((a) => a.id === picked)!} team={team} doing={doing(picked)} onClose={() => setPicked(null)} />
       )}
 
-      <LabAsk agents={agents} onWorking={setWorking} onRouted={deliver} onNote={note} />
+      <LabAsk agents={agents} mobile={mobile} onWorking={setWorking} onRouted={deliver} onNote={note} />
 
       {journal && (
-        <aside className="absolute bottom-4 right-4 w-72 rounded-xl bg-panel/90 p-3 shadow-lg backdrop-blur">
+        <aside className={cx('absolute right-4 w-72 max-w-[calc(100%-2rem)] rounded-xl bg-panel/90 p-3 shadow-lg backdrop-blur', mobile ? 'bottom-24' : 'bottom-4')}>
           <div className="mb-2 flex items-center justify-between"><span className="label">Journal du labo</span>
             <button type="button" className="text-muted hover:text-text" onClick={() => setJournal(false)} aria-label="Fermer le journal"><X size={14} /></button></div>
           {events.length === 0 ? <p className="text-sm text-muted">Calme plat pour l’instant…</p> : (
@@ -507,11 +520,14 @@ function Bot({ agent, r, at, onOpen, working, doing }: { agent: Agent; r: Runtim
  * Demander depuis le labo : la même chose que la page « Demander », en bas de la scène. Le Standardiste réfléchit
  * (bulle), se lève et va porter la demande à l'agent choisi, qui travaille à son poste (bulle) jusqu'à sa réponse.
  */
-function LabAsk({ agents, onWorking, onRouted, onNote }: { agents: Agent[]; onWorking: (ids: string[]) => void; onRouted: (agents: string[], from?: string) => void; onNote: (text: string) => void }) {
+function LabAsk({ agents, mobile, onWorking, onRouted, onNote }: { agents: Agent[]; mobile: boolean; onWorking: (ids: string[]) => void; onRouted: (agents: string[], from?: string) => void; onNote: (text: string) => void }) {
   const qc = useQueryClient();
   const { data: moteur } = useMoteur();
   const [current, setCurrent] = useState<Ask | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setAnswerOpen] = useState(false);
+  // sur téléphone : un bouton rond en bas à droite (FAB) ; la zone de demande s'ouvre dessus, et à chaque réponse
+  const [sheet, setSheet] = useState(false);
+  const setOpen = (v: boolean) => { setAnswerOpen(v); if (v) setSheet(true); };
   const standard = agents.find((a) => a.kind === 'standard');
   const byId = (id: string | null) => agents.find((a) => a.id === id);
 
@@ -568,9 +584,15 @@ function LabAsk({ agents, onWorking, onRouted, onNote }: { agents: Agent[]; onWo
   const waiting = ask.isPending ? `${standard?.name ?? 'Le Standardiste'} réfléchit…` : go.isPending ? `${busyNames || 'L’agent'} ${(go.variables?.crew?.length ?? 1) > 1 ? 'travaillent' : 'travaille'} sur ta demande…`
     : worker ? `${worker.name} ${worker.id === 'deploiement' ? 'met en ligne' : 'travaille'}…` : null;
 
+  if (mobile && !sheet) return (
+    <button type="button" onClick={() => setSheet(true)} aria-label="Demander quelque chose à l’équipe"
+      className="btn btn-primary absolute bottom-4 right-4 z-20 !h-14 !w-14 !rounded-full !p-0 shadow-lg">
+      {waiting ? <Loader2 size={22} className="animate-spin" /> : <MessageSquareText size={22} />}
+    </button>
+  );
   return (
-    // en bas à gauche : le coin vide sous la maison, la scène reste visible
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-start p-3 md:p-4">
+    // en bas à gauche : le coin vide sous la maison, la scène reste visible ; sur téléphone, toute la largeur
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-start p-3 md:p-4">
       <div className="pointer-events-auto flex w-full max-w-md flex-col gap-2">
         {current && open && (
           <div className="relative max-h-[45vh] overflow-y-auto rounded-xl bg-panel/95 shadow-lg backdrop-blur">
@@ -579,7 +601,8 @@ function LabAsk({ agents, onWorking, onRouted, onNote }: { agents: Agent[]; onWo
               onGo={(mode) => { const a = byId(current.agent); if (a) go.mutate({ id: current.id, agent: a.id, mode }); }} />
           </div>
         )}
-        <div className="rounded-xl bg-panel/90 p-2.5 shadow-lg backdrop-blur">
+        <div className="relative rounded-xl bg-panel/90 p-2.5 shadow-lg backdrop-blur">
+          {mobile && <button type="button" className="absolute -top-3 right-2 rounded-full bg-panel p-1 text-muted shadow hover:text-text" onClick={() => setSheet(false)} aria-label="Replier la demande"><X size={14} /></button>}
           {waiting && <div className="mb-1.5 flex items-center gap-2 text-xs text-muted"><Loader2 size={12} className="animate-spin" /> {waiting}</div>}
           {current && !open && !waiting && <button type="button" className="mb-1.5 text-xs text-muted underline decoration-dotted hover:text-text" onClick={() => setOpen(true)}>Revoir la dernière réponse</button>}
           <Composer compact
