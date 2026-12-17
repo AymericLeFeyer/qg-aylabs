@@ -53,3 +53,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Il lit les tâches ouvertes de Todo (`https://todo.lefeyer.fr/api/tasks`, clé `TODO_API_KEY` facultative dans `.env`).
 - Pour agir, il termine sa réponse par un bloc ```actions``` ; `moteur/actions.ts` ne garde que l'ajout et le cochage (tâches ouvertes existantes), le moteur les fait et confirme lui-même ce que Todo a accepté. Jamais de suppression ni de modification.
 - Ses consignes : `agents/intendant/CLAUDE.md`. Toute réponse directe reçoit la date et l'heure de Paris.
+
+## Les agents qui lisent (Cuisinier, Veilleur, Diffuseur, Analyste, Comptable)
+- `reply.context[].url` accepte `{today}`, `{in:N}`, `{ago:N}`, `{yearStart}` et `mealie:/api/…` (Mealie de Bonap, `MEALIE_URL` / `MEALIE_TOKEN` dans le `.env` du Mac) ; `pick` réduit la réponse avant de la donner au modèle (exécuté sur le Mac).
+- Tous en lecture seule. Le Diffuseur ne publie jamais : la publication reste dans Creator Studio.
+- Ronde du Veilleur (`moteur/veille.ts`) : toutes les 10 min, Dockhand + Mac admin ; un message Telegram seulement quand un souci apparaît ou se règle (état gardé dans `~/Library/Caches/qg-aylabs/veille.json`). `VEILLE=off` pour la couper.
+- Encore proposés : Vidéothécaire (Plex/Radarr/Sonarr introuvables sur le homelab) et Interprète (pas de synthèse vocale installée).

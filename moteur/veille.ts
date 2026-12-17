@@ -1,0 +1,66 @@
+// La ronde du Veilleur : toutes les 10 minutes, regarde le homelab (Dockhand) et le Mac (Mac admin),
+// et écrit sur Telegram seulement quand quelque chose tombe ou se rétablit.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+export interface Container { name: string; state: string; health?: string | null; restartCount?: number }
+export interface Service { id: string; name: string; status: string; health?: { ok?: boolean } | null }
+
+/** Ce qui ne va pas, une ligne par souci, indexée par une clé stable. */
+export function problems(containers: Container[] | null, services: Service[] | null): Map<string, string> {
+  const out = new Map<string, string>();
+  if (containers === null) out.set('dockhand', 'Dockhand ne répond pas (homelab injoignable ?)');
+  for (const c of containers ?? []) {
+    if (c.state === 'restarting') out.set(`c:${c.name}`, `${c.name} redémarre en boucle (${c.restartCount ?? '?'} fois)`);
+    else if (c.state !== 'running') out.set(`c:${c.name}`, `${c.name} est arrêté (${c.state})`);
+    else if (c.health === 'unhealthy') out.set(`c:${c.name}`, `${c.name} tourne mais ne va pas bien`);
+  }
+  if (services === null) out.set('mac-admin', 'Mac admin ne répond pas');
+  for (const s of services ?? []) {
+    if (s.status !== 'running') out.set(`s:${s.id}`, `${s.name} (Mac) est arrêté`);
+    else if (s.health && s.health.ok === false) out.set(`s:${s.id}`, `${s.name} (Mac) ne répond plus`);
+  }
+  return out;
+}
+
+/** Le message à envoyer quand l'état change, ou null s'il n'y a rien de neuf. */
+export function message(before: Record<string, string>, now: Map<string, string>): string | null {
+  const fresh = [...now].filter(([k]) => !(k in before)).map(([, v]) => `• ${v}`);
+  const healed = Object.entries(before).filter(([k]) => !now.has(k)).map(([, v]) => `• ${v.replace(/ (est arrêté|redémarre en boucle|tourne mais ne va pas bien|ne répond (plus|pas)).*$/, '')}`);
+  if (!fresh.length && !healed.length) return null;
+  return [
+    ...(fresh.length ? ['⚠️ Ça ne va pas :', ...fresh] : []),
+    ...(healed.length ? [`${fresh.length ? '\n' : ''}✅ Rétabli :`, ...healed] : []),
+  ].join('\n');
+}
+
+const STATE = join(homedir(), 'Library/Caches/qg-aylabs/veille.json');
+const DOCKHAND = 'http://192.168.68.87:3000/api/containers?env=1';
+const MAC_ADMIN = 'http://127.0.0.1:8090/api/services';
+
+async function json<T>(url: string): Promise<T | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    return res.ok ? (await res.json()) as T : null;
+  } catch { return null; }
+}
+
+export function startVeille(send: (text: string) => Promise<unknown>, log: (s: string) => void, everyMs = 10 * 60_000) {
+  let before: Record<string, string> = {};
+  try { before = JSON.parse(readFileSync(STATE, 'utf8')); } catch { /* première ronde */ }
+  const round = async () => {
+    const now = problems(await json<Container[]>(DOCKHAND), await json<Service[]>(MAC_ADMIN));
+    const text = message(before, now);
+    if (!text) return;
+    try {
+      await send(text);
+      before = Object.fromEntries(now);
+      mkdirSync(join(STATE, '..'), { recursive: true });
+      writeFileSync(STATE, JSON.stringify(before));
+      log(`veille : ${now.size} souci(s) signalé(s)`);
+    } catch (e) { log(`veille : envoi impossible (${(e as Error).message})`); }
+  };
+  setTimeout(round, 20_000);
+  setInterval(round, everyMs);
+}

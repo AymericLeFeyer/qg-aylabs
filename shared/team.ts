@@ -272,10 +272,16 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-sonnet', internet: false,
     mission: 'Prépare le planning des repas de la semaine et la liste de courses dans Bonap, en tenant compte de tes calories du jour.',
     grants: [
-      { tool: 'mealie', access: 'ecriture', via: 'a-faire', note: 'MCP mealie-api prévu dans les docs de Bonap' },
-      { tool: 'health', access: 'lecture', via: 'api', note: 'calories du jour' },
+      { tool: 'mealie', access: 'lecture', via: 'api', note: 'planning des repas, recettes (jeton de Bonap, sur le Mac)' },
     ],
-    today: 'Proposé : le MCP de Bonap reste à écrire.',
+    reply: { context: [
+      { label: 'Repas prévus cette semaine (Bonap)', url: 'mealie:/api/households/mealplans?start_date={today}&end_date={in:7}&perPage=100',
+        pick: (d: any) => (d.items ?? []).map((i: any) => ({ date: i.date, repas: i.entryType, plat: i.recipe?.name ?? i.title })) },
+      { label: 'Tes recettes (Bonap)', url: 'mealie:/api/recipes?perPage=400&orderBy=name',
+        pick: (d: any) => (d.items ?? []).map((r: any) => r.name) },
+    ] },
+    running: 'demande',
+    today: 'Répond sur Telegram et dans « Demander » : lit ton planning de repas et tes recettes dans Bonap (lecture seule).',
     with: ['coach'],
   },
   {
@@ -299,10 +305,16 @@ export const AGENTS: AgentDef[] = [
     grants: [
       { tool: 'dockhand', access: 'lecture', via: 'api' },
       { tool: 'mac-admin', access: 'lecture', via: 'api' },
-      { tool: 'github', access: 'lecture', via: 'api', note: 'pipelines' },
     ],
-    schedules: [{ label: 'Ronde', when: 'à programmer (chaque matin ?)' }],
-    today: 'Proposé : tout est déjà joignable par API.',
+    schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante ou si un service du Mac s’arrête' }],
+    reply: { context: [
+      { label: 'Conteneurs du homelab (Dockhand)', url: 'http://192.168.68.87:3000/api/containers?env=1',
+        pick: (d: any) => d.map((c: any) => ({ nom: c.name, etat: c.state, statut: c.status, sante: c.health, redemarrages: c.restartCount })) },
+      { label: 'Services du Mac (Mac admin)', url: 'http://127.0.0.1:8090/api/services',
+        pick: (d: any) => d.map((s: any) => ({ nom: s.name, etat: s.status, repond: s.health?.ok ?? null })) },
+    ] },
+    running: 'autonome',
+    today: 'Fait sa ronde toutes les 10 min (moteur du Mac) et t’écrit sur Telegram si quelque chose tombe ; répond aussi à « tout va bien ? ».',
     with: ['deploiement'],
   },
   {
@@ -311,11 +323,16 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-sonnet', internet: false,
     mission: 'Programme les shorts (YouTube, Instagram, TikTok), le relais Discord et le linktree, toujours avec ta confirmation avant de publier.',
     grants: [
-      { tool: 'creator-studio', access: 'ecriture', via: 'mcp', note: 'publication : toujours avec ta confirmation' },
-      { tool: 'aybot', access: 'lecture', via: 'api' },
-      { tool: 'linktree-admin', access: 'ecriture', via: 'api' },
+      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'brouillons de posts ; la publication reste dans Creator Studio' },
     ],
-    today: 'Proposé : la mise en ligne des shorts existe déjà dans Creator Studio.',
+    reply: { context: [
+      { label: 'Posts prévus et en brouillon (Creator Studio)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/post-drafts',
+        pick: (d: any) => d.filter((p: any) => !p.archivedAt && (!p.plannedDate || p.plannedDate >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)))
+          .sort((a: any, b: any) => String(a.plannedDate ?? '9').localeCompare(String(b.plannedDate ?? '9'))).slice(0, 40)
+          .map((p: any) => ({ titre: p.title, texte: String(p.description ?? '').slice(0, 300), prevu: p.plannedDate, programme: p.scheduledAt, plateformes: p.platforms, publie: p.publishStartedAt })) },
+    ] },
+    running: 'demande',
+    today: 'Répond sur Telegram et dans « Demander » : ce qui sort quand, textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
     with: ['referenceur'],
   },
   {
@@ -323,8 +340,17 @@ export const AGENTS: AgentDef[] = [
     look: { glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#1e3a8a', motif: 'rayures', motifColor: '#93c5fd' }, shoes: '#f4f6fb' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Lit les stats de la chaîne et te dit ce qui marche : sujets, titres, miniatures, durée, rétention, et ce que ça suggère pour les prochaines vidéos.',
-    grants: [{ tool: 'creator-studio', access: 'lecture', via: 'mcp', note: 'stats multi-chaînes' }],
-    today: 'Proposé : le MCP de Creator Studio expose déjà les stats.',
+    grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'stats des 30 derniers jours, vidéo par vidéo' }],
+    reply: { context: [
+      { label: 'Stats des 30 derniers jours (Creator Studio)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={ago:30}&to={today}&granularity=day',
+        pick: (d: any) => ({
+          totaux: d.totals, periodePrecedente: d.previousTotals, parChaine: d.byChannel, parJour: d.series,
+          videos: [...(d.videoPerformance ?? [])].sort((a: any, b: any) => (b.periodViews ?? 0) - (a.periodViews ?? 0)).slice(0, 40)
+            .map((v: any) => ({ titre: v.title, chaine: v.channelName, sortie: v.date, vues: v.views, vuesPeriode: v.periodViews, heures: v.periodWatchHours, abonnes: v.periodSubscribersGained, likes: v.likes, commentaires: v.comments })),
+        }) },
+    ] },
+    running: 'demande',
+    today: 'Répond sur Telegram et dans « Demander » à partir des stats de Creator Studio (30 derniers jours).',
     with: ['referenceur', 'scenariste'],
   },
   {
@@ -332,8 +358,15 @@ export const AGENTS: AgentDef[] = [
     look: { glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'noeud-pap', color: '#b45309' }, shoes: '#3b2416', ring: '#facc15' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Suit le chiffre d’affaires de la chaîne (sponsos, affiliations, plateformes), les dépenses et ce qui reste à facturer ou à encaisser.',
-    grants: [{ tool: 'creator-studio', access: 'lecture', via: 'mcp', note: 'chiffre d’affaires, revenus, dépenses' }],
-    today: 'Proposé : tout est déjà dans Creator Studio.',
+    grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'chiffre d’affaires, dépenses, sponsos' }],
+    reply: { context: [
+      { label: 'Argent de l’année, mois par mois (Creator Studio, montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={yearStart}&to={today}&granularity=month',
+        pick: (d: any) => ({ totaux: d.totals, anneePrecedente: d.previousTotals, parMois: d.series, parCategorie: d.byCategory, depensesParCategorie: d.byExpenseCategory, parChaine: d.byChannel }) },
+      { label: 'Sponsos (montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/sponsorships',
+        pick: (d: any) => d.map((s: any) => ({ sponso: s.label, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt })) },
+    ] },
+    running: 'demande',
+    today: 'Répond sur Telegram et dans « Demander » à partir des revenus, dépenses et sponsos de Creator Studio (lecture seule).',
     with: ['secretaire', 'contrats'],
   },
 ];

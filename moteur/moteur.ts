@@ -21,6 +21,8 @@ import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage } from './launch.ts';
 import { startTelegram } from './telegram.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask } from './actions.ts';
+import { expandUrl } from './context.ts';
+import { startVeille } from './veille.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -122,9 +124,11 @@ const MODELS: Record<string, string> = { 'claude-opus': 'claude-opus-5-5', 'clau
 
 const TODO_URL = (process.env.TODO_URL || 'https://todo.lefeyer.fr').replace(/\/$/, '');
 /** En-têtes pour lire une page : la clé de Todo si elle est dans .env (Todo sait alors que c'est une intégration). */
+const MEALIE_URL = (process.env.MEALIE_URL || '').replace(/\/$/, '');
 const headersFor = (url: string): Record<string, string> => ({
   accept: 'application/json',
   ...(url.startsWith(TODO_URL + '/') && process.env.TODO_API_KEY ? { 'x-api-key': process.env.TODO_API_KEY } : {}),
+  ...(MEALIE_URL && url.startsWith(MEALIE_URL + '/') && process.env.MEALIE_TOKEN ? { authorization: `Bearer ${process.env.MEALIE_TOKEN}` } : {}),
 });
 /** La date du jour à Paris : AAAA-MM-JJ, et en toutes lettres. */
 function today(): { iso: string; long: string } {
@@ -149,22 +153,25 @@ async function reply({ agent: id, name, role, text }: { agent: string; name: str
   // ses consignes : agents/<id>/CLAUDE.md, ou le CLAUDE.md du dossier de sa session
   const persona = [path.join(ROOT, 'agents', agent.id, 'CLAUDE.md'), agent.launch ? path.join(expandHome(agent.launch.cwd), 'CLAUDE.md') : ''].find((f) => f && fs.existsSync(f));
   const rules = persona ? fs.readFileSync(persona, 'utf8') : `Tu es ${name} (${role}) : ${agent.mission}`;
+  const day = today();
   const raw = await Promise.all(agent.reply.context.map(async (c) => {
-    const res = await fetch(c.url, { signal: AbortSignal.timeout(20_000), headers: headersFor(c.url) });
-    const body = await res.text();
+    const url = expandUrl(c.url, day.iso);
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: headersFor(url) });
+    let body = await res.text();
     if (!res.ok || /^\s*<!doctype html/i.test(body)) throw new Error(`${c.label} illisible (${res.status})`);
-    return { c, body };
+    const tasks = body;
+    if (c.pick) { try { body = JSON.stringify(c.pick(JSON.parse(body))); } catch (e) { throw new Error(`${c.label} : ${(e as Error).message}`); } }
+    return { c: { ...c, url }, body, tasks };
   }));
   const pages = raw.map(({ c, body }) => `## ${c.label}\n${body.slice(0, 120_000)}`);
   // les tâches ouvertes, pour ne cocher que celles-là
   const open = new Map<string, string>();
   if (agent.reply.actions === 'todo') {
-    for (const { c, body } of raw) {
+    for (const { c, tasks } of raw) {
       if (!c.url.startsWith(TODO_URL + '/')) continue;
-      try { for (const x of (JSON.parse(body) as { tasks?: { id: string; title: string }[] }).tasks ?? []) open.set(x.id, x.title); } catch { /* page sans tâches */ }
+      try { for (const x of (JSON.parse(tasks) as { tasks?: { id: string; title: string }[] }).tasks ?? []) open.set(x.id, x.title); } catch { /* page sans tâches */ }
     }
   }
-  const day = today();
   const system = `${rules}
 
 ## Cette fois
@@ -205,6 +212,7 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;
+if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
   return telegram.notify(String(text));

@@ -83,3 +83,30 @@ test('Intendant : la confirmation dit ce qui a vraiment été fait', () => {
   assert.equal(confirmation([{ title: 'Appeler le garagiste', dueDate: '2026-12-18' }], ['Sortir les poubelles'], [], '2026-12-17'),
     'Ajouté : Appeler le garagiste, demain\nCoché : Sortir les poubelles');
 });
+
+import { expandUrl } from '../moteur/context.ts';
+import { message, problems } from '../moteur/veille.ts';
+
+test('adresses à dates : today, in, ago, yearStart, mealie', () => {
+  assert.equal(expandUrl('x?a={today}&b={in:7}&c={ago:30}&d={yearStart}', '2026-12-28'), 'x?a=2026-12-28&b=2027-01-04&c=2026-11-28&d=2026-01-01');
+  assert.equal(expandUrl('mealie:/api/recipes', '2026-12-28', { MEALIE_URL: 'http://m:9000/' }), 'http://m:9000/api/recipes');
+  assert.throws(() => expandUrl('mealie:/api/recipes', '2026-12-28', {}));
+});
+
+test('le Veilleur ne parle que quand ça change', () => {
+  const down = problems([{ name: 'bot', state: 'restarting', restartCount: 3 }, { name: 'todo', state: 'running', health: 'healthy' }], [{ id: 'w', name: 'Whisper', status: 'running', health: { ok: true } }]);
+  assert.deepEqual([...down.keys()], ['c:bot']);
+  const first = message({}, down);
+  assert.match(first ?? '', /bot redémarre en boucle/);
+  assert.equal(message(Object.fromEntries(down), down), null);
+  assert.match(message(Object.fromEntries(down), problems([], [])) ?? '', /Rétabli :\n• bot$/);
+  assert.ok(problems(null, null).has('dockhand'));
+});
+
+test('les agents qui répondent ont de quoi lire', async () => {
+  const { AGENTS } = await import('../shared/team.ts');
+  for (const id of ['cuisinier', 'veilleur', 'diffuseur', 'analyste', 'comptable']) {
+    const a = AGENTS.find((x) => x.id === id)!;
+    assert.ok(a.running && a.reply && a.reply.context.length > 0, id);
+  }
+});
