@@ -8,7 +8,7 @@
 export const PROJETS_URL = (process.env.PROJETS_URL || 'https://projects.lefeyer.fr').replace(/\/$/, '');
 
 export interface ProjetComment { author: string; text: string; at: string }
-export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'fait'; dueDate: string | null; comments?: ProjetComment[] }
+export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'a_valider' | 'fait'; dueDate: string | null; comments?: ProjetComment[] }
 export interface ProjetProject { id: string; name: string; folder: string | null; archived: boolean }
 
 /** `ref` : le nom provisoire d'une story créée dans le même bloc ; `parentRef` : la tâche va dans cette story. */
@@ -31,12 +31,14 @@ Tu peux noter des tâches et des stories dans un projet, et modifier celles qui 
 - kind : "story" pour un gros morceau qui regroupera des tâches ; sinon ne le mets pas (tâche).
 - parentId : la story où ranger la tâche, si une story ouverte du même projet colle clairement. Une story que tu crées dans ce même bloc : donne-lui un "ref" court ("s1") et mets ce ref en parentId de ses tâches. Une tâche qui découle d'une story est TOUJOURS rangée dedans.
 - dueDate : AAAA-MM-JJ, seulement s'il donne un jour (la tâche part alors dans Todo). Une idée « pour plus tard » n'a pas de date.
-- update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "a_verifier" | "fait", dueDate, null retire la date, parentId).
+- update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "a_verifier" | "a_valider" | "fait", dueDate, null retire la date, parentId).
 - « À vérifier » : une tâche commencée mais bloquée, avec des questions pour Aymeric (elles sont dans ses échanges).
+- « À valider » : finie par un agent, Aymeric regarde avant de la passer « fait ». Ne la passe « fait » que s'il le dit.
+- Une story suit ses tâches toute seule (Projets calcule son statut) : ne change pas son statut à la main si elle a des tâches.
 Ne supprime jamais rien. N'annonce pas toi-même le résultat : le QG confirme sous ta réponse ce que Projets a vraiment accepté.`;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'fait']);
+const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'a_valider', 'fait']);
 
 /** Sépare la réponse de son bloc ```projets``` et ne garde que des actions valides (projets et éléments connus). */
 export function parseProjetActions(raw: string, projects: Set<string>, items: Map<string, ProjetItem>): { text: string; actions: ProjetActions } {
@@ -95,7 +97,7 @@ async function projets<T>(method: string, p: string, body?: unknown): Promise<T>
 export const listProjets = () => projets<ProjetProject[]>('GET', '/api/projects');
 export const listItems = (q = 'status=open') => projets<ProjetItem[]>('GET', `/api/items?${q}`);
 
-const STATUS_WORD = { a_faire: 'à faire', en_cours: 'en cours', a_verifier: 'à vérifier', fait: 'fait' } as const;
+const STATUS_WORD = { a_faire: 'à faire', en_cours: 'en cours', a_verifier: 'à vérifier', a_valider: 'à valider', fait: 'fait' } as const;
 function changeLabel(c: ItemChange): string {
   const parts: string[] = [];
   if (c.status) parts.push(STATUS_WORD[c.status]);
@@ -181,10 +183,10 @@ const patch = (id: string, body: unknown) => projets<ProjetItem>('PATCH', `/api/
 export async function startTasks(ids: string[]): Promise<void> {
   for (const id of ids) await patch(id, { status: 'en_cours' }).catch(() => {});
 }
-/** Le résultat : faites → « fait » (et cochées dans Todo), bloquées → « à vérifier » avec ses questions, pas touchées → « à faire ». */
+/** Le résultat : finies → « à valider » (Aymeric regarde, puis confirme), bloquées → « à vérifier » avec ses questions, pas touchées → « à faire ». */
 export async function settleTasks(r: Report, taken: string[], author: string): Promise<{ done: string[]; check: string[] }> {
   const done: string[] = [], check: string[] = [];
-  for (const id of r.done) await patch(id, { status: 'fait' }).then((i) => done.push(i.title), () => {});
+  for (const id of r.done) await patch(id, { status: 'a_valider' }).then((i) => done.push(i.title), () => {});
   for (const c of r.check) {
     await projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(c.id)}/comments`, { author, text: c.text, status: 'a_verifier' }).then((i) => check.push(i.title), () => {});
   }

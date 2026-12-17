@@ -388,15 +388,15 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
 ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
       .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [], shipped: 'non' as const }));
     if (backlog) {
-      // faites (avec un commit) → « fait » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
+      // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
       const report = readReport(out.text, new Set(backlog.tasks.map((t) => t.id)));
       if (!out.commits.length) report.done = [];
       const { done: ticked, check } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name));
       out.text = stripReport(out.text);
-      if (ticked.length) out.text += `\n\nLe Chef de projet coche dans Projets : ${ticked.join(' · ')}.`;
+      if (ticked.length) out.text += `\n\nÀ valider dans Projets (regarde, puis passe-les en fait) : ${ticked.join(' · ')}.`;
       if (check.length) out.text += `\n\nÀ vérifier dans Projets (ses questions t’y attendent) : ${check.join(' · ')}.`;
       if (!ticked.length && !check.length) out.text += '\n\nRien de coché dans Projets : les tâches repassent à faire.';
-      if (ticked.length || check.length) await step('chef-projet', [ticked.length && `coche ${ticked.length}`, check.length && `${check.length} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
+      if (ticked.length || check.length) await step('chef-projet', [ticked.length && `${ticked.length} à valider`, check.length && `${check.length} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
     }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
     await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });
