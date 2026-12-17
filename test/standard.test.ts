@@ -327,3 +327,14 @@ test('Qui travaille : un long travail en cours (et l’agent de l’étape en co
   assert.deepEqual(w.map((x) => x.agent).sort(), ['deploiement', 'developpeur']);
   assert.equal(w[0]!.step, 'met en ligne');
 });
+
+test('Chantier : la story nommée est retrouvée, et « chantier » / « story » passent par le Chef de projet', async () => {
+  const { namedStory, WANTS_TASKS } = await import('../moteur/projets.ts');
+  const stories = [{ title: 'Améliorer le QG' }, { title: 'Proxmox pour le veilleur et le mécano' }];
+  assert.equal(namedStory('lance un chantier sur la story d’amélioration du QG', stories)?.title, 'Améliorer le QG');
+  assert.equal(namedStory('fais la story proxmox du veilleur et du mécano', stories)?.title, 'Proxmox pour le veilleur et le mécano');
+  assert.equal(namedStory('ajoute un bouton export dans Health', stories), null);
+  assert.ok(WANTS_TASKS.test('lance un chantier sur le labo'));
+  assert.ok(WANTS_TASKS.test('fais la story Proxmox'));
+  assert.ok(!WANTS_TASKS.test('enlève la bibliothèque de la salle serveurs'));
+});

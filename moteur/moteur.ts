@@ -29,7 +29,7 @@ import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parse
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
-import { PROJETS_RULES, WANTS_TASKS, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
+import { PROJETS_RULES, WANTS_TASKS, namedStory, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -370,9 +370,13 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   if (!repo) throw new Error(why);
   if (busyRepos.has(repo)) throw new Error(`le Développeur travaille déjà dans ${repo} : attends son compte rendu`);
   await precheck(path.join(GIT, repo));
-  // « fais les tâches du labo » : les tâches ouvertes du projet de ce dépôt, notées dans Projets
-  const backlog = WANTS_TASKS.test(String(text)) ? await tasksForRepo(repo).catch(() => null) : null;
-  if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche ouverte dans Projets pour ${backlog.project.name}`);
+  // « fais les tâches du labo », « lance un chantier sur la story … » : le Chef de projet lui passe les tâches prêtes du projet
+  // de ce dépôt (celles de la story nommée, s'il y en a une), avec leur description et les réponses d'Aymeric
+  const all = await tasksForRepo(repo).catch(() => null);
+  const story = all ? namedStory(String(text), all.stories) : null;
+  const backlog = all && (story || WANTS_TASKS.test(String(text)))
+    ? { ...all, story, tasks: story ? all.tasks.filter((t) => t.parentId === story.id) : all.tasks } : null;
+  if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche prête dans Projets pour ${story ? `la story « ${story.title} »` : backlog.project.name}`);
   busyRepos.add(repo);
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   const step = (who: string, t: string) => qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4);
@@ -380,7 +384,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
     if (backlog) {
       await startTasks(backlog.tasks.map((t) => t.id));
-      await step('chef-projet', `donne ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches prêtes` : 'la tâche prête'} de ${backlog.project.name} (en cours)`);
+      await step('chef-projet', `donne au Développeur ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
     }
     const out = await develop({ claude: CLAUDE, hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
       { name: String(name).slice(0, 40), repo, text: backlog ? `${String(text)}

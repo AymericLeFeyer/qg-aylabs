@@ -132,7 +132,21 @@ export async function runProjets(a: ProjetActions, names: Map<string, string>, i
 }
 
 /** Une demande qui parle de dépiler des tâches (« fais les tâches du labo », « dépile le backlog »). */
-export const WANTS_TASKS = /\b(t[âa]ches?|d[ée]pile|backlog|id[ée]es? not[ée]es?|ce qui (est|reste) (not[ée]|à faire))\b/i;
+export const WANTS_TASKS = /\b(t[âa]ches?|d[ée]pile[rz]?|backlog|chantiers?|stor(?:y|ies|ys)|id[ée]es? not[ée]es?|ce qui (est|reste) (not[ée]|à faire))\b/i;
+
+const STOP = new Set(['les', 'des', 'une', 'pour', 'dans', 'avec', 'sur', 'aux', 'du', 'de', 'la', 'le', 'et', 'en', 'au']);
+const stems = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/)
+  .filter((w) => w.length >= 2 && !STOP.has(w)).map((w) => w.slice(0, 5));
+/** La story que la demande nomme (« la story d'amélioration du QG » → « Améliorer le QG ») : tous les mots de son titre y sont. */
+export function namedStory<T extends { title: string }>(text: string, stories: T[]): T | null {
+  const said = new Set(stems(text));
+  let best: T | null = null, score = 0;
+  for (const s of stories) {
+    const words = stems(s.title);
+    if (words.length && words.every((w) => said.has(w)) && words.length > score) { best = s; score = words.length; }
+  }
+  return best;
+}
 
 /** Les tâches prêtes du projet d'un dépôt (~/Git/<repo>), pour le Développeur ; « à vérifier » attend Aymeric. */
 export async function tasksForRepo(repo: string): Promise<{ project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[] } | null> {
@@ -143,7 +157,7 @@ export async function tasksForRepo(repo: string): Promise<{ project: ProjetProje
 }
 
 /** La liste donnée au Développeur (avec les questions déjà posées et les réponses d'Aymeric), et comment rendre compte. */
-export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[] }): string {
+export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[]; story?: ProjetItem | null }): string {
   const story = (id: string | null) => p.stories.find((s) => s.id === id)?.title;
   const lines = p.tasks.slice(0, 40).map((t) => {
     const thread = (t.comments ?? []).map((c) => `  > ${c.author} : ${c.text.replace(/\s+/g, ' ').slice(0, 800)}`).join('\n');
@@ -152,7 +166,8 @@ export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; sto
   return `Les tâches prêtes du projet « ${p.project.name} » dans l'appli Projets :
 ${lines.join('\n') || '(aucune)'}
 
-Fais celles que la demande vise (toutes si elle dit « toutes », sinon celles d'une story ou d'un thème qu'elle nomme), une par une, avec un commit par tâche si c'est naturel.
+${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : 'Fais celles que la demande vise (toutes si elle dit « toutes », sinon celles d’un thème qu’elle nomme), une par une, avec un commit par tâche si c’est naturel.'}
+Une tâche qui touche une autre appli que ce dépôt, un accès ou un service extérieur : fais ce qui est possible ici, puis mets-la à vérifier avec tes questions.
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
 À la toute fin de ton compte rendu, une ligne par tâche prise, exactement sous l'une de ces formes :
 TACHE_FAITE: <id>
