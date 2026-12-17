@@ -1,0 +1,33 @@
+// Données de l'équipe (react-query) et actions.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from './api';
+import type { Agent, Probe, Team, Tool } from '@shared/types';
+
+export const useTeam = () => useQuery({ queryKey: ['team'], queryFn: () => api<Team>('/api/team'), refetchInterval: 60_000 });
+
+export function useRename() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; name?: string | null; phrase?: string | null }) => api<Agent>(`/api/agents/${id}`, 'PUT', body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
+  });
+}
+
+export function useProbeNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<Team>('/api/probes', 'POST', {}),
+    onSuccess: (t) => qc.setQueryData(['team'], t),
+  });
+}
+
+/** État d'un outil : en ligne, injoignable, pas encore sondé, ou non surveillé (pas de port connu). */
+export type ToolHealth = 'up' | 'down' | 'pending' | 'none';
+export function healthOf(tool: Tool, probes: Record<string, Probe>): ToolHealth {
+  if (!tool.probe) return 'none';
+  const p = probes[tool.id];
+  if (!p) return 'pending';
+  return p.up ? 'up' : 'down';
+}
+export const HEALTH_LABEL: Record<ToolHealth, string> = { up: 'En ligne', down: 'Injoignable', pending: 'Sondage…', none: 'Non surveillé' };
+export const HEALTH_TONE = { up: 'good', down: 'bad', pending: 'none', none: 'none' } as const;

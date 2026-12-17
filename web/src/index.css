@@ -1,0 +1,13 @@
+@import 'tailwindcss';
+@import 'vibe-design/theme.css';
+
+/* une famille = une couleur : les états des agents */
+:root { --st-autonome: #7bd88f; --st-session: #5fd4ff; --st-brancher: #e9c46a; --st-outiller: #f0782f; }
+:root[data-theme='light'] { --st-autonome: #2e8b4a; --st-session: #0b7fa6; --st-brancher: #9a6b00; --st-outiller: #c2531a; }
+@theme inline {
+  --color-st-autonome: var(--st-autonome); --color-st-session: var(--st-session);
+  --color-st-brancher: var(--st-brancher); --color-st-outiller: var(--st-outiller);
+}
+
+/* traits de l'organigramme */
+.org-line { background: color-mix(in srgb, var(--hud) 45%, transparent); }

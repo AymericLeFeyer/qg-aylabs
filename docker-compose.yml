@@ -1,0 +1,25 @@
+# Stack Dockhand : un seul service, un volume pour la base SQLite (noms choisis pour les agents).
+# Pas d'authentification : l'accès est réservé au réseau local / VPN.
+# L'image est construite par la CI (.github/workflows/release.yml) et publiée sur GHCR.
+
+services:
+  ayquipe:
+    image: ghcr.io/aymericlefeyer/ayquipe:${TAG:-latest}
+    container_name: ayquipe
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      # Adresse publique, si l'app est servie sous un autre nom d'hôte (requêtes d'écriture autorisées depuis celle-ci).
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      # Machines sondées pour l'état des outils.
+      HOMELAB_HOST: ${HOMELAB_HOST:-192.168.68.87}
+      MAC_HOST: ${MAC_HOST:-192.168.68.97}
+      NAS_HOST: ${NAS_HOST:-192.168.68.99}
+    volumes:
+      - ayquipe-data:/app/data
+    ports:
+      - '${WEB_PORT:-3280}:3000'
+
+volumes:
+  ayquipe-data:
+    name: ayquipe-data
