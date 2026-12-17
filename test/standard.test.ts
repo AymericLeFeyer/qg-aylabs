@@ -143,3 +143,25 @@ test('Mécano : seulement redémarrer, démarrer, redéployer des stacks connues
   assert.equal(text, 'Je relance.');
   assert.deepEqual(actions, [{ op: 'restart', stack: 'todo' }, { op: 'deploy', stack: 'people' }]);
 });
+
+import { vet } from '../moteur/homelab.ts';
+import { spawnSync } from 'node:child_process';
+
+test('Mécano : pas sans demande, jamais les stacks vitales, pas deux fois en 15 min', () => {
+  const now = Date.parse('2026-12-17T18:00:00Z');
+  const acts = [{ op: 'restart' as const, stack: 'todo' }, { op: 'deploy' as const, stack: 'pangolin' }];
+  assert.deepEqual(vet(acts, 'pourquoi todo plante ?', {}, now).go, []);
+  const r = vet(acts, 'redémarre todo et pangolin', {}, now);
+  assert.deepEqual(r.go, [{ op: 'restart', stack: 'todo' }]);
+  assert.match(r.refused[0]!, /pangolin est une stack vitale/);
+  assert.deepEqual(vet(acts.slice(0, 1), 'relance todo', { todo: now - 5 * 60_000 }, now).go, []);
+  assert.equal(vet(acts.slice(0, 1), 'relance todo', { todo: now - 20 * 60_000 }, now).go.length, 1);
+});
+
+test('garde-fou des sessions du Mécano', () => {
+  const run = (command: string) => spawnSync('python3', ['moteur/guards/homelab-guard.py'], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }) }).status;
+  for (const bad of ['~/.claude/bin/dockhand down x', '~/.claude/bin/dockhand restart pangolin', 'docker volume rm data', 'curl -X DELETE http://192.168.68.87:3000/api/stacks/x', 'git push', 'git reset --hard', 'rm -rf ~/Git/x', 'ssh homelab', '~/.claude/bin/ship ~/Git/qg-aylabs', 'python3 -c "import urllib; urllib.request.urlopen(\'http://192.168.68.87:3000\')"']) assert.equal(run(bad), 2, bad);
+  for (const ok of ['~/.claude/bin/dockhand deploy dofus-status-bot', '~/.claude/bin/dockhand compose dofus-status-bot', '~/.claude/bin/ship ~/Git/dofus-farm', 'git status', 'npm test']) assert.equal(run(ok), 0, ok);
+  const write = spawnSync('python3', ['moteur/guards/homelab-guard.py'], { input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '/Users/x/.ssh/config' } }) }).status;
+  assert.equal(write, 2);
+});

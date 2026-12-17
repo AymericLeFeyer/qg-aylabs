@@ -203,9 +203,9 @@ export const AGENTS: AgentDef[] = [
     look: { hat: { kind: 'casquette-envers', color: '#ef4444' }, shirt: { color: '#1f2937', motif: 'eclair', motifColor: '#ef4444' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
     mission: 'Répare le homelab : lit l’état et les logs dans Dockhand, redémarre ou redéploie une stack, et en session corrige le code ou le compose puis redéploie.',
-    launch: { cwd: '~/Git' },
+    launch: { cwd: '~/Git', guard: 'homelab' },
     grants: [
-      { tool: 'dockhand', access: 'ecriture', via: 'api', note: 'redémarrer, démarrer, redéployer ; jamais arrêter ni supprimer' },
+      { tool: 'dockhand', access: 'ecriture', via: 'api', note: 'redémarrer, démarrer, redéployer à ta demande ; jamais arrêter ni supprimer ; stacks vitales interdites' },
       { tool: 'github', access: 'ecriture', via: 'api', note: 'en session : corriger puis ship' },
     ],
     reply: { context: [{ label: 'Le homelab maintenant (stacks, conteneurs, logs de ce qui va mal)', url: 'homelab:' }], actions: 'homelab' },

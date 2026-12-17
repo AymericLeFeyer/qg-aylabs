@@ -14,8 +14,10 @@ export function firstMessage(agent: Pick<AgentDef, 'id'>, name: string, role: st
 }
 
 /** Le script shell qui ouvre la session (lancé par `open -a Terminal`). */
-export function commandScript(opts: { cwd: string; claude: string; promptFile: string; mcpFile?: string; title: string }): string {
+export function commandScript(opts: { cwd: string; claude: string; promptFile: string; mcpFile?: string; settingsFile?: string; title: string }): string {
   const mcp = opts.mcpFile ? ` --mcp-config ${q(opts.mcpFile)}` : '';
+  // garde-fous : réglages en plus (hook qui bloque), et chaque commande demande l'accord d'Aymeric
+  const guard = opts.settingsFile ? ` --settings ${q(opts.settingsFile)} --permission-mode default` : '';
   // --remote-control : la session se reprend aussi depuis l'appli Claude du téléphone (onglet Code)
   return [
     '#!/bin/zsh',
@@ -23,7 +25,18 @@ export function commandScript(opts: { cwd: string; claude: string; promptFile: s
     `cd ${q(opts.cwd)} || exit 1`,
     `PROMPT="$(cat ${q(opts.promptFile)})"`,
     `rm -f ${q(opts.promptFile)}`,
-    `exec ${q(opts.claude)} -n ${q(opts.title)} --remote-control=${q(opts.title)}${mcp} "$PROMPT"`,
+    `exec ${q(opts.claude)} -n ${q(opts.title)} --remote-control=${q(opts.title)}${mcp}${guard} "$PROMPT"`,
     '',
   ].join('\n');
+}
+
+/** Les réglages d'une session sous garde-fou : le hook qui bloque le destructif, et des refus en double sécurité. */
+export function guardSettings(hook: string): string {
+  return JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `python3 ${q(hook)}` }] }] },
+    permissions: {
+      defaultMode: 'default',
+      deny: ['Bash(docker:*)', 'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sudo:*)', 'Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(~/.claude/bin/dockhand down:*)', 'Bash(~/.claude/bin/dockhand stop:*)'],
+    },
+  }, null, 2);
 }

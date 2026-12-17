@@ -103,7 +103,8 @@ export interface AgentDef {
    * Comment le Standardiste le lance : une session Claude Code ouverte sur le Mac dans ce dossier
    * (`~` = dossier personnel). `mcp: 'app-claude'` lui donne les serveurs MCP de l'app Claude (Home Assistant…).
    */
-  launch?: { cwd: string; mcp?: 'app-claude' };
+  /** guard 'homelab' : session sous garde-fou (hook qui bloque le destructif, chaque commande soumise à Aymeric) */
+  launch?: { cwd: string; mcp?: 'app-claude'; guard?: 'homelab' };
   /** Pour un agent qui vit dans une appli : la page où le Standardiste t'envoie. */
   open?: { url: string; label: string };
   /**

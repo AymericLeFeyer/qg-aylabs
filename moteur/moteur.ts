@@ -18,12 +18,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
-import { commandScript, expandHome, firstMessage } from './launch.ts';
+import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { startTelegram } from './telegram.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import type { Turn } from '../shared/types.ts';
-import { HOMELAB_RULES, homelabReport, parseHomelab, runHomelab } from './homelab.ts';
+import { HOMELAB_RULES, homelabReport, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 
@@ -192,8 +192,15 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     const stacks = new Set<string>();
     for (const { c, body } of raw) if (c.url === 'homelab:') for (const s of (JSON.parse(body) as { stacks: { nom: string }[] }).stacks) stacks.add(s.nom);
     const { text: answer, actions } = parseHomelab(out.text, stacks);
+    // la demande, ou la dernière de la conversation (« répare » juste après l'alerte du Veilleur, « oui vas-y »)
+    const { go, refused } = vet(actions, String(text), lastActions());
     const done: string[] = [];
-    for (const a of actions) done.push(await runHomelab(a).catch((e: Error) => `Pas fait : ${a.stack} (${e.message})`));
+    for (const a of go) {
+      const r = await runHomelab(a).catch((e: Error) => `Pas fait : ${a.stack} (${e.message})`);
+      journal(a, r, String(text));
+      done.push(r);
+    }
+    done.push(...refused);
     return { text: [answer, done.join('\n')].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions !== 'todo') return out;
@@ -265,7 +272,12 @@ async function launch({ agent: id, name, role, text, history = [] }: { agent: st
   const script = path.join(CACHE, `${stamp}.command`);
   fs.writeFileSync(promptFile, firstMessage(agent, String(name).slice(0, 40), String(role).slice(0, 80), (history.length ? `Ce qu'on s'est dit juste avant, sur Telegram :\n${conversation(history)}\n\nMaintenant : ` : '') + String(text).slice(0, 4000)), { mode: 0o600 });
   const title = `QG AyLabs · ${String(name).slice(0, 40)}`;
-  fs.writeFileSync(script, commandScript({ cwd, claude: CLAUDE, promptFile, title, mcpFile: agent.launch.mcp === 'app-claude' ? appMcpFile() : undefined }), { mode: 0o700 });
+  let settingsFile: string | undefined;
+  if (agent.launch.guard === 'homelab') {
+    settingsFile = path.join(CACHE, `${stamp}.settings.json`);
+    fs.writeFileSync(settingsFile, guardSettings(path.join(ROOT, 'moteur/guards/homelab-guard.py')), { mode: 0o600 });
+  }
+  fs.writeFileSync(script, commandScript({ cwd, claude: CLAUDE, promptFile, title, settingsFile, mcpFile: agent.launch.mcp === 'app-claude' ? appMcpFile() : undefined }), { mode: 0o700 });
   await new Promise<void>((resolve, reject) => execFile('open', ['-a', 'Terminal', script], (e) => (e ? reject(e) : resolve())));
   // le script se lit au démarrage de Terminal ; on le range ensuite
   setTimeout(() => fs.rmSync(script, { force: true }), 60_000);

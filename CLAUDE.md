@@ -70,3 +70,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Sous une réponse d'un agent qui a aussi une session, Telegram met un bouton « Session avec … ».
 - L'Intendant relance aussi : tâches en retard et produits Creator Studio reçus sans vidéo. Point du matin sur Telegram
   chaque jour à `INTENDANT_MATIN` (09:00 par défaut, `off` pour le couper) ; il entre dans la conversation.
+- Garde-fous du Mécano. En réponse (`vet` dans `moteur/homelab.ts`) : stacks vitales interdites (`VITALES`), action seulement
+  si la demande le dit, 2 au plus, 15 min entre deux relances d'une même stack, journal `~/Library/Logs/qg-aylabs-mecano.log`.
+  En session (`launch.guard: 'homelab'`) : `--settings` avec le hook `moteur/guards/homelab-guard.py` (bloque le destructif
+  même accepté) et `--permission-mode default` (chaque commande demande l'accord d'Aymeric).
