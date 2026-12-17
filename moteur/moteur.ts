@@ -144,7 +144,8 @@ function today(): { iso: string; long: string } {
 async function todo(method: string, p: string, body?: unknown): Promise<{ title?: string }> {
   const res = await fetch(`${TODO_URL}${p}`, {
     method, signal: AbortSignal.timeout(15_000),
-    headers: { ...headersFor(`${TODO_URL}/`), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    // Todo refuse un en-tête JSON sans corps (cocher) : l'en-tête seulement s'il y a un corps
+    headers: { ...headersFor(`${TODO_URL}/`), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) throw new Error(`Todo ${res.status} ${(await res.text()).slice(0, 120)}`);
   return res.json() as Promise<{ title?: string }>;
@@ -230,6 +231,24 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;
+// le point du matin de l'Intendant : chaque jour à INTENDANT_MATIN (9 h par défaut, « off » pour le couper)
+const MATIN = process.env.INTENDANT_MATIN ?? '09:00';
+if (telegram && /^\d{2}:\d{2}$/.test(MATIN)) {
+  const flag = path.join(CACHE, 'intendant-matin.txt');
+  // démarré après l'heure : pas de point du matin en plein après-midi, on attend demain
+  const [today0, time0] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+  if (time0!.slice(0, 5) >= MATIN && !fs.existsSync(flag)) { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(flag, today0!); }
+  setInterval(() => {
+    const now = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }); // « 2026-12-18 09:00:12 »
+    const [day, time] = now.split(' ');
+    if (time!.slice(0, 5) < MATIN || (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day)) return;
+    fs.writeFileSync(flag, day!);
+    const a = AGENTS.find((x) => x.id === 'intendant')!;
+    void reply({ agent: a.id, name: a.name, role: a.role, text: 'Le point du matin, sans que je le demande : ce que j’ai aujourd’hui (retards compris), puis UNE chose importante qui traîne depuis trop longtemps (tâche ou produit sans vidéo) avec une petite étape pour avancer. Court. N’ajoute ni ne modifie rien.' })
+      .then((r) => telegram.notify(r.text, 'intendant'))
+      .catch((e: Error) => console.log(`${new Date().toISOString()} point du matin : ${e.message}`));
+  }, 60_000);
+}
 if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(`${text}\n\nDis « répare » et le Mécano s’en occupe.`, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');

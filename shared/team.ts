@@ -303,14 +303,22 @@ export const AGENTS: AgentDef[] = [
     id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'maison', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
-    mission: 'Organise ta vie : te dit ce que tu as à faire, ajoute et coche tes tâches dans Todo, t’aide à répartir ta semaine. Plus tard : anniversaires et idées de cadeaux (People).',
+    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire, ajoute, modifie et coche tes tâches dans Todo, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo). Point du matin sur Telegram.',
     grants: [
-      { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, cocher ; jamais supprimer' },
+      { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, modifier, cocher ; jamais supprimer' },
+      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'produits reçus sans vidéo' },
       { tool: 'people', access: 'lecture', via: 'a-faire', note: 'anniversaires, plus tard' },
     ],
-    reply: { context: [{ label: 'Tes tâches ouvertes (Todo)', url: 'https://todo.lefeyer.fr/api/tasks?status=open&limit=300' }], actions: 'todo' },
+    reply: { context: [
+      { label: 'Tes tâches ouvertes (Todo)', url: 'https://todo.lefeyer.fr/api/tasks?status=open&limit=300' },
+      { label: 'Produits reçus sans vidéo (Creator Studio), du plus ancien au plus récent', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
+        pick: (d: any) => d.filter((p: any) => !p.videoId && p.productionStatus !== 'done')
+          .sort((a: any, b: any) => String(a.receivedAt ?? a.createdAt).localeCompare(String(b.receivedAt ?? b.createdAt)))
+          .map((p: any) => ({ produit: p.name, marque: p.brandName, statut: p.status, recuLe: p.receivedAt, demandeLe: p.requestedAt, echeance: p.deadline, production: p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null, notes: p.notes ? String(p.notes).slice(0, 200) : null })) },
+    ], actions: 'todo' },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » ; ajoute et coche tes tâches dans Todo.',
+    schedules: [{ label: 'Point du matin', when: 'chaque jour à 9 h sur Telegram : le programme du jour et une chose qui traîne' }],
+    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; point du matin à 9 h.',
   },
   {
     id: 'veilleur', name: 'Veilleur', role: 'Ronde de l’infra', kind: 'agent', team: 'infra', color: '#7bd88f',

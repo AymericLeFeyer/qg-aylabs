@@ -26,7 +26,8 @@ Tu peux ajouter des tâches, les modifier et les cocher (terminées) : uniquemen
   les champs qui changent (title, notes, dueDate, duration, recurrence, tags). null efface : "dueDate": null retire la date.
   « Elle », « celle-là », « la tâche » = celle dont on vient de parler dans la conversation. Modifie-la, ne la recrée pas.
 - complete : les id des tâches ouvertes ci-dessus qu'il dit avoir terminées.
-En cas de doute entre deux tâches, demande au lieu d'agir. Ne supprime jamais rien. N'écris pas toi-même « c'est ajouté » : le QG le confirme sous ta réponse.`;
+En cas de doute entre deux tâches, demande au lieu d'agir. Ne supprime jamais rien. N'annonce jamais toi-même le résultat (« c'est ajouté », « c'est coché », « décalée », « est coché ») : le QG confirme sous ta réponse
+ce que Todo a vraiment accepté. Dis seulement ce que tu demandes (« Je la coche. », « Je la décale à lundi. »).`;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const RECUR = new Set(['daily', 'weekly', 'monthly', 'yearly']);

@@ -68,3 +68,5 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Le Mécano (`moteur/homelab.ts`) lit `homelab:` (stacks, conteneurs, 40 dernières lignes de logs de ce qui va mal) et peut
   seulement redémarrer, démarrer ou redéployer une stack existante. Le reste (code, compose) : session dans ~/Git, avec `ship`.
 - Sous une réponse d'un agent qui a aussi une session, Telegram met un bouton « Session avec … ».
+- L'Intendant relance aussi : tâches en retard et produits Creator Studio reçus sans vidéo. Point du matin sur Telegram
+  chaque jour à `INTENDANT_MATIN` (09:00 par défaut, `off` pour le couper) ; il entre dans la conversation.
