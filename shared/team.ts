@@ -4,6 +4,25 @@ import type { AgentDef, Llm, Tool } from './types.ts';
 
 const REMOTION = '-Users-aymeric-Git-aylabs-remotion';
 
+/** Le planning des vidéos (productions pas encore sorties de Creator Studio), sans les scripts. */
+const PLANNING = {
+  label: 'Planning des vidéos pas encore sorties (productions Creator Studio : idea = idée, in_progress = en cours ; prevue = date de sortie prévue)',
+  url: 'https://aylabs-creator-studio.lefeyer.fr/api/productions',
+  pick: (d: any) => (Array.isArray(d) ? d : d.items).filter((p: any) => p.status !== 'done')
+    .sort((a: any, b: any) => (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) || String(a.plannedDate ?? '9').localeCompare(String(b.plannedDate ?? '9')))
+    .map((p: any) => {
+      const fait = new Set((p.steps ?? []).map((s: any) => s.stepId));
+      const nommees = (p.stepIds ?? []).filter((s: string) => !/^[0-9a-f-]{36}$/.test(s));
+      return {
+        titre: p.title, statut: p.status, prevue: p.plannedDate, commencee: p.startDate, chaine: p.channelName, format: p.format,
+        enPause: p.pausedAt ? (p.pausedReason || 'oui') : undefined,
+        etapes: (p.stepIds ?? []).length ? `${fait.size}/${p.stepIds.length} faites${nommees.length ? ` (restent : ${nommees.filter((s: string) => !fait.has(s)).join(', ') || 'aucune nommée'})` : ''}` : undefined,
+        aFaire: (p.todos ?? []).filter((t: any) => !t.checked).map((t: any) => t.label).slice(0, 8),
+        sponsos: (p.sponsorships ?? []).length || undefined, produits: (p.products ?? []).length || undefined,
+      };
+    }),
+};
+
 export const TOOLS: Tool[] = [
   // homelab (stacks Dockhand)
   { id: 'creator-studio', name: 'Creator Studio', what: 'régie de la chaîne : vidéos, planning, stats, sponsos, mails des marques', where: 'homelab', probe: { host: 'homelab', port: 8080 }, url: 'https://aylabs-creator-studio.lefeyer.fr', repo: 'aylabs-creator-studio', mcp: 'oui' },
@@ -373,16 +392,17 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => d.filter((p: any) => !p.archivedAt && (!p.plannedDate || p.plannedDate >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)))
           .sort((a: any, b: any) => String(a.plannedDate ?? '9').localeCompare(String(b.plannedDate ?? '9'))).slice(0, 40)
           .map((p: any) => ({ titre: p.title, texte: String(p.description ?? '').slice(0, 300), prevu: p.plannedDate, programme: p.scheduledAt, plateformes: p.platforms, publie: p.publishStartedAt })) },
+      PLANNING,
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : ce qui sort quand, textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
+    today: 'Répond sur Telegram et dans « Demander » : ce qui sort quand (planning des vidéos et posts), textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
     with: ['referenceur'],
   },
   {
     id: 'analyste', name: 'Analyste', role: 'Analyse business', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#1e3a8a', motif: 'rayures', motifColor: '#93c5fd' }, shoes: '#f4f6fb' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Analyse tout le business de la chaîne : audience, ce que rapporte chaque vidéo (AdSense, sponsos, affiliation, produits), marques et contrats, ce qui reste à livrer. Te dit ce qui marche, ce qui rapporte, et où mettre ton temps.',
+    mission: 'Analyse tout le business de la chaîne : audience, ce que rapporte chaque vidéo (AdSense, sponsos, affiliation, produits), marques et contrats, le planning des vidéos (prochaine sortie, vidéos en cours), ce qui reste à livrer. Te dit ce qui marche, ce qui rapporte, et où mettre ton temps.',
     grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'stats, revenus par vidéo, sponsos, marques, produits' }],
     reply: { context: [
       { label: 'Les 30 derniers jours (audience et argent, Creator Studio ; montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={ago:30}&to={today}&granularity=week',
@@ -402,9 +422,10 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => d.map((s: any) => ({ sponso: s.label, marque: s.brandName, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt, video: s.videoTitle ?? s.productionTitle, produits: s.productsCount, valeurProduits: s.productsValueCents, exigences: s.requirements ? String(s.requirements).slice(0, 300) : null })) },
       { label: 'Produits reçus des marques (valeur en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
         pick: (d: any) => d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeur: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) })) },
+      PLANNING,
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio).',
+    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques, produits et planning des vidéos (Creator Studio).',
     with: ['comptable', 'contrats', 'referenceur'],
   },
   {
