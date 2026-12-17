@@ -2,12 +2,13 @@
 import { Link } from 'react-router';
 import { Cloud, Cpu } from 'lucide-react';
 import { PageHeader, Notice, Empty } from 'vibe-design';
-import { useTeam } from '@/lib/queries';
+import { dollars, useTeam, useUsage } from '@/lib/queries';
 import { inTreeOrder } from '@/lib/org';
 import { Avatar } from '@/components/Avatar';
 
 export function Llms() {
   const { data: team, error } = useTeam();
+  const { data: usage } = useUsage();
   if (error) return <Notice tone="warn">Impossible de charger l’équipe : {String((error as Error).message)}</Notice>;
   if (!team) return <Empty>Chargement…</Empty>;
   const agents = inTreeOrder(team.agents);
@@ -37,6 +38,32 @@ export function Llms() {
         </div>
       </div>
 
+      {/* qui consomme : estimation en dollars (équivalent API) */}
+      <div className="panel flex flex-col gap-3 p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-text">Consommation ce mois-ci</h2>
+          <span className="text-xs text-muted">
+            ≈ <span className="num text-text">{dollars((usage?.current ?? []).reduce((s, u) => s + u.cost, 0))}</span> en équivalent API · inclus dans l’abonnement Claude
+            {usage?.previous.length ? <> · mois dernier {dollars(usage.previous.reduce((s, u) => s + u.cost, 0))}</> : null}
+          </span>
+        </div>
+        {usage?.current.length ? (
+          <div className="flex flex-col gap-1.5">
+            {usage.current.map((u) => {
+              const a = team.agents.find((x) => x.id === u.agent);
+              const max = usage.current[0]!.cost || 1;
+              return (
+                <Link key={u.agent} to={a ? `/agents/${a.id}` : '#'} className="grid grid-cols-[10rem_1fr_auto] items-center gap-3 text-sm hover:text-hud">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 truncate">{a && <Avatar agent={a} size={18} />} {a?.name ?? u.agent}</span>
+                  <span className="h-1.5 overflow-hidden rounded-full bg-panel-2"><span className="block h-full rounded-full bg-hud" style={{ width: `${Math.max(2, (u.cost / max) * 100)}%` }} /></span>
+                  <span className="num text-xs text-muted">{dollars(u.cost)} · {u.jobs}</span>
+                </Link>
+              );
+            })}
+          </div>
+        ) : <Empty>Rien de mesuré ce mois-ci pour l’instant : chaque tri, réponse ou travail du Développeur s’ajoute ici.</Empty>}
+      </div>
+
       <div className="grid gap-4 md:grid-cols-2">
         {team.llms.map((l) => {
           const users = agents.filter((a) => a.llm === l.id);
@@ -56,7 +83,7 @@ export function Llms() {
               </header>
               <p className="text-sm text-text/85">{l.strength}</p>
               <div className="text-xs text-faint">
-                Modèle : <code>{l.model}</code> · Coût : {l.where === 'local' ? '0 € (électricité du Mac)' : 'facturé à l’usage, mesuré dès l’étape 2'}
+                Modèle : <code>{l.model}</code> · Coût : {l.where === 'local' ? '0 € (électricité du Mac)' : 'inclus dans l’abonnement Claude'}
               </div>
               {l.note && <Notice tone="warn">{l.note}</Notice>}
               {users.length ? (

@@ -3,6 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import type { Agent, Probe, Team, Tool } from '@shared/types';
 
+export interface UsageRow { agent: string; cost: number; jobs: number }
+export interface Usage { month: string; current: UsageRow[]; previous: UsageRow[] }
+/** Coût estimé par agent (dollars, équivalent API ; inclus dans l'abonnement Claude). */
+export const useUsage = () => useQuery({ queryKey: ['usage'], queryFn: () => api<Usage>('/api/usage'), refetchInterval: 60_000 });
+export const dollars = (n: number) => `${n < 0.01 ? '< 0,01' : n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+
 export const useTeam = () => useQuery({ queryKey: ['team'], queryFn: () => api<Team>('/api/team'), refetchInterval: 60_000 });
 
 export function useRename() {

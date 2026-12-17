@@ -392,7 +392,7 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       if (ticked.length) await step('chef-projet', `coche ${ticked.length > 1 ? `${ticked.length} tâches` : '1 tâche'} dans Projets`);
     }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
-    await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900) });
+    await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });
     if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${out.text}`.slice(0, 7000), agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));
     log(`développeur ${repo} : ${done}`);
   })().finally(() => busyRepos.delete(repo));

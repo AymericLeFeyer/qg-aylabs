@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Panel, Notice, Empty, StatusDot, cx } from 'vibe-design';
 import { STATE_HELP, VIA_LABEL, exists, type Agent, type Ask, type Team } from '@shared/types';
 import { reportsTo } from '@shared/org';
-import { HEALTH_LABEL, HEALTH_TONE, healthOf, useRename, useTeam } from '@/lib/queries';
+import { HEALTH_LABEL, HEALTH_TONE, dollars, healthOf, useRename, useTeam, useUsage } from '@/lib/queries';
 import { Avatar } from '@/components/Avatar';
 import { StateChip } from '@/components/StateChip';
 import { LlmChip, llmOf } from '@/components/LlmChip';
@@ -144,7 +144,7 @@ function Sheet({ agent, team }: { agent: Agent; team: Team }) {
             <Row label="LLM"><div className="flex flex-col items-start gap-1"><LlmChip llm={llm} full link /><span className="text-xs text-muted">{llm.runs}</span></div></Row>
             <Row label="Tourne sur">Mac mini</Row>
             <Row label="Internet">{agent.internet ? 'Oui, pour son travail' : 'Non'}</Row>
-            <Row label="Coût">{llm.where === 'local' ? '0 € (local)' : `Mesuré par travail dès l’étape 2 (${llm.vendor}, facturé à l’usage)`}</Row>
+            <Row label="Coût">{llm.where === 'local' ? '0 € (local)' : <AgentCost id={agent.id} />}</Row>
             <Row label="Identifiant"><code className="text-xs">{agent.id}</code>{agent.name !== agent.defaultName && <span className="text-muted"> · nom d’origine : {agent.defaultName}</span>}</Row>
           </Panel>
 
@@ -204,5 +204,18 @@ function RenameForm({ agent, onDone }: { agent: Agent; onDone: () => void }) {
         )}
       </div>
     </form>
+  );
+}
+
+/** Ce qu'il a consommé : estimation en dollars (équivalent API), inclus dans l'abonnement Claude. */
+function AgentCost({ id }: { id: string }) {
+  const { data } = useUsage();
+  const cur = data?.current.find((u) => u.agent === id), prev = data?.previous.find((u) => u.agent === id);
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span>{cur ? <>≈ <span className="num">{dollars(cur.cost)}</span> ce mois-ci, {cur.jobs} travail{cur.jobs > 1 ? 'x' : ''}</> : 'Rien ce mois-ci'}
+        {prev && <span className="text-muted"> · {dollars(prev.cost)} le mois dernier</span>}</span>
+      <span className="text-xs text-muted">Inclus dans l’abonnement Claude : c’est ce que ça coûterait via l’API, pour voir qui consomme le plus.</span>
+    </div>
   );
 }

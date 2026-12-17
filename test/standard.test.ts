@@ -290,3 +290,14 @@ test('Labo et « Demander » : les 3 derniers échanges répondus servent de mé
   assert.equal(h.at(-1)!.answer, 'Les sauvegardes Plex.');
   assert.equal(h.at(-1)!.agent, 'mecano');
 });
+
+test('Coûts : un travail enregistré par agent, rien pour un coût absent ou nul', async () => {
+  const { addUsage, usageSince } = await import('../server/db.ts');
+  addUsage('cuisinier', 0.012, 'a1'); addUsage('cuisinier', 0.03, 'a2'); addUsage('standard', 0.001);
+  addUsage('cuisinier', null); addUsage('cuisinier', 0); addUsage('cuisinier', Number.NaN);
+  const rows = usageSince('2000-01-01');
+  const c = rows.find((r) => r.agent === 'cuisinier')!;
+  assert.equal(c.jobs, 2); assert.ok(Math.abs(c.cost - 0.042) < 1e-9);
+  assert.equal(rows[0]!.agent, 'cuisinier');
+  assert.deepEqual(usageSince('2999-01-01'), []);
+});

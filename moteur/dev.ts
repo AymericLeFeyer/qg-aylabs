@@ -113,7 +113,7 @@ export interface DevDeps {
   log: (msg: string) => void;
 }
 
-export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'ko' | 'non' }
+export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'ko' | 'non'; cost?: number | null }
 
 /** Le travail lui-même : Claude Code seul dans le dépôt, puis ship si un commit est sorti. */
 export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string }): Promise<DevResult> {
@@ -123,7 +123,7 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
   const settingsFile = path.join(d.cache, `${stamp}.settings.json`);
   fs.writeFileSync(settingsFile, devSettings(d.hook), { mode: 0o600 });
   const persona = fs.readFileSync(path.join(path.dirname(d.hook), '../../agents/developpeur/CLAUDE.md'), 'utf8');
-  let verified = false;
+  let verified = false, cost: number | null = null;
   const code = await new Promise<{ ok: boolean; text: string }>((resolve) => {
     const child = spawn(d.claude, ['-p', '--model', o.model, '--output-format', 'stream-json', '--verbose',
       '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
@@ -139,8 +139,9 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
         try {
-          const ev = JSON.parse(line) as { type?: string; result?: string; message?: { content?: { type: string; name?: string; input?: { command?: string } }[] } };
+          const ev = JSON.parse(line) as { type?: string; result?: string; total_cost_usd?: number; message?: { content?: { type: string; name?: string; input?: { command?: string } }[] } };
           if (ev.type === 'result' && typeof ev.result === 'string') result = ev.result;
+          if (ev.type === 'result' && typeof ev.total_cost_usd === 'number') cost = ev.total_cost_usd;
           for (const part of ev.message?.content ?? []) {
             const cmd = part.type === 'tool_use' && part.name === 'Bash' ? String(part.input?.command ?? '') : '';
             if (!verified && /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|typecheck|lint|build|check)\b|\btsc\b|\bpytest\b|\bcargo\s+test\b/.test(cmd)) {
@@ -164,13 +165,13 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
   const commits = (await git(cwd, 'log', '--format=%h %s', `${start}..HEAD`).catch(() => '')).split('\n').filter(Boolean);
   if (!commits.length) {
     d.log(`développeur ${o.repo} : aucun commit`);
-    return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non' };
+    return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost };
   }
   await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}`);
   const dirty = await git(cwd, 'status', '--porcelain').catch(() => '');
-  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non' };
+  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non', cost };
   if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) {
-    return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non' };
+    return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost };
   }
 
   // le Déployeur prend la main : ship pousse, attend la pipeline, redéploie si elle est verte
@@ -181,5 +182,5 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
   const deployed = ok ? 'redéployé sur Dockhand' : 'pas redéployé';
   await d.step('deploiement', ok ? `en ligne : ${pipeline}, ${deployed}` : `échec : ${pipeline}, ${deployed}`);
   const line = `Commit ${commits.map((c) => c.split(' ')[0]).join(', ')} · ${pipeline} · ${deployed}`;
-  return { text: `${code.text}\n\nLe Déployeur : ${line}.${ok ? '' : `\n${tail(ship.out, 4)}`}`, commits, shipped: ok ? 'ok' : 'ko' };
+  return { text: `${code.text}\n\nLe Déployeur : ${line}.${ok ? '' : `\n${tail(ship.out, 4)}`}`, commits, shipped: ok ? 'ok' : 'ko', cost };
 }

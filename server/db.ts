@@ -21,7 +21,19 @@ const MIGRATIONS = [
   `ALTER TABLE asks ADD COLUMN also TEXT NOT NULL DEFAULT '[]';
    ALTER TABLE asks ADD COLUMN answers TEXT;`,
   `ALTER TABLE asks ADD COLUMN steps TEXT;`,
+  `CREATE TABLE usage (at TEXT NOT NULL, agent TEXT NOT NULL, cost REAL NOT NULL, ask TEXT);
+   CREATE INDEX usage_at ON usage (at);`,
 ];
+
+/** Le coût estimé d'un travail (en dollars, équivalent API : Claude Code le donne à chaque appel). */
+export function addUsage(agent: string, cost: number | null | undefined, ask?: string): void {
+  if (typeof cost !== 'number' || !Number.isFinite(cost) || cost <= 0) return;
+  db.prepare('INSERT INTO usage (at, agent, cost, ask) VALUES (?, ?, ?, ?)').run(new Date().toISOString(), agent, cost, ask ?? null);
+}
+export interface UsageRow { agent: string; cost: number; jobs: number }
+/** Par agent, depuis une date (AAAA-MM-JJ…). */
+export const usageSince = (since: string, until = '9999'): UsageRow[] =>
+  db.prepare('SELECT agent, SUM(cost) AS cost, COUNT(*) AS jobs FROM usage WHERE at >= ? AND at < ? GROUP BY agent ORDER BY cost DESC').all(since, until) as unknown as UsageRow[];
 const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
 for (let v = version; v < MIGRATIONS.length; v++) {
   db.exec('BEGIN');

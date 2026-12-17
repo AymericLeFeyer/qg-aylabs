@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { route, fields, notFound, bad } from './http.ts';
-import { choices, getAsk, recentAsks, saveAsk } from './db.ts';
+import { addUsage, choices, getAsk, recentAsks, saveAsk, usageSince } from './db.ts';
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
 import { ROUTER_MODEL, fresh, parseRouting, routingPrompt } from '../shared/routing.ts';
@@ -33,7 +33,8 @@ export async function createAsk(text: string, via: Ask['via'], history: Turn[] =
   const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], also: [], chosen: null, status: 'routed', via };
   try {
     const { system, prompt } = routingPrompt(agents, choices(), ask.text, history);
-    const out = await call<{ text: string }>('think', { model: ROUTER_MODEL, system, prompt });
+    const out = await call<{ text: string; cost?: number | null }>('think', { model: ROUTER_MODEL, system, prompt });
+    addUsage('standard', out.cost, ask.id);
     Object.assign(ask, parseRouting(out.text, agents.filter((a) => a.kind !== 'standard').map((a) => a.id)));
   } catch (e) {
     ask.status = 'error';
@@ -80,7 +81,8 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
     const answers = await Promise.all(crew.map(async (a) => {
       const note = crew.length > 1 ? `\n\n(Cette demande va aussi à ${crew.filter((o) => o !== a).map((o) => o.name).join(' et ')} : réponds seulement à ta partie, sans parler du reste ni dire qui s’en occupe.)` : '';
       try {
-        const out = await call<{ text: string }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
+        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
+        addUsage(a.id, out.cost, ask.id);
         return { agent: a.id, text: out.text };
       } catch (e) {
         if (a === agent) throw e;
@@ -103,9 +105,10 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
 }
 
 /** Une étape d'un travail autonome, envoyée par le moteur ; `done` = le compte rendu final. */
-export function stepAsk(id: string, step: { agent: string; text: string; done?: boolean; answer?: string }): Ask {
+export function stepAsk(id: string, step: { agent: string; text: string; done?: boolean; answer?: string; cost?: number }): Ask {
   const ask = getAsk(id);
   if (!ask) throw notFound();
+  if (step.done) addUsage(ask.chosen ?? 'developpeur', step.cost, ask.id);
   ask.steps = [...(ask.steps ?? []), { at: new Date().toISOString(), agent: step.agent, text: step.text }].slice(-30);
   if (step.done) Object.assign(ask, { status: 'answered', answer: step.answer ?? ask.answer });
   saveAsk(ask);
@@ -126,6 +129,14 @@ export const notify = (text: string) => call<{ sent: boolean }>('notify', { text
 
 route('GET', '/api/moteur', () => status());
 route('GET', '/api/asks', () => recentAsks());
+
+/** Ce qu'a consommé chaque agent : ce mois-ci et le mois dernier (estimation en dollars, équivalent API). */
+route('GET', '/api/usage', () => {
+  const now = new Date();
+  const month = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const cur = month(now), prev = month(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+  return { month: cur, current: usageSince(`${cur}-01`), previous: usageSince(`${prev}-01`, `${cur}-01`) };
+});
 route('GET', '/api/asks/:id', ({ params }) => getAsk(params.id) ?? (() => { throw notFound(); })());
 
 /** La dictée → texte, par Whisper sur le Mac (via le moteur). L'audio ne quitte pas la maison. */
@@ -165,8 +176,8 @@ export async function moteurRoute(method: string, pathname: string, body: Record
   }
   const st = /^\/api\/moteur\/asks\/([\w-]{1,64})\/step$/.exec(pathname);
   if (method === 'POST' && st) {
-    const s = fields({ agent: z.string().max(60), text: z.string().trim().min(1).max(300), done: z.boolean().optional(), answer: z.string().max(8000).optional() }, body);
-    return stepAsk(st[1]!, { agent: s.agent!, text: s.text!, done: s.done, answer: s.answer });
+    const s = fields({ agent: z.string().max(60), text: z.string().trim().min(1).max(300), done: z.boolean().optional(), answer: z.string().max(8000).optional(), cost: z.number().min(0).max(1000).optional() }, body);
+    return stepAsk(st[1]!, { agent: s.agent!, text: s.text!, done: s.done, answer: s.answer, cost: s.cost });
   }
   const m = /^\/api\/moteur\/asks\/([\w-]{1,64})\/go$/.exec(pathname);
   if (method === 'POST' && m) {
