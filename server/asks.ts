@@ -18,7 +18,7 @@ const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).option
 
 export async function createAsk(text: string, via: Ask['via'], history: Turn[] = []): Promise<Ask> {
   const agents = team().agents;
-  const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], chosen: null, status: 'routed', via };
+  const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], also: [], chosen: null, status: 'routed', via };
   try {
     const { system, prompt } = routingPrompt(agents, choices(), ask.text, history);
     const out = await call<{ text: string }>('think', { model: ROUTER_MODEL, system, prompt });
@@ -52,8 +52,20 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
   const m = mode ?? (agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
   if (m === 'reply') {
     if (!agent.reply) throw bad(`${agent.name} ne sait pas encore répondre directement`);
-    const out = await call<{ text: string }>('reply', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, agent.reply.actions === 'homelab' || agent.reply.actions === 'script' ? 480_000 : 170_000);
-    Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer: out.text });
+    // une demande qui concerne plusieurs agents : chacun répond à sa partie, en même temps
+    const crew = [agent, ...(agentId === ask.agent ? (ask.also ?? []) : []).flatMap((x) => team().agents.filter((a) => a.id === x && a.reply))];
+    const answers = await Promise.all(crew.map(async (a) => {
+      const note = crew.length > 1 ? `\n\n(Cette demande va aussi à ${crew.filter((o) => o !== a).map((o) => o.name).join(' et ')} : ne réponds qu’à ce qui te concerne.)` : '';
+      try {
+        const out = await call<{ text: string }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
+        return { agent: a.id, text: out.text };
+      } catch (e) {
+        if (a === agent) throw e;
+        return { agent: a.id, text: `(${a.name} n’a pas pu répondre : ${(e as Error).message})` };
+      }
+    }));
+    const answer = answers.length > 1 ? answers.map((x) => `${crew.find((a) => a.id === x.agent)!.name} :\n${x.text}`).join('\n\n') : answers[0]!.text;
+    Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer, answers: answers.length > 1 ? answers : null });
   } else if (m === 'launch') {
     if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);
     await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, 30_000);
@@ -71,7 +83,7 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
 export async function talk(agentId: string, text: string, mode: 'reply' | 'launch'): Promise<{ ask: Ask; url: string | null }> {
   const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
   if (!agent) throw notFound();
-  const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: agent.id, why: 'Demandé directement depuis sa fiche.', others: [], chosen: null, status: 'routed', via: 'qg' };
+  const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: agent.id, why: 'Demandé directement depuis sa fiche.', others: [], also: [], chosen: null, status: 'routed', via: 'qg' };
   saveAsk(ask);
   return goAsk(ask.id, agent.id, mode);
 }

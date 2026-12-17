@@ -31,8 +31,8 @@ export interface Grant { tool: string; access: Access; via: Via; note?: string }
 export type Kind = 'standard' | 'chef' | 'agent';
 
 /** Équipes de l'organigramme (et pièces du labo). */
-export type TeamId = 'video' | 'business' | 'infra' | 'maison';
-export const TEAM_LABEL: Record<TeamId, string> = { video: 'Vidéo', business: 'Business', infra: 'Infra', maison: 'Maison et perso' };
+export type TeamId = 'video' | 'business' | 'infra' | 'maison' | 'perso';
+export const TEAM_LABEL: Record<TeamId, string> = { video: 'Vidéo', business: 'Business', infra: 'Infra', maison: 'Maison', perso: 'Perso' };
 
 /**
  * Tenue d'un personnage. Aymeric la décrit à Claude (« mets une casquette rouge au Monteur »), qui la change ici.
@@ -184,8 +184,12 @@ export interface Ask {
   /** l'agent qu'il a choisi (null : personne ne s'en occupe) */
   agent: string | null;
   why: string;
-  /** autres agents possibles */
+  /** autres agents possibles (à sa place) */
   others: string[];
+  /** les agents qui s'occupent AUSSI d'une partie de la demande (2 au plus) : ils répondent avec lui */
+  also: string[];
+  /** les réponses de chacun quand plusieurs agents ont répondu (`answer` les réunit) */
+  answers?: { agent: string; text: string }[] | null;
   /** l'agent qu'Aymeric a finalement lancé (une correction s'il diffère de `agent`) */
   chosen: string | null;
   status: 'routed' | 'launched' | 'opened' | 'answered' | 'error';

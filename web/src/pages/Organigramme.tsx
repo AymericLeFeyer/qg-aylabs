@@ -1,6 +1,6 @@
 // Organigramme : Aymeric en haut (c'est lui le chef), le standard s'il existe, puis une colonne par équipe.
 import { useState } from 'react';
-import { PageHeader, Notice, Empty, Segmented } from 'vibe-design';
+import { PageHeader, Notice, Empty, Segmented, cx } from 'vibe-design';
 import { useTeam } from '@/lib/queries';
 import { branches } from '@/lib/org';
 import { AgentCard, type ColorBy } from '@/components/AgentCard';
@@ -66,7 +66,7 @@ export function Organigramme() {
         <div className="relative hidden xl:block" style={{ height: 1 }}>
           <div className="org-line absolute h-px" style={{ left: `${50 / cols.length}%`, right: `${50 / cols.length}%` }} />
         </div>
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4 xl:gap-4">
+        <div className={cx('grid gap-5 md:grid-cols-2 xl:gap-3', cols.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>
           {cols.map((b) => (
             <div key={b.key} className="flex min-w-0 flex-col">
               <div className="hidden xl:block"><VLine h={16} /></div>

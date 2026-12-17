@@ -244,7 +244,7 @@ export const AGENTS: AgentDef[] = [
     with: ['ayko'],
   },
   {
-    id: 'coach', name: 'Coach', role: 'Coach sportif', kind: 'agent', team: 'maison', color: '#34d399',
+    id: 'coach', name: 'Coach', role: 'Coach sportif', kind: 'agent', team: 'perso', color: '#34d399',
     look: { hat: { kind: 'casquette', color: '#ef4444' }, shirt: { color: '#ef4444', motif: 'coeur', motifColor: '#f4f6fb' }, neck: { kind: 'collier', color: '#d1d5db' }, shoes: '#f4f6fb' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Lit toutes tes données de santé (bague, sorties, sommeil, alimentation, poids) et te conseille : entraînement, récupération, objectifs.',
@@ -254,7 +254,7 @@ export const AGENTS: AgentDef[] = [
     today: 'Health fait déjà des analyses IA (bilan, sommeil, plan pour bouger) ; en session, il lit tout le contexte de Health (consignes : agents/coach).', running: 'session',
   },
   {
-    id: 'transcripteur', name: 'Transcripteur', role: 'La voix en texte', kind: 'agent', team: 'maison', color: '#38bdf8',
+    id: 'transcripteur', name: 'Transcripteur', role: 'La voix en texte', kind: 'agent', team: 'infra', color: '#38bdf8',
     look: { hat: { kind: 'casque-audio', color: '#0f172a' }, glasses: { kind: 'rondes', color: '#0f172a' }, shirt: { color: '#0e7490' }, shoes: '#f4f6fb' },
     llm: 'whisper', internet: false,
     mission: 'Écoute et écrit : tes dictées du brainstorming, et demain tout ce que tu dis à Ayko.',
@@ -263,7 +263,7 @@ export const AGENTS: AgentDef[] = [
     with: ['scenariste', 'ayko'],
   },
   {
-    id: 'interprete', name: 'Interprète', role: 'Le texte en voix', kind: 'agent', team: 'maison', color: '#f472b6',
+    id: 'interprete', name: 'Interprète', role: 'Le texte en voix', kind: 'agent', team: 'infra', color: '#f472b6',
     look: { hat: { kind: 'beret', color: '#be185d' }, shirt: { color: '#1f2937', motif: 'coeur', motifColor: '#f472b6' }, neck: { kind: 'noeud-pap', color: '#f472b6' }, shoes: '#be185d' },
     llm: 'voix', internet: false,
     mission: 'Donne une voix à Ayko et aux agents : lit les réponses à voix haute.',
@@ -274,7 +274,7 @@ export const AGENTS: AgentDef[] = [
 
   // ─── Rôles proposés : à brancher plus tard (ils dorment dans le labo) ───
   {
-    id: 'videothecaire', name: 'Vidéothécaire', role: 'Plex, films et séries', kind: 'agent', team: 'maison', color: '#e5a00d',
+    id: 'videothecaire', name: 'Vidéothécaire', role: 'Plex, films et séries', kind: 'agent', team: 'perso', color: '#e5a00d',
     look: { glasses: { kind: 'soleil', color: '#111827' }, shirt: { color: '#111827', motif: 'rayures', motifColor: '#e5a00d' }, shoes: '#e5a00d' },
     llm: 'claude-haiku', internet: true,
     mission: 'Suit les sorties (Radarr, Sonarr), ajoute un film ou une série quand tu le demandes, te dit ce qui est prêt à regarder et ce qui bloque au téléchargement.',
@@ -286,7 +286,7 @@ export const AGENTS: AgentDef[] = [
     today: 'Proposé : il faut d’abord savoir où tournent Plex et les *arr, puis leurs clés API.',
   },
   {
-    id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'maison', color: '#f48fb1',
+    id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'perso', color: '#f48fb1',
     look: { hat: { kind: 'bonnet', color: '#f4f6fb' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'echarpe', color: '#ef4444' }, shoes: '#1f2937' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Te dit ce qu’on mange, repère les repas pas encore prévus et propose des idées tirées de tes recettes Bonap.',
@@ -304,7 +304,7 @@ export const AGENTS: AgentDef[] = [
     with: ['coach'],
   },
   {
-    id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'maison', color: '#b39ddb',
+    id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'perso', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
     mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire, ajoute, modifie et coche tes tâches dans Todo, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo). Point du matin sur Telegram.',

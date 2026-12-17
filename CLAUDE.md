@@ -77,3 +77,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Scénariste (`moteur/script.ts`) : `studio-script:` retrouve la vidéo dont il parle (Haiku sur les productions en cours) et
   donne son script HTML ; `file:` donne STYLE.md et RETOURS.md d'aylabs-scripts. Il modifie par remplacements exacts
   (tout ou rien), après sauvegarde dans `~/Library/Caches/qg-aylabs/scripts/` ; « annule » remet la version d'avant.
+
+## Plusieurs agents pour une demande, demander depuis le labo
+- Le Standardiste peut confier une demande à 3 agents au plus : `agent` (partie principale) + `also` (0 à 2, colonne `asks.also`). En mode réponse, ceux qui savent répondre répondent en parallèle, chacun à sa partie ; `answers` garde la réponse de chacun, `answer` les réunit (Telegram, page Demander). `others` reste « à sa place ».
+- Le labo a sa zone de demande d'une ligne (micro, texte, Demander) ; la réponse s'affiche seule (pas de boutons, sauf « Lancer la session » / « Ouvrir » si l'agent ne répond pas directement). Le Standardiste se lève, passe à chaque bureau concerné, les agents ont une bulle tant qu'ils travaillent ; ça bouge même simulation coupée.
+- Le labo est en plein cadre (`AppShell bleed`, Vibe Design 1.8.0).
+- Équipes : Maison = Ayko, Domotique ; Perso = Coach, Vidéothécaire, Cuisinier, Intendant ; Transcripteur et Interprète sont en Infra.

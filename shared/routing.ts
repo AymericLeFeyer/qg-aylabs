@@ -33,8 +33,10 @@ export function routingPrompt(agents: Agent[], examples: Example[], text: string
 Annuaire (identifiant : nom, rôle, mission, [comment on lui parle]) :
 ${directory}${learned}
 
+Une demande peut concerner plusieurs agents (« ce soir on mange quoi, et rappelle-moi d'acheter du pain » : le Cuisinier et l'Intendant) : "agent" prend la partie principale, "also" les autres, chacun pour sa partie (2 au plus). Si un seul agent suffit, "also" est vide : n'en ajoute pas pour rien.
+
 Réponds uniquement par un objet JSON, sans texte autour :
-{"agent": "<identifiant ou null si personne ne s'en occupe>", "why": "<une phrase courte en français, adressée à Aymeric (tu)>", "others": ["<autres identifiants possibles, 0 à 2>"]}`;
+{"agent": "<identifiant ou null si personne ne s'en occupe>", "also": ["<identifiants des agents qui doivent AUSSI s'occuper d'une partie, 0 à 2>"], "why": "<une phrase courte en français, adressée à Aymeric (tu)>", "others": ["<autres identifiants possibles, 0 à 2>"]}`;
   const before = history.length
     ? `Conversation en cours (du plus ancien au plus récent) :\n${conversation(history)}\n\nSi la nouvelle demande en est la suite (« modifie-la », « et demain ? », « oui vas-y », « plutôt lundi »), garde le même agent, sauf s'il ne sait pas faire ce qui est demandé (ex. le Veilleur signale, le Mécano répare).\n\n`
     : '';
@@ -42,13 +44,14 @@ Réponds uniquement par un objet JSON, sans texte autour :
 }
 
 /** Lit la réponse du Standardiste ; un identifiant inconnu devient « personne ». */
-export function parseRouting(raw: string, ids: string[]): { agent: string | null; why: string; others: string[] } {
+export function parseRouting(raw: string, ids: string[]): { agent: string | null; why: string; others: string[]; also: string[] } {
   const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
-  let v: { agent?: unknown; why?: unknown; others?: unknown };
+  let v: { agent?: unknown; why?: unknown; others?: unknown; also?: unknown };
   try { v = JSON.parse(json); } catch { throw new Error('Réponse du Standardiste illisible'); }
   const known = (x: unknown): x is string => typeof x === 'string' && ids.includes(x);
   const agent = known(v.agent) ? v.agent : null;
-  const others = Array.isArray(v.others) ? v.others.filter(known).filter((x) => x !== agent).slice(0, 2) : [];
+  const also = agent && Array.isArray(v.also) ? [...new Set(v.also.filter(known).filter((x) => x !== agent))].slice(0, 2) : [];
+  const others = Array.isArray(v.others) ? v.others.filter(known).filter((x) => x !== agent && !also.includes(x)).slice(0, 2) : [];
   const why = typeof v.why === 'string' && v.why.trim() ? v.why.trim().slice(0, 300) : agent ? '' : 'Je ne vois personne dans l’équipe pour ça.';
-  return { agent, why, others };
+  return { agent, why, others, also };
 }

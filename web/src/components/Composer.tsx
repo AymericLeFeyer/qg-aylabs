@@ -11,7 +11,7 @@ const transcribe = (r: Recording) => api<{ text: string }>('/api/transcribe', 'P
 
 export interface ComposerAction { id: string; label: string; busyLabel?: string; icon: ReactNode; primary?: boolean; title?: string }
 
-export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, rows = 3 }: {
+export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, rows = 3, compact = false }: {
   /** les boutons d'envoi ; la voix envoie avec le premier */
   actions: ComposerAction[];
   onSubmit: (text: string, action: string) => void;
@@ -21,6 +21,8 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
   voiceReady: boolean;
   placeholder: string;
   rows?: number;
+  /** une seule ligne (micro, texte, bouton), sans aide ni choix du micro : pour le labo */
+  compact?: boolean;
 }) {
   const [text, setText] = useState('');
   const segments = useRef<Promise<string>[]>([]);
@@ -81,6 +83,51 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
   // la demande part : la zone se vide (le texte reste dans la réponse et l'historique)
   const send = (action: string) => { if (text.trim().length >= 2 && !busy) { onSubmit(text.trim(), action); setText(''); } };
   const locked = !!busy || voice.recording || transcribing;
+
+  if (compact) {
+    return (
+      <div>
+        <div className="flex items-center gap-2">
+          {voice.supported && (
+            <button type="button" onClick={() => void toggleMic()} disabled={!voiceReady || transcribing || !!busy}
+              aria-label={voice.recording ? 'Arrêter et envoyer' : 'Parler'} title={voice.recording ? 'Arrêter et envoyer (Espace)' : 'Parler (Espace)'}
+              className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all disabled:opacity-40',
+                voice.recording ? 'bg-bad text-white shadow-[0_0_0_5px_rgba(239,68,68,0.18)]' : 'bg-hud/15 text-hud hover:bg-hud/25')}>
+              {voice.recording ? <Square size={14} fill="currentColor" /> : <Mic size={17} />}
+            </button>
+          )}
+          {voice.recording || transcribing ? (
+            <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-hud/40 bg-panel-2 px-3 text-sm">
+              {transcribing ? <><Loader2 size={14} className="animate-spin text-hud" /><span className="text-muted">Whisper transcrit…</span></> : (
+                <>
+                  <span className="num text-xs">{Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, '0')}</span>
+                  <span className="flex h-5 flex-1 items-center gap-[3px]" aria-hidden>
+                    {Array.from({ length: 20 }, (_, i) => (
+                      <span key={i} className="w-1 rounded-full bg-hud transition-[height] duration-75"
+                        style={{ height: `${Math.max(12, Math.min(100, voice.level * 140 * (0.55 + 0.45 * Math.abs(Math.sin(i * 1.7 + voice.seconds)))))}%` }} />
+                    ))}
+                  </span>
+                  <button type="button" className="text-muted hover:text-text" onClick={cancelVoice} title="Annuler (Échap)" aria-label="Annuler"><X size={14} /></button>
+                </>
+              )}
+            </div>
+          ) : (
+            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={4000}
+              onKeyDown={(e) => { if (e.key === 'Enter' && first) { e.preventDefault(); send(first); } }}
+              placeholder={placeholder}
+              className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-panel-2 px-3 text-sm text-text outline-none focus:border-hud/60" />
+          )}
+          {actions.map((a) => (
+            <button key={a.id} type="button" className={cx('btn h-10 shrink-0', a.primary && 'btn-primary')} title={a.title}
+              disabled={locked || text.trim().length < 2} onClick={() => send(a.id)}>
+              {busy === a.id ? <Loader2 size={14} className="animate-spin" /> : a.icon} {a.label}
+            </button>
+          ))}
+        </div>
+        {(voiceError || voice.error) && <p className="mt-1.5 text-xs text-bad">{voiceError ?? voice.error}</p>}
+      </div>
+    );
+  }
 
   return (
     <div>

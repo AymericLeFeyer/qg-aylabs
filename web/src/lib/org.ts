@@ -3,7 +3,7 @@ import { TEAM_LABEL, type Agent, type TeamId } from '@shared/types';
 
 export interface Branch { key: string; title: string; chef?: Agent; members: Agent[] }
 
-const ORDER: TeamId[] = ['video', 'business', 'infra', 'maison'];
+const ORDER: TeamId[] = ['video', 'business', 'infra', 'maison', 'perso'];
 
 /** Une colonne par équipe qui a au moins un agent : son chef s'il y en a un, puis ses membres. */
 export function branches(agents: Agent[]): Branch[] {

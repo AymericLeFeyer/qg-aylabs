@@ -21,7 +21,7 @@ test('la consigne du Standardiste contient l’annuaire avec les noms choisis, s
 
 test('lecture de la réponse : JSON entouré de texte, agent inconnu, autres filtrés', () => {
   assert.deepEqual(parseRouting('Voici : {"agent":"montage","why":"Tu parles d’intro.","others":["animations","nimp","montage"]}', ids),
-    { agent: 'montage', why: 'Tu parles d’intro.', others: ['animations'] });
+    { agent: 'montage', why: 'Tu parles d’intro.', others: ['animations'], also: [] });
   assert.equal(parseRouting('{"agent":"pirate","why":"x"}', ids).agent, null);
   assert.equal(parseRouting('{"agent":null}', ids).why, 'Je ne vois personne dans l’équipe pour ça.');
   assert.throws(() => parseRouting('pas de json', ids), /illisible/);
@@ -188,4 +188,14 @@ test('Scénariste : remplacements précis, tout ou rien', () => {
   const id = '908d750f-8c0c-4a06-97cd-8de72b4d77dd';
   assert.equal(parseWhich(`"${id}"`, [id]), id);
   assert.equal(parseWhich('null', [id]), null);
+});
+
+test('Standardiste : une demande peut aller à 3 agents (also), sans doublon ni inconnu', () => {
+  const ids = ['cuisinier', 'intendant', 'coach', 'veilleur'];
+  const r = parseRouting('{"agent":"cuisinier","also":["intendant","cuisinier","inconnu","coach","veilleur"],"why":"x","others":["intendant","veilleur"]}', ids);
+  assert.equal(r.agent, 'cuisinier');
+  assert.deepEqual(r.also, ['intendant', 'coach']);
+  assert.deepEqual(r.others, ['veilleur']);
+  assert.deepEqual(parseRouting('{"agent":null,"also":["coach"],"why":""}', ids).also, []);
+  assert.deepEqual(parseRouting('{"agent":"coach","why":"x"}', ids).also, []);
 });

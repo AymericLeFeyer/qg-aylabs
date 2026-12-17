@@ -3,7 +3,7 @@
 // rejoindre la salle de réunion ou prendre un café, en passant par l'allée centrale, puis il revient s'asseoir.
 // Les rôles proposés (pas encore créés) dorment à leur poste. Tant que le moteur du Mac n'est pas branché, tout est simulé.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Loader2, Maximize2, Minimize2, Pause, Play, ScrollText, Send, X } from 'lucide-react';
@@ -11,7 +11,8 @@ import { Notice, Empty, cx } from 'vibe-design';
 import { exists, type Agent, type Ask } from '@shared/types';
 import { api } from '@/lib/api';
 import { Composer } from '@/components/Composer';
-import { Answer, useMoteur } from '@/pages/Demander';
+import { useMoteur } from '@/pages/Demander';
+import { Avatar } from '@/components/Avatar';
 import { useTeam } from '@/lib/queries';
 import { iconOf } from '@/lib/icons';
 import { P, T, boxFaces, flat, FloorText, wallMatrix, type Item, type Pt } from '@/lib/iso';
@@ -331,15 +332,21 @@ function useLab(agents: Agent[], simulate: boolean) {
   }, [key, simulate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Une vraie demande : le Standardiste se lève, va porter la demande au bureau de l'agent, puis revient. */
-  const deliver = (to: string) => {
-    const s = agents.find((a) => a.kind === 'standard'), b = byId(to);
-    if (!s || !b || s.id === to || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const ps = posts[s.id]!, pb = posts[to]!, r = rt.current[s.id]!;
-    const spot = { x: pb.seat.x + 0.75, y: pb.seat.y + 0.1 };
-    r.steps = [...walks([...leave(ps), corridor(pb.exit.x), pb.exit, spot]), { k: 'talk', ms: 3500, with: to, host: to },
-      ...walks([pb.exit, corridor(pb.exit.x), ...back(ps)]), { k: 'sit' }];
+  const deliver = (to: string[]) => {
+    const s = agents.find((a) => a.kind === 'standard'), crew = to.filter((id) => id !== s?.id && byId(id));
+    if (!s || !crew.length || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const ps = posts[s.id]!, r = rt.current[s.id]!;
+    // il passe d'un bureau à l'autre, puis revient à l'accueil
+    let route: Step[] = [], from = leave(ps);
+    for (const id of crew) {
+      const pb = posts[id]!, spot = { x: pb.seat.x + 0.75, y: pb.seat.y + 0.1 };
+      route = [...route, ...walks([...from, corridor(pb.exit.x), pb.exit, spot]), { k: 'talk', ms: crew.length > 1 ? 2500 : 3500, with: id, host: id }];
+      from = [pb.exit];
+    }
+    r.steps = [...route, ...walks([...from, corridor(from[0]!.x), ...back(ps)]), { k: 'sit' }];
     r.started = false; r.stepEnd = undefined;
-    setEvents((e) => [{ at: Date.now(), text: `${s.name} passe ta demande à ${b.name}` }, ...e].slice(0, 8));
+    const names = crew.map((id) => byId(id)!.name);
+    setEvents((e) => [{ at: Date.now(), text: `${s.name} passe ta demande à ${names.length > 1 ? names.slice(0, -1).join(', ') + ' et ' + names.at(-1) : names[0]}` }, ...e].slice(0, 8));
   };
 
   return { rt: rt.current, events, byId, deliver };
@@ -389,7 +396,7 @@ function Scene({ agents }: { agents: Agent[] }) {
   const busy = agents.filter((a) => rt[a.id]!.steps.length || rt[a.id]!.hostUntil).length;
 
   return (
-    <div ref={box} className={cx('labo-sky relative overflow-hidden', full ? 'h-screen' : 'h-[calc(100dvh-9rem)] min-h-[480px] rounded-2xl border border-line md:-mt-3 md:h-[calc(100dvh-4.5rem)]')}>
+    <div ref={box} className={cx('labo-sky relative h-full min-h-[420px] overflow-hidden', full && 'h-screen')}>
       <svg viewBox={VB} preserveAspectRatio="xMidYMid meet" className="absolute inset-0 h-full w-full">
         <Shell />
         {scene.map((it) => <g key={it.key}>{it.node}</g>)}
@@ -478,7 +485,7 @@ function Bot({ agent, r, at, onOpen, working }: { agent: Agent; r: Runtime; at: 
  * Demander depuis le labo : la même chose que la page « Demander », en bas de la scène. Le Standardiste réfléchit
  * (bulle), se lève et va porter la demande à l'agent choisi, qui travaille à son poste (bulle) jusqu'à sa réponse.
  */
-function LabAsk({ agents, onWorking, onRouted }: { agents: Agent[]; onWorking: (ids: string[]) => void; onRouted: (agent: string) => void }) {
+function LabAsk({ agents, onWorking, onRouted }: { agents: Agent[]; onWorking: (ids: string[]) => void; onRouted: (agents: string[]) => void }) {
   const qc = useQueryClient();
   const { data: moteur } = useMoteur();
   const [current, setCurrent] = useState<Ask | null>(null);
@@ -487,8 +494,8 @@ function LabAsk({ agents, onWorking, onRouted }: { agents: Agent[]; onWorking: (
   const byId = (id: string | null) => agents.find((a) => a.id === id);
 
   const go = useMutation({
-    mutationFn: ({ id, agent, mode }: { id: string; agent: string; mode?: 'reply' | 'launch' }) => {
-      onWorking([agent]);
+    mutationFn: ({ id, agent, mode, crew }: { id: string; agent: string; mode?: 'reply' | 'launch'; crew?: string[] }) => {
+      onWorking(crew ?? [agent]);
       return api<{ ask: Ask; url: string | null }>(`/api/asks/${id}/go`, 'POST', { agent, mode });
     },
     onSuccess: ({ ask: a, url }) => {
@@ -509,14 +516,16 @@ function LabAsk({ agents, onWorking, onRouted }: { agents: Agent[]; onWorking: (
       void qc.invalidateQueries({ queryKey: ['asks'] });
       const agent = byId(a.agent);
       if (!agent) { onWorking([]); return; }
-      onRouted(agent.id);
-      // comme sur Telegram : s'il sait répondre, il répond tout de suite
-      if (agent.reply && a.status !== 'error') go.mutate({ id: a.id, agent: agent.id, mode: 'reply' });
+      const crew = [agent.id, ...(a.also ?? [])];
+      onRouted(crew);
+      // comme sur Telegram : s'il sait répondre, il répond tout de suite (avec ceux qui ont une partie de la demande)
+      if (agent.reply && a.status !== 'error') go.mutate({ id: a.id, agent: agent.id, mode: 'reply', crew: crew.filter((id) => byId(id)?.reply) });
       else onWorking([]);
     },
     onError: (e) => { onWorking([]); toast.error((e as Error).message); },
   });
-  const waiting = ask.isPending ? `${standard?.name ?? 'Le Standardiste'} réfléchit…` : go.isPending ? `${byId(go.variables?.agent ?? null)?.name ?? 'L’agent'} travaille sur ta demande…` : null;
+  const busyNames = (go.variables?.crew ?? [go.variables?.agent ?? '']).map((id) => byId(id)?.name).filter(Boolean).join(', ');
+  const waiting = ask.isPending ? `${standard?.name ?? 'Le Standardiste'} réfléchit…` : go.isPending ? `${busyNames || 'L’agent'} ${(go.variables?.crew?.length ?? 1) > 1 ? 'travaillent' : 'travaille'} sur ta demande…` : null;
 
   return (
     // en bas à gauche : le coin vide sous la maison, la scène reste visible
@@ -525,19 +534,62 @@ function LabAsk({ agents, onWorking, onRouted }: { agents: Agent[]; onWorking: (
         {current && open && (
           <div className="relative max-h-[45vh] overflow-y-auto rounded-xl bg-panel/95 shadow-lg backdrop-blur">
             <button type="button" className="absolute right-2 top-2 z-10 text-muted hover:text-text" onClick={() => setOpen(false)} aria-label="Fermer la réponse"><X size={15} /></button>
-            <Answer ask={current} agents={agents} byId={byId} busy={go.isPending} onGo={(agent, mode) => go.mutate({ id: current.id, agent, mode })} />
-            <Link to={`/demander?ask=${current.id}`} className="block px-4 pb-3 text-xs text-muted hover:text-text">Ouvrir dans « Demander »</Link>
+            <LabAnswer ask={current} agent={byId(current.chosen ?? current.agent)} byId={byId} working={go.isPending}
+              onGo={(mode) => { const a = byId(current.agent); if (a) go.mutate({ id: current.id, agent: a.id, mode }); }} />
           </div>
         )}
         <div className="rounded-xl bg-panel/90 p-2.5 shadow-lg backdrop-blur">
           {waiting && <div className="mb-1.5 flex items-center gap-2 text-xs text-muted"><Loader2 size={12} className="animate-spin" /> {waiting}</div>}
           {current && !open && !waiting && <button type="button" className="mb-1.5 text-xs text-muted underline decoration-dotted hover:text-text" onClick={() => setOpen(true)}>Revoir la dernière réponse</button>}
-          <Composer rows={1}
+          <Composer compact
             actions={[{ id: 'ask', label: 'Demander', busyLabel: 'Il réfléchit…', icon: <Send size={14} />, primary: true }]}
             onSubmit={(text) => ask.mutate(text)} busy={ask.isPending || go.isPending ? 'ask' : null} voiceReady={!!moteur?.connected}
             placeholder="Demande quelque chose à l’équipe…" />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** La réponse, rien d'autre : qui répond et ce qu'il dit ; un seul bouton s'il faut une session ou l'appli. */
+function LabAnswer({ ask, agent, byId, working, onGo }: { ask: Ask; agent?: Agent; byId: (id: string | null) => Agent | undefined; working: boolean; onGo: (mode?: 'launch') => void }) {
+  const plain = (s: string) => s.replace(/\*\*(.+?)\*\*/g, '$1');
+  // plusieurs agents ont répondu : une réponse chacun, avec sa tête
+  if (!working && ask.answers?.length) {
+    return (
+      <div className="flex flex-col gap-3 p-4 pr-8">
+        <p className="line-clamp-2 border-l-2 border-line pl-3 text-xs text-muted">{ask.text}</p>
+        {ask.answers.map((x) => { const a = byId(x.agent); return a && (
+          <div key={x.agent} className="flex items-start gap-2.5">
+            <Avatar agent={a} size={30} />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold" style={{ color: a.color }}>{a.name}</div>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-text">{plain(x.text)}</p>
+            </div>
+          </div>
+        ); })}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2.5 p-4 pr-8">
+      <p className="line-clamp-2 border-l-2 border-line pl-3 text-xs text-muted">{ask.text}</p>
+      {ask.status === 'error' ? <p className="text-sm text-bad">{ask.error ?? 'Ça n’a pas marché.'}</p>
+        : !agent ? <p className="text-sm text-text">{ask.why || 'Personne dans l’équipe ne sait faire ça pour l’instant.'}</p>
+        : (
+          <div className="flex items-start gap-2.5">
+            <Avatar agent={agent} size={30} />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold" style={{ color: agent.color }}>{agent.name}</div>
+              {working ? <p className="flex items-center gap-1.5 text-sm text-muted"><Loader2 size={13} className="animate-spin" /> Il s’en occupe…</p>
+                : ask.answer ? <p className="whitespace-pre-line text-sm leading-relaxed text-text">{plain(ask.answer)}</p>
+                : ask.status === 'launched' ? <p className="text-sm text-muted">Session lancée : reprends-la dans l’appli Claude.</p>
+                : agent.launch ? <button type="button" className="btn btn-primary mt-1" onClick={() => onGo('launch')}>Lancer la session</button>
+                : agent.open ? <a className="btn btn-primary mt-1" href={agent.open.url} target="_blank" rel="noopener">Ouvrir {agent.open.label}</a>
+                : <p className="text-sm text-muted">{ask.why}</p>}
+            </div>
+          </div>
+        )}
     </div>
   );
 }
