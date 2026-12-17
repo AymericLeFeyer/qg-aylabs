@@ -130,6 +130,8 @@ function Answer({ ask, agents, byId, busy, onGo }: {
   return (
     <Panel>
       <div className="flex flex-col gap-4">
+        {/* ce que tu as demandé (la zone de saisie s'est vidée) */}
+        <p className="line-clamp-3 border-l-2 border-line pl-3 text-sm text-muted">{ask.text}</p>
         {agent ? (
           <div className="flex items-center gap-4">
             <Avatar agent={agent} size={64} />

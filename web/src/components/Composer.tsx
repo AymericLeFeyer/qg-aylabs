@@ -62,7 +62,7 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
       if (/rien capté/.test(why) && !said) setVoiceError(`Le micro n’a rien capté${voice.mic ? ` (enregistré avec « ${voice.mic} »)` : ''}. Choisis le bon micro à côté du bouton, puis réessaie.`);
       else if (failed) setVoiceError(`Un morceau n’a pas pu être transcrit (${why}). Le reste est dans la zone de texte.`);
       else if (!said) setVoiceError('Je n’ai rien entendu dans cet enregistrement.');
-      else onSubmit(message, first);
+      else { onSubmit(message, first); setText(''); }
     } finally { setTranscribing(false); setSegmentsDone(0); }
   }, [voice, transcribing, busy, first, text, onSubmit]);
 
@@ -78,7 +78,8 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
     return () => window.removeEventListener('keydown', onKey);
   }, [toggleMic, cancelVoice, voice, voiceReady]);
 
-  const send = (action: string) => { if (text.trim().length >= 2 && !busy) onSubmit(text.trim(), action); };
+  // la demande part : la zone se vide (le texte reste dans la réponse et l'historique)
+  const send = (action: string) => { if (text.trim().length >= 2 && !busy) { onSubmit(text.trim(), action); setText(''); } };
   const locked = !!busy || voice.recording || transcribing;
 
   return (
