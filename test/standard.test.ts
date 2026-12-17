@@ -273,3 +273,20 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   assert.deepEqual(doneIds('Fait.\nTACHES_FAITES: [t1], t9, t1', new Set(['t1', 't2'])), ['t1']);
   assert.deepEqual(doneIds('rien', new Set(['t1'])), []);
 });
+
+test('Labo et « Demander » : les 3 derniers échanges répondus servent de mémoire (pas ceux de Telegram)', async () => {
+  const { saveAsk } = await import('../server/db.ts');
+  const { webHistory } = await import('../server/asks.ts');
+  const base = { why: '', others: [], also: [], agent: 'mecano', chosen: 'mecano', status: 'answered' as const };
+  const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  saveAsk({ ...base, id: 'h1', text: 'vieux', at: at(50), via: 'qg', answer: 'a1' });
+  saveAsk({ ...base, id: 'h2', text: 'deux', at: at(40), via: 'qg', answer: 'a2' });
+  saveAsk({ ...base, id: 'h3', text: 'telegram', at: at(30), via: 'telegram', answer: 'x' });
+  saveAsk({ ...base, id: 'h4', text: 'trois', at: at(20), via: 'qg', answer: 'a3' });
+  saveAsk({ ...base, id: 'h5', text: 'Pourquoi le disque est plein ?', at: at(10), via: 'qg', answer: 'Les sauvegardes Plex.' });
+  saveAsk({ ...base, id: 'h6', text: 'en cours', at: at(1), via: 'qg', status: 'routed', chosen: null });
+  const h = webHistory('h6');
+  assert.deepEqual(h.map((t) => t.text), ['deux', 'trois', 'Pourquoi le disque est plein ?']);
+  assert.equal(h.at(-1)!.answer, 'Les sauvegardes Plex.');
+  assert.equal(h.at(-1)!.agent, 'mecano');
+});

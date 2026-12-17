@@ -50,14 +50,9 @@ export function chunks(text: string, max = 3900): string[] {
   return out;
 }
 
-/** La mémoire de la conversation : les 3 derniers échanges, oubliés après 12 h de silence. */
-export function remember(history: Turn[], turn: Turn, now = Date.now()): Turn[] {
-  return [...fresh(history, now), turn].slice(-3);
-}
-export function fresh(history: Turn[], now = Date.now()): Turn[] {
-  const last = history.at(-1);
-  return last && now - Date.parse(last.at) < 12 * 3600_000 ? history : [];
-}
+// la mémoire de la conversation (3 derniers échanges, 12 h) : partagée avec le labo et « Demander »
+import { fresh, remember } from '../shared/routing.ts';
+export { fresh, remember };
 
 const MEMORY = join(homedir(), 'Library/Caches/qg-aylabs/telegram-conversation.json');
 

@@ -7,7 +7,7 @@ import { route, fields, notFound, bad } from './http.ts';
 import { choices, getAsk, recentAsks, saveAsk } from './db.ts';
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
-import { ROUTER_MODEL, parseRouting, routingPrompt } from '../shared/routing.ts';
+import { ROUTER_MODEL, fresh, parseRouting, routingPrompt } from '../shared/routing.ts';
 import type { Ask, AskCard, Turn } from '../shared/types.ts';
 
 const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
@@ -16,7 +16,19 @@ const HISTORY = z.array(z.object({
 })).max(3).optional();
 const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).optional(), history: HISTORY };
 
+/** La conversation du labo et de « Demander » (Telegram garde la sienne) : les 3 derniers échanges répondus, 12 h au plus. */
+export function webHistory(except?: string): Turn[] {
+  const turns = recentAsks(12).filter((a) => a.via === 'qg' && a.id !== except && a.status === 'answered' && (a.answer || a.answers?.length))
+    .slice(0, 3).reverse()
+    .map((a) => ({
+      text: a.text.slice(0, 4000), agent: a.chosen ?? a.agent, at: a.at,
+      answer: (a.answers?.length ? a.answers.map((x) => `${x.agent} : ${x.text}`).join('\n\n') : a.answer ?? '').slice(0, 8000),
+    }));
+  return fresh(turns);
+}
+
 export async function createAsk(text: string, via: Ask['via'], history: Turn[] = []): Promise<Ask> {
+  if (via === 'qg' && !history.length) history = webHistory();
   const agents = team().agents;
   const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], also: [], chosen: null, status: 'routed', via };
   try {
@@ -50,6 +62,7 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
   if (!ask) throw notFound();
   const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
   if (!agent) throw bad('Agent inconnu');
+  if (ask.via === 'qg' && !history.length) history = webHistory(ask.id);
   const m = mode ?? (agent.work ? 'reply' : agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
   if (m === 'reply' && agent.work) {
     // travail autonome : le moteur choisit le dépôt, lance Claude Code seul, puis le Déployeur met en ligne.
@@ -124,7 +137,11 @@ route('POST', '/api/transcribe', async ({ body }) => {
   return call<{ text: string }>('transcribe', { audio, mime }, 120_000);
 });
 
-route('POST', '/api/asks', async ({ body }) => createAsk(fields({ text: TEXT }, body).text!, 'qg'));
+// le labo et « Demander » envoient leurs derniers échanges, comme Telegram : « crée une tâche pour ça » a un sens
+route('POST', '/api/asks', async ({ body }) => {
+  const { text, history } = fields({ text: TEXT, history: HISTORY }, body);
+  return createAsk(text!, 'qg', history ?? []);
+});
 
 route('POST', '/api/agents/:id/talk', async ({ params, body }) => {
   const { text, mode } = fields({ text: TEXT, mode: z.enum(['reply', 'launch']) }, body);
@@ -132,8 +149,8 @@ route('POST', '/api/agents/:id/talk', async ({ params, body }) => {
 });
 
 route('POST', '/api/asks/:id/go', async ({ params, body }) => {
-  const { agent, mode } = fields(GO, body);
-  return goAsk(params.id, agent!, mode);
+  const { agent, mode, history } = fields(GO, body);
+  return goAsk(params.id, agent!, mode, history ?? []);
 });
 
 /** Envoie un message sur ton Telegram (pour les routines et les alertes à venir). */
