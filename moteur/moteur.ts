@@ -29,6 +29,7 @@ import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parse
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
+import { PROJETS_RULES, WANTS_TASKS, doneIds, listItems as projetItems, listProjets, markDone, parseProjetActions, runProjets, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -179,7 +180,19 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
   const rules = persona ? fs.readFileSync(persona, 'utf8') : `Tu es ${name} (${role}) : ${agent.mission}`;
   const day = today();
   let scriptTarget: string | null = null;
+  const projectNames = new Map<string, string>(), projetById = new Map<string, ProjetItem>();
   const raw = await Promise.all(agent.reply.context.map(async (c) => {
+    if (c.url === 'projets:') {
+      const [projects, items] = await Promise.all([listProjets(), projetItems('status=open')]);
+      for (const p of projects) projectNames.set(p.id, p.name);
+      for (const i of items) projetById.set(i.id, i);
+      const b = JSON.stringify(projects.filter((p) => !p.archived).map((p) => ({
+        id: p.id, nom: p.name,
+        stories: items.filter((i) => i.projectId === p.id && i.kind === 'story').map((s) => ({ id: s.id, titre: s.title, statut: s.status })),
+        taches: items.filter((i) => i.projectId === p.id && i.kind === 'tache').map((t) => ({ id: t.id, titre: t.title, statut: t.status, date: t.dueDate, story: t.parentId, description: t.description ? t.description.slice(0, 300) : undefined })),
+      })));
+      return { c, body: b, tasks: '' };
+    }
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
     if (c.url.startsWith('file:')) {
       const b = fs.readFileSync(expandHome(c.url.slice('file:'.length)), 'utf8');
@@ -224,12 +237,18 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' ? 400_000 : 160_000);
   if (agent.reply.actions === 'script') {
     const { text: answer, actions } = parseScriptActions(out.text);
     if (!scriptTarget || (!actions.edits.length && !actions.undo)) return { text: answer, cost: out.cost };
     const done = await runScript(scriptTarget, actions).catch((e: Error) => `Pas fait : ${e.message}`);
+    return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
+  }
+  if (agent.reply.actions === 'projets') {
+    const { text: answer, actions } = parseProjetActions(out.text, new Set(projectNames.keys()), projetById);
+    if (!actions.add.length && !actions.update.length) return { text: answer, cost: out.cost };
+    const done = await runProjets(actions, projectNames, projetById);
     return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions === 'homelab') {
@@ -350,14 +369,28 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   if (!repo) throw new Error(why);
   if (busyRepos.has(repo)) throw new Error(`le Développeur travaille déjà dans ${repo} : attends son compte rendu`);
   await precheck(path.join(GIT, repo));
+  // « fais les tâches du labo » : les tâches ouvertes du projet de ce dépôt, notées dans Projets
+  const backlog = WANTS_TASKS.test(String(text)) ? await tasksForRepo(repo).catch(() => null) : null;
+  if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche ouverte dans Projets pour ${backlog.project.name}`);
   busyRepos.add(repo);
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   const step = (who: string, t: string) => qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4);
   void (async () => {
-    log(`développeur : ${repo}`);
+    log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
+    if (backlog) await step('chef-projet', `donne ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches ouvertes` : 'la tâche ouverte'} de ${backlog.project.name}`);
     const out = await develop({ claude: CLAUDE, hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
-      { name: String(name).slice(0, 40), repo, text: String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
+      { name: String(name).slice(0, 40), repo, text: backlog ? `${String(text)}
+
+${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
       .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [], shipped: 'non' as const }));
+    if (backlog) {
+      // les tâches qu'il dit avoir faites passent « fait » dans Projets (et dans Todo si elles y sont)
+      const ids = out.commits.length ? doneIds(out.text, new Set(backlog.tasks.map((t) => t.id))) : [];
+      const ticked = await markDone(ids);
+      out.text = out.text.replace(/^.*TACHES_FAITES\s*:.*$/im, '').trim();
+      out.text += ticked.length ? `\n\nLe Chef de projet coche dans Projets : ${ticked.join(' · ')}.` : '\n\nAucune tâche cochée dans Projets.';
+      if (ticked.length) await step('chef-projet', `coche ${ticked.length > 1 ? `${ticked.length} tâches` : '1 tâche'} dans Projets`);
+    }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
     await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900) });
     if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${out.text}`.slice(0, 7000), agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));

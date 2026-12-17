@@ -99,3 +99,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Garde-fou (testé) : pas de push ni de ship en session, pas de réécriture Git ni de changement de branche, ni docker,
   Dockhand, ssh, sudo, launchctl ; rien hors du dépôt (cd, rm -r, redirections, Write/Edit) ; pas de `.env` ni de clés.
 - Bureau dans le labo : salle Infra, en face du Mécano (`DESKS.developpeur`).
+
+## Le Chef de projet (appli Projets) et « dépile les tâches »
+- `chef-projet` (business, Sonnet) répond avec le contexte spécial `projets:` (projets + stories + tâches ouvertes de https://projets.lefeyer.fr, `PROJETS_URL`) et les actions `projets` (`moteur/projets.ts` : bloc ```projets``` add / update, validé, jamais de suppression ; une tâche datée part dans Todo, c'est l'appli Projets qui s'en charge).
+- Dépiler : une demande au Développeur qui parle de tâches (`WANTS_TASKS`) reçoit les tâches ouvertes du projet du dépôt (projet dont `folder` = `~/Git/<repo>`). Il termine par `TACHES_FAITES: <id>, …` ; s'il y a eu un commit, le moteur passe ces tâches « fait » dans Projets (étapes « Chef de projet » dans le labo et le journal).
+- Bureau : salle business, à côté du Comptable et de l'Analyste.

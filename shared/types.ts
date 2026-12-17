@@ -120,7 +120,7 @@ export interface AgentDef {
    * `actions: 'todo'` : il peut aussi ajouter ou cocher des tâches dans Todo ; c'est le moteur qui les fait, après vérification.
    */
   /** actions : 'todo' (Intendant) ou 'homelab' (Mécano : redémarrer, redéployer) */
-  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' | 'script' };
+  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' | 'script' | 'projets' };
   /** déjà autonome (tourne seul) ou déjà au travail en session Claude Code avec Aymeric */
   running?: 'autonome' | 'appli' | 'session' | 'demande';
 }

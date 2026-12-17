@@ -55,6 +55,7 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   secretaire: { desk: { x: 24.6, y: 11.8 }, screen: '#5fd4ff' },
   comptable: { desk: { x: 21.6, y: 15.4 }, screen: '#e9c46a' },
   analyste: { desk: { x: 21.6, y: 18.6 }, screen: '#93c5fd' },
+  'chef-projet': { desk: { x: 24.6, y: 18.6 }, screen: '#7bd88f' }, // à côté du Comptable et de l'Analyste
   // infra, devant les baies
   veilleur: { desk: { x: 28.3, y: 11.4 }, screen: '#7bd88f' },
   deploiement: { desk: { x: 31.3, y: 11.4 }, screen: '#38bdf8' },

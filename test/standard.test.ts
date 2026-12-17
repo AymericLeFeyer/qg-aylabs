@@ -254,3 +254,22 @@ test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse
   assert.equal(guard('Read', { file_path: join(repo, '.env.local') }), 2);
   assert.equal(guard('Read', { file_path: join(repo, 'src/a.ts') }), 0);
 });
+
+test('Chef de projet : actions Projets valides seulement (projet connu, story du même projet, pas de date sur une story)', async () => {
+  const { parseProjetActions, doneIds } = await import('../moteur/projets.ts');
+  type It = import('../moteur/projets.ts').ProjetItem;
+  const story: It = { id: 's1', projectId: 'qg-aylabs', parentId: null, kind: 'story', title: 'Le labo', description: '', status: 'a_faire', dueDate: null };
+  const task: It = { ...story, id: 't1', kind: 'tache', title: 'Bulles', parentId: 's1' };
+  const items = new Map<string, It>([[story.id, story], [task.id, task]]);
+  const raw = 'Je la note.\n```projets\n{"add":[{"projectId":"qg-aylabs","title":"Enlever la bibliothèque","parentId":"s1","dueDate":"2026-12-20"},{"projectId":"inconnu","title":"x"},{"projectId":"todo","title":"Rangée ailleurs","parentId":"s1"},{"projectId":"qg-aylabs","title":"Grosse idée","kind":"story","dueDate":"2026-12-20"}],"update":[{"id":"t1","status":"fait"},{"id":"zz","status":"fait"},{"id":"s1","dueDate":"2026-12-20"}]}\n```';
+  const { text, actions } = parseProjetActions(raw, new Set(['qg-aylabs', 'todo']), items);
+  assert.equal(text, 'Je la note.');
+  assert.deepEqual(actions.add, [
+    { projectId: 'qg-aylabs', title: 'Enlever la bibliothèque', parentId: 's1', dueDate: '2026-12-20' },
+    { projectId: 'todo', title: 'Rangée ailleurs' },
+    { projectId: 'qg-aylabs', title: 'Grosse idée', kind: 'story' },
+  ]);
+  assert.deepEqual(actions.update, [{ id: 't1', status: 'fait' }]);
+  assert.deepEqual(doneIds('Fait.\nTACHES_FAITES: [t1], t9, t1', new Set(['t1', 't2'])), ['t1']);
+  assert.deepEqual(doneIds('rien', new Set(['t1'])), []);
+});
