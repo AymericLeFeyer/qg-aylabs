@@ -25,9 +25,10 @@ const seen = new Map<string, string>();
 
 /** Les sessions Claude Code ouvertes dans Terminal pour un agent, lues dans la liste des processus. */
 export function sessions(agents: { id: string; name: string }[]): Promise<Actif[]> {
-  return new Promise((resolve) => execFile('ps', ['-axo', 'command='], { timeout: 5000, maxBuffer: 8 << 20 }, (e, out) => {
+  return new Promise((resolve) => execFile('ps', ['-axo', 'command='], { timeout: 5000, maxBuffer: 8 << 20, env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' } }, (e, out) => {
     if (e) return resolve([]);
-    // `exec claude -n <titre> --remote-control=<titre> …` : les guillemets du script ont disparu dans `ps`
+    // `exec claude -n <titre> --remote-control=<titre> …` : les guillemets du script ont disparu dans `ps`, et sans
+    // locale UTF-8 il code les accents (« · » → M-BM-7), d'où LANG ci-dessus
     const lines = String(out).split('\n');
     const names = new Set(agents.map((a) => a.name).filter((n) => lines.some((l) => (l + ' ').includes(`--remote-control=${SESSION_TITLE}${n} `))));
     for (const k of [...seen.keys()]) if (!names.has(k)) seen.delete(k);
