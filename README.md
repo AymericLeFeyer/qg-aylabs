@@ -2,12 +2,12 @@
 
 <img src="web/public/icon.svg" alt="" width="72" />
 
-# AI Labs
+# QG AyLabs
 
 **Toute l’IA d’AyLabs au même endroit.**<br/>
 Qui fait quoi, qui rend compte à qui, qui a accès à quel outil, et ce qui tourne déjà. Ayko, l’assistant vocal, est la porte d’entrée ; derrière, des chefs (vidéo, business, infra) et leurs agents.
 
-[![Image Docker](https://github.com/aymericlefeyer/ailabs/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/aymericlefeyer/ailabs/actions/workflows/release.yml)
+[![Image Docker](https://github.com/aymericlefeyer/qg-aylabs/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/aymericlefeyer/qg-aylabs/actions/workflows/release.yml)
 ![Node ≥ 24](https://img.shields.io/badge/node-%E2%89%A5%2024-417e38?logo=nodedotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-2b4593?logo=typescript&logoColor=white)
 ![Auto-hébergé](https://img.shields.io/badge/auto--h%C3%A9berg%C3%A9-SQLite%20%2B%20Docker-2f7a4d?logo=docker&logoColor=white)
@@ -61,7 +61,7 @@ Les apps du homelab, les services du Mac, le NAS : sondés chaque minute, avec l
 1. **Organigramme** (cette version) : l’équipe, ses accès, ses outils, en lecture ; seuls les noms se changent.
 2. **Lancer un agent** depuis la page, journal en direct et coût par travail. Le moteur tourne sur le Mac.
 3. **Les MCP manquants** (Bonap / Mealie en premier).
-4. **Ayko → AI Labs** : un outil MCP « demander à un agent », pour déclencher à la voix.
+4. **Ayko → QG AyLabs** : un outil MCP « demander à un agent », pour déclencher à la voix.
 5. **Délégation** entre agents (le chef vidéo confie la miniature au miniaturiste…).
 
 ## Lancer
@@ -73,6 +73,6 @@ npm run dev & npm run dev:web    # développement (Vite sur :5173)
 npm test && npm run typecheck
 ```
 
-En production : stack Dockhand `ailabs` (port 3280), image publiée sur GHCR par la CI. Variables : `HOMELAB_HOST`, `MAC_HOST`, `NAS_HOST` (machines sondées), `PUBLIC_URL`.
+En production : stack Dockhand `qg-aylabs` (port 3280), image publiée sur GHCR par la CI. Variables : `HOMELAB_HOST`, `MAC_HOST`, `NAS_HOST` (machines sondées), `PUBLIC_URL`.
 
 L’équipe elle-même (agents, outils, accès) est décrite dans [`shared/team.ts`](shared/team.ts).

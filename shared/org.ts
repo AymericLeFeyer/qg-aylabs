@@ -1,5 +1,5 @@
 // Calculs de l'organigramme, partagés par le serveur et l'interface.
-import type { Agent, AgentDef, State, Tool } from './types.ts';
+import type { Agent, AgentDef, Llm, State, Tool } from './types.ts';
 
 export interface Override { name?: string | null; phrase?: string | null }
 
@@ -20,12 +20,12 @@ export function withOverrides(defs: AgentDef[], overrides: Record<string, Overri
 
 /** Agents placés directement sous `id`, chefs d'abord. */
 export function reportsTo<T extends AgentDef>(agents: T[], id: string): T[] {
-  const rank = { entree: 0, standard: 1, chef: 2, agent: 3 } as const;
+  const rank = { standard: 0, chef: 1, agent: 2 } as const;
   return agents.filter((a) => a.chef === id).sort((x, y) => rank[x.kind] - rank[y.kind]);
 }
 
 /** Vérifie la cohérence de l'équipe : identifiants uniques, chefs et outils connus, pas de boucle. */
-export function checkTeam(agents: AgentDef[], tools: Tool[]): string[] {
+export function checkTeam(agents: AgentDef[], tools: Tool[], llms: Llm[]): string[] {
   const errors: string[] = [];
   const ids = new Set<string>();
   for (const a of agents) {
@@ -35,6 +35,7 @@ export function checkTeam(agents: AgentDef[], tools: Tool[]): string[] {
   const toolIds = new Set(tools.map((t) => t.id));
   if (toolIds.size !== tools.length) errors.push('outil en double');
   for (const a of agents) {
+    if (!llms.some((l) => l.id === a.llm)) errors.push(`${a.id} : LLM inconnu ${a.llm}`);
     if (a.chef && !ids.has(a.chef)) errors.push(`${a.id} : chef inconnu ${a.chef}`);
     for (const g of a.grants) if (!toolIds.has(g.tool)) errors.push(`${a.id} : outil inconnu ${g.tool}`);
     for (const w of a.with ?? []) if (!ids.has(w)) errors.push(`${a.id} : collègue inconnu ${w}`);
@@ -47,7 +48,7 @@ export function checkTeam(agents: AgentDef[], tools: Tool[]): string[] {
       cur = agents.find((x) => x.id === cur!.chef);
     }
   }
-  if (agents.filter((a) => a.kind === 'entree').length !== 1) errors.push('il faut une seule porte d’entrée');
+  for (const a of agents) if (a.kind !== 'standard' && !a.team) errors.push(`${a.id} : sans équipe`);
   return errors;
 }
 

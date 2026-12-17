@@ -1,0 +1,118 @@
+// Le Standardiste : une demande (page « Demander » ou Telegram) part au moteur du Mac, qui la fait lire
+// à Claude Haiku avec l'annuaire ; puis Aymeric choisit : réponse directe, session, ou page de l'appli.
+// Choisir un autre agent que le sien corrige le Standardiste (exemples des demandes suivantes).
+import crypto from 'node:crypto';
+import { z } from 'zod';
+import { route, fields, notFound, bad } from './http.ts';
+import { choices, getAsk, recentAsks, saveAsk } from './db.ts';
+import { call, status } from './moteur.ts';
+import { team } from './routes.ts';
+import { ROUTER_MODEL, parseRouting, routingPrompt } from '../shared/routing.ts';
+import type { Ask, AskCard } from '../shared/types.ts';
+
+const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
+const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).optional() };
+
+export async function createAsk(text: string, via: Ask['via']): Promise<Ask> {
+  const agents = team().agents;
+  const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], chosen: null, status: 'routed', via };
+  try {
+    const { system, prompt } = routingPrompt(agents, choices(), ask.text);
+    const out = await call<{ text: string }>('think', { model: ROUTER_MODEL, system, prompt });
+    Object.assign(ask, parseRouting(out.text, agents.filter((a) => a.kind !== 'standard').map((a) => a.id)));
+  } catch (e) {
+    ask.status = 'error';
+    ask.error = (e as Error).message;
+  }
+  saveAsk(ask);
+  return ask;
+}
+
+/** Les agents proposés pour une demande, avec ce qu'on peut faire de chacun (pour les boutons de Telegram). */
+export function cards(ask: Ask): AskCard[] {
+  const agents = team().agents;
+  return [ask.agent, ...ask.others].flatMap((id) => {
+    const a = agents.find((x) => x.id === id);
+    return a ? [{ id: a.id, name: a.name, role: a.role, reply: !!a.reply, launch: !!a.launch, open: a.open ?? null }] : [];
+  });
+}
+
+/**
+ * Lance l'agent choisi. `reply` : il répond directement (lecture seule) ; `launch` : session Claude Code sur le Mac,
+ * reprenable depuis le téléphone (Remote Control) ; sinon, pour un agent d'appli, la page de son appli.
+ */
+export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launch'): Promise<{ ask: Ask; url: string | null }> {
+  const ask = getAsk(id);
+  if (!ask) throw notFound();
+  const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
+  if (!agent) throw bad('Agent inconnu');
+  const m = mode ?? (agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
+  if (m === 'reply') {
+    if (!agent.reply) throw bad(`${agent.name} ne sait pas encore répondre directement`);
+    const out = await call<{ text: string }>('reply', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text }, 170_000);
+    Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer: out.text });
+  } else if (m === 'launch') {
+    if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);
+    await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text }, 30_000);
+    Object.assign(ask, { chosen: agent.id, status: 'launched', error: null });
+  } else if (agent.open) {
+    Object.assign(ask, { chosen: agent.id, status: 'opened', error: null });
+  } else {
+    throw bad(`${agent.name} ne se lance pas à la demande : ${agent.today ?? 'il tourne tout seul'}`);
+  }
+  saveAsk(ask);
+  return { ask, url: agent.open?.url ?? null };
+}
+
+/** Parler directement à un agent (depuis sa fiche) : pas d'aiguillage, la demande est pour lui. */
+export async function talk(agentId: string, text: string, mode: 'reply' | 'launch'): Promise<{ ask: Ask; url: string | null }> {
+  const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
+  if (!agent) throw notFound();
+  const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: agent.id, why: 'Demandé directement depuis sa fiche.', others: [], chosen: null, status: 'routed', via: 'qg' };
+  saveAsk(ask);
+  return goAsk(ask.id, agent.id, mode);
+}
+
+/** Un message pour Aymeric (Telegram, par le moteur du Mac). */
+export const notify = (text: string) => call<{ sent: boolean }>('notify', { text: text.slice(0, 3500) }, 20_000);
+
+route('GET', '/api/moteur', () => status());
+route('GET', '/api/asks', () => recentAsks());
+
+/** La dictée → texte, par Whisper sur le Mac (via le moteur). L'audio ne quitte pas la maison. */
+route('POST', '/api/transcribe', async ({ body }) => {
+  const { audio, mime } = fields({
+    audio: z.string().min(1, 'Enregistrement vide').max(14e6, 'Enregistrement trop long'),
+    mime: z.string().max(80).regex(/^audio\/[\w.+-]+(;\s*codecs=[\w.,-]+)?$/, 'Format audio inconnu'),
+  }, body);
+  return call<{ text: string }>('transcribe', { audio, mime }, 120_000);
+});
+
+route('POST', '/api/asks', async ({ body }) => createAsk(fields({ text: TEXT }, body).text!, 'qg'));
+
+route('POST', '/api/agents/:id/talk', async ({ params, body }) => {
+  const { text, mode } = fields({ text: TEXT, mode: z.enum(['reply', 'launch']) }, body);
+  return talk(params.id, text!, mode!);
+});
+
+route('POST', '/api/asks/:id/go', async ({ params, body }) => {
+  const { agent, mode } = fields(GO, body);
+  return goAsk(params.id, agent!, mode);
+});
+
+/** Envoie un message sur ton Telegram (pour les routines et les alertes à venir). */
+route('POST', '/api/notify', async ({ body }) => notify(fields({ text: z.string().trim().min(1).max(3500) }, body).text!));
+
+// ── les mêmes, pour le moteur (Telegram) : derrière sa clé, sous /api/moteur/ ──
+export async function moteurRoute(method: string, pathname: string, body: Record<string, unknown>): Promise<unknown | undefined> {
+  if (method === 'POST' && pathname === '/api/moteur/asks') {
+    const ask = await createAsk(fields({ text: TEXT }, body).text!, 'telegram');
+    return { ask, cards: cards(ask) };
+  }
+  const m = /^\/api\/moteur\/asks\/([\w-]{1,64})\/go$/.exec(pathname);
+  if (method === 'POST' && m) {
+    const { agent, mode } = fields(GO, body);
+    return goAsk(m[1]!, agent!, mode);
+  }
+  return undefined;
+}

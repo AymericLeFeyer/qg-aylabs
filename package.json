@@ -1,12 +1,13 @@
 {
-  "name": "ailabs",
+  "name": "qg-aylabs",
   "version": "0.1.0",
-  "description": "AI Labs : toute l'IA d'AyLabs au même endroit (équipe d'agents, accès, outils)",
+  "description": "QG AyLabs : toute l'IA d'AyLabs au même endroit (équipe d'agents, accès, outils)",
   "type": "module",
   "private": true,
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.ts",
     "dev": "node --disable-warning=ExperimentalWarning --watch server/index.ts",
+    "moteur": "node --disable-warning=ExperimentalWarning moteur/moteur.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
     "test": "DB_FILE=:memory: NO_PROBES=1 node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",

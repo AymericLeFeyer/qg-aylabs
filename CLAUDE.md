@@ -1,12 +1,13 @@
-# AI Labs — contexte pour Claude
+# QG AyLabs — contexte pour Claude
 
 Annuaire de l'équipe d'agents IA d'Aymeric (décisions dans la mémoire globale, `ailabs.md` ; ex-« Ayquipe », renommé le 2026-12-17).
 Étape 1 livrée : organigramme, fiches, accès, outils, en lecture ; seuls le nom et la phrase des agents se changent.
 
 ## Où tourne quoi
-- Ce site : stack Dockhand `ailabs` sur le homelab, port hôte **3280**, volume `ailabs-data` (SQLite : noms choisis).
+- Ce site : stack Dockhand `qg-aylabs` sur le homelab, port hôte **3280**, volume `qg-aylabs-data` (SQLite : noms choisis).
 - Toute l'IA (étape 2 et suivantes) tourne sur le **Mac** ; le site ne fait que l'annuaire et l'affichage.
-- Ayko = porte d'entrée vocale, il parlera à AI Labs par MCP (étape 4).
+- **Aymeric est le chef** (en haut de l'organigramme, photo facultative dans `web/public/aymeric.jpg`). Aucun agent n'en commande un autre.
+- Ayko = l'assistant vocal, un agent comme les autres dans l'équipe Maison ; il ne pilote ni le Juriste ni l'Archiviste.
 
 ## Modèle
 - `shared/team.ts` : `TOOLS` (outils, machine, port sondé, MCP oui/prévu/non) et `AGENTS` (id fixe, nom par défaut, chef, modèle, internet, accès `grants`, mémoire, tâches, collègues, `running`).
@@ -20,3 +21,35 @@ Tests : `npm test` (base en mémoire, sans sondes). Captures du README : prises 
 
 ## Ajouter un agent ou un outil
 Modifier `shared/team.ts`, lancer `npm test` (cohérence), tenir à jour la carte des projets de la mémoire globale si un outil change de port.
+
+## Seulement les vrais agents
+L'équipe ne contient que des agents qui existent vraiment (`running` renseigné, testé : `autonome`, `appli` = vit dans une appli comme Creator Studio ou Fine Print, `session`). Les rôles imaginés au départ sont dans `docs/idees-agents.md` : on les recrée un par un quand ils sont branchés. Le labo garde toutes ses pièces, même vides.
+
+## Tenues des personnages : Aymeric décrit, Claude modifie
+Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Monteur » ou « change la couleur du Juriste », modifier `color` ou `look` de l'agent dans `shared/team.ts` (type `Look` dans `shared/types.ts` : `hat`, `glasses`, `shirt` avec `motif`, `neck`, `shoes`, `ring`, `antenna`). Pour un accessoire qui n'existe pas encore, l'ajouter au type puis le dessiner dans `web/src/components/CharacterArt.tsx` (repère 100 × 110), en gardant le style rond du robot. Montrer le résultat avant de commiter.
+
+## Le labo
+`web/src/pages/Labo.tsx` : chaque agent a un poste (`POSTS`, `DESKS`) où il est assis ; il ne se lève que pour aller voir un collègue, une réunion ou un café, par l'allée centrale. Les positions se calculent à chaque image (`where`) : **jamais de transition CSS sur les personnages**, le tri par profondeur les déplace dans le DOM et casse les transitions (ils « se téléportaient »).
+
+## Sondes « pas vérifiables d'ici »
+`server/config.ts` : `HERE` (le Mac en dev, le homelab dans Docker, forçable par `QG_HOST`) et `reachable()`. Depuis le Mac, le homelab ne répond que sur Dockhand : les autres outils du homelab sont gris (« Pas vérifiable d'ici »), jamais rouges. Rouge = vraie panne.
+
+## Le Standardiste et le moteur du Mac
+- Page **Demander** (`web/src/pages/Demander.tsx`) → `POST /api/asks` → le QG pousse un travail `think` au moteur → Claude Haiku (`claude -p`, abonnement, sans outils) choisit l'agent d'après l'annuaire (`shared/routing.ts`). `POST /api/asks/:id/go` lance l'agent : `launch` (session Claude Code ouverte dans Terminal, dossier `launch.cwd` de l'annuaire) ou la page `open.url` de son appli. Choisir un autre agent = une correction, réinjectée comme exemple dans les demandes suivantes (table `asks`).
+- **La voix** : même dictée que le brainstorming de Creator Studio (`web/src/lib/useVoiceRecorder.ts`, copie) : Espace pour parler, Espace pour envoyer, Échap pour annuler ; morceaux coupés aux pauses, transcrits par Whisper sur le Mac via le moteur (`POST /api/transcribe` → travail `transcribe` → whisper.cpp :8000). L'audio ne sort pas de la maison.
+- **Le moteur** (`moteur/moteur.ts`, launchd `fr.aylabs.qg-moteur`, `moteur/install.sh`, carte dans Mac admin) se connecte au QG (`GET /api/moteur/connect`, SSE) : jamais le QG vers le Mac. Clé `MOTEUR_TOKEN` (≥ 24 caractères) dans `.env` (non versionné) et dans l'env de la stack. Le moteur ne prend du QG que l'id de l'agent : le dossier vient de l'annuaire.
+- Depuis le Mac, le QG n'est joignable que par son domaine Pangolin : la ressource `qg.lefeyer.fr` doit laisser passer `/api/moteur/*` sans la connexion Pangolin (la clé protège).
+- Consignes des agents qui n'ont pas de dépôt à eux : `agents/<id>/CLAUDE.md` (Coach, Domotique). Domotique reçoit les MCP de l'app Claude (`launch.mcp: 'app-claude'`).
+- Rôles proposés (pas encore branchés) : listés dans `PROPOSES` du test ; ils dorment dans le labo et le Standardiste ne les propose qu'en dernier recours.
+
+## Telegram et réponses directes
+- **Bot `@qg_aylabs_bot`** (`moteur/telegram.ts`), tenu par le moteur du Mac en long polling (rien d'ouvert sur internet). Ne sert que `TELEGRAM_CHAT_ID` ; `TELEGRAM_BOT_TOKEN` et l'identifiant sont dans `.env` (jamais versionnés, jamais affichés). Texte ou vocal (Whisper) → `POST /api/moteur/asks` (demande `via: 'telegram'`, visible dans « Demander ») → boutons : `r:` réponse directe, `s:` session, lien pour les agents d'appli.
+- **Réponse directe** (`reply` dans l'annuaire) : le moteur lit les adresses fixées dans l'annuaire, puis l'agent répond sans aucun outil (lecture seule). Coach : Health sur 30 jours.
+- **Sessions** lancées avec `--remote-control` : elles se reprennent depuis l'appli Claude du téléphone.
+- **Notifications** : `POST /api/notify {text}` → travail `notify` → Telegram. Pour les routines et alertes (Veilleur).
+
+## L'Intendant (Todo)
+- État « À la demande » (`running: 'demande'`) : il n'a ni session ni appli, il répond sur Telegram et dans « Demander ».
+- Il lit les tâches ouvertes de Todo (`https://todo.lefeyer.fr/api/tasks`, clé `TODO_API_KEY` facultative dans `.env`).
+- Pour agir, il termine sa réponse par un bloc ```actions``` ; `moteur/actions.ts` ne garde que l'ajout et le cochage (tâches ouvertes existantes), le moteur les fait et confirme lui-même ce que Todo a accepté. Jamais de suppression ni de modification.
+- Ses consignes : `agents/intendant/CLAUDE.md`. Toute réponse directe reçoit la date et l'heure de Paris.

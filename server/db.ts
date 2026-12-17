@@ -1,16 +1,23 @@
-// Base SQLite : ce qu'Aymeric change depuis la page (nom et phrase de chaque agent).
+// Base SQLite : ce qu'Aymeric change depuis la page (nom et phrase de chaque agent) et les demandes passées au Standardiste.
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { DATA_DIR } from './config.ts';
 import type { Override } from '../shared/org.ts';
+import type { Ask } from '../shared/types.ts';
 
-export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'ailabs.db'));
+export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'qg-aylabs.db'));
 db.exec('PRAGMA journal_mode = WAL;');
 
 const MIGRATIONS = [
   `CREATE TABLE agent_names (
      agent_id TEXT PRIMARY KEY, name TEXT, phrase TEXT, updated_at TEXT NOT NULL
    );`,
+  `CREATE TABLE asks (
+     id TEXT PRIMARY KEY, text TEXT NOT NULL, at TEXT NOT NULL, agent TEXT, why TEXT NOT NULL DEFAULT '',
+     others TEXT NOT NULL DEFAULT '[]', chosen TEXT, status TEXT NOT NULL, error TEXT
+   );`,
+  `ALTER TABLE asks ADD COLUMN via TEXT NOT NULL DEFAULT 'qg';
+   ALTER TABLE asks ADD COLUMN answer TEXT;`,
 ];
 const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
 for (let v = version; v < MIGRATIONS.length; v++) {
@@ -32,3 +39,22 @@ export function saveOverride(id: string, o: Override): void {
     ON CONFLICT(agent_id) DO UPDATE SET name = excluded.name, phrase = excluded.phrase, updated_at = excluded.updated_at`)
     .run(id, name, phrase, new Date().toISOString());
 }
+
+type AskRow = Omit<Ask, 'others'> & { others: string };
+const toAsk = (r: AskRow): Ask => ({ ...r, others: JSON.parse(r.others) as string[] });
+
+export function saveAsk(a: Ask): void {
+  db.prepare(`INSERT INTO asks (id, text, at, agent, why, others, chosen, status, error, via, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, why = excluded.why, others = excluded.others,
+      chosen = excluded.chosen, status = excluded.status, error = excluded.error, answer = excluded.answer`)
+    .run(a.id, a.text, a.at, a.agent, a.why, JSON.stringify(a.others), a.chosen, a.status, a.error ?? null, a.via, a.answer ?? null);
+}
+export const getAsk = (id: string): Ask | null => {
+  const r = db.prepare('SELECT * FROM asks WHERE id = ?').get(id) as AskRow | undefined;
+  return r ? toAsk(r) : null;
+};
+export const recentAsks = (n = 30): Ask[] => (db.prepare('SELECT * FROM asks ORDER BY at DESC LIMIT ?').all(n) as AskRow[]).map(toAsk);
+/** Ce qu'Aymeric a lancé : le Standardiste s'en sert comme exemples (les corrections d'abord). */
+export const choices = (n = 20): { text: string; agent: string }[] =>
+  db.prepare(`SELECT text, chosen AS agent FROM asks WHERE chosen IS NOT NULL
+    ORDER BY (chosen IS NOT agent) DESC, at DESC LIMIT ?`).all(n) as { text: string; agent: string }[];

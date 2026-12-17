@@ -27,8 +27,50 @@ export type Via = 'mcp' | 'api' | 'fichiers' | 'scripts' | 'a-faire';
 
 export interface Grant { tool: string; access: Access; via: Via; note?: string }
 
-export type Kind = 'entree' | 'standard' | 'chef' | 'agent';
-export type ModelKind = 'claude' | 'ollama';
+/** Aymeric est le chef de tout le monde ; un agent `chef` pourra un jour encadrer une équipe. */
+export type Kind = 'standard' | 'chef' | 'agent';
+
+/** Équipes de l'organigramme (et pièces du labo). */
+export type TeamId = 'video' | 'business' | 'infra' | 'maison';
+export const TEAM_LABEL: Record<TeamId, string> = { video: 'Vidéo', business: 'Business', infra: 'Infra', maison: 'Maison et perso' };
+
+/**
+ * Tenue d'un personnage. Aymeric la décrit à Claude (« mets une casquette rouge au Monteur »), qui la change ici.
+ * Toutes les couleurs sont en hexadécimal.
+ */
+export interface Look {
+  /** couvre-chef */
+  hat?: { kind: 'casquette' | 'casquette-envers' | 'bonnet' | 'chapeau' | 'beret' | 'couronne' | 'casque-audio'; color: string };
+  /** lunettes */
+  glasses?: { kind: 'rondes' | 'carrees' | 'soleil'; color: string };
+  /** t-shirt (le bas du corps), avec un motif éventuel */
+  shirt?: { color: string; motif?: 'uni' | 'rayures' | 'logo' | 'eclair' | 'coeur'; motifColor?: string };
+  /** autour du cou */
+  neck?: { kind: 'cravate' | 'noeud-pap' | 'echarpe' | 'collier'; color: string };
+  /** couleur des chaussures (debout seulement) */
+  shoes?: string;
+  /** couleur de la bague (main droite) */
+  ring?: string;
+  /** couleur de l'antenne, si elle doit différer du corps */
+  antenna?: string;
+}
+/** Un LLM que des agents peuvent utiliser : dans le cloud (Claude) ou en local sur le Mac (Ollama). */
+export interface Llm {
+  id: string;
+  name: string;
+  /** nom court pour les pastilles (« Opus 5.5 ») */
+  short: string;
+  vendor: string;
+  where: 'cloud' | 'local';
+  /** où il tourne vraiment */
+  runs: string;
+  color: string;
+  /** ce qu'il apporte, en une ligne */
+  strength: string;
+  /** identifiant du modèle chez le fournisseur */
+  model: string;
+  note?: string;
+}
 
 export interface AgentDef {
   /** identifiant technique fixe : droits, mémoire, historique et coûts s'y rattachent, jamais au nom */
@@ -40,8 +82,14 @@ export interface AgentDef {
   kind: Kind;
   /** agent au-dessus dans l'organigramme */
   chef?: string;
+  /** équipe (colonne de l'organigramme) */
+  team?: TeamId;
+  /** couleur du personnage */
   color: string;
-  model: ModelKind;
+  /** sa tenue */
+  look?: Look;
+  /** LLM utilisé (id de LLMS) */
+  llm: string;
   /** sort-il sur internet pour son travail ? */
   internet: boolean;
   grants: Grant[];
@@ -51,34 +99,55 @@ export interface AgentDef {
   with?: string[];
   /** ce qui tourne déjà aujourd'hui pour ce rôle */
   today?: string;
+  /**
+   * Comment le Standardiste le lance : une session Claude Code ouverte sur le Mac dans ce dossier
+   * (`~` = dossier personnel). `mcp: 'app-claude'` lui donne les serveurs MCP de l'app Claude (Home Assistant…).
+   */
+  launch?: { cwd: string; mcp?: 'app-claude' };
+  /** Pour un agent qui vit dans une appli : la page où le Standardiste t'envoie. */
+  open?: { url: string; label: string };
+  /**
+   * Réponse directe, sans session : le moteur du Mac lit ces pages (lecture seule, adresses fixées ici,
+   * jamais par le QG) et l'agent répond en un message, sans aucun outil. Pour les questions, pas pour agir.
+   * `context: []` : il répond avec ce qu'il sait (idées, titres, brouillons), sans données.
+   * `actions: 'todo'` : il peut aussi ajouter ou cocher des tâches dans Todo ; c'est le moteur qui les fait, après vérification.
+   */
+  reply?: { context: { label: string; url: string }[]; actions?: 'todo' };
   /** déjà autonome (tourne seul) ou déjà au travail en session Claude Code avec Aymeric */
-  running?: 'autonome' | 'session';
+  running?: 'autonome' | 'appli' | 'session' | 'demande';
 }
 
 /**
  * État d'un agent :
- * - autonome : il tourne déjà seul (tâche planifiée, agent intégré à une app) ;
+ * - autonome : il tourne déjà seul (tâche planifiée) ;
+ * - appli : il vit dans une de tes applis (Creator Studio, Fine Print…), qui l'appelle quand tu t'en sers ;
  * - session : il existe, mais travaille avec Aymeric dans une session Claude Code ;
- * - a-brancher : ses outils sont prêts, il reste à le lancer depuis AI Labs (étape 2) ;
- * - a-outiller : il lui manque au moins un branchement (MCP ou API).
+ * - demande : il répond quand tu lui écris (Telegram ou « Demander »), sans session ;
+ * - a-brancher : rôle proposé, pas encore créé ; ses outils sont prêts ;
+ * - a-outiller : rôle proposé, pas encore créé ; il lui manque au moins un branchement (MCP ou API).
  */
-export type State = 'autonome' | 'session' | 'a-brancher' | 'a-outiller';
+export type State = 'autonome' | 'appli' | 'session' | 'demande' | 'a-brancher' | 'a-outiller';
 
 export const STATE_LABEL: Record<State, string> = {
   autonome: 'Autonome',
+  appli: 'Dans une appli',
   session: 'En session',
-  'a-brancher': 'À brancher',
-  'a-outiller': 'À outiller',
+  demande: 'À la demande',
+  'a-brancher': 'Proposé',
+  'a-outiller': 'Proposé · outils à faire',
 };
+/** L'agent existe-t-il déjà, ou n'est-il qu'un rôle proposé ? */
+export const exists = (s: State): boolean => s === 'autonome' || s === 'appli' || s === 'session' || s === 'demande';
 export const STATE_HELP: Record<State, string> = {
   autonome: 'Il tourne déjà tout seul.',
+  appli: 'Il vit dans une de tes applis, qui l’appelle quand tu t’en sers.',
   session: 'Il existe déjà, mais travaille avec toi dans une session Claude Code.',
-  'a-brancher': 'Ses outils sont prêts : il reste à le lancer depuis AI Labs.',
-  'a-outiller': 'Il lui manque au moins un branchement (MCP ou API) pour faire son travail.',
+  demande: 'Il répond quand tu lui écris, sur Telegram ou dans « Demander ».',
+  'a-brancher': 'Rôle proposé : il n’existe pas encore, mais les outils dont il a besoin sont prêts.',
+  'a-outiller': 'Rôle proposé : il n’existe pas encore, et il lui manque au moins un outil (MCP ou API).',
 };
 export const VIA_LABEL: Record<Via, string> = { mcp: 'MCP', api: 'API', fichiers: 'Fichiers', scripts: 'Scripts', 'a-faire': 'À faire' };
 export const WHERE_LABEL: Record<Where, string> = { homelab: 'Homelab', mac: 'Mac mini', nas: 'NAS', cloud: 'Cloud', ailleurs: 'Ailleurs' };
-export const MODEL_LABEL: Record<ModelKind, string> = { claude: 'Claude', ollama: 'Ollama' };
 
 /** Agent tel que l'interface l'affiche : définition + nom choisi + état calculé. */
 export interface Agent extends AgentDef {
@@ -87,6 +156,33 @@ export interface Agent extends AgentDef {
   state: State;
 }
 
-export interface Probe { up: boolean; ms: number | null; at: string }
+/** `blind` : le QG ne peut pas joindre cette machine d'où il tourne (ex. le homelab depuis le Mac) ; on ne sait pas si l'outil va bien. */
+export interface Probe { up: boolean; ms: number | null; at: string; blind?: boolean }
 
-export interface Team { agents: Agent[]; tools: Tool[]; probes: Record<string, Probe> }
+export interface Team { agents: Agent[]; tools: Tool[]; llms: Llm[]; probes: Record<string, Probe> }
+
+/** Une demande passée au Standardiste. */
+export interface Ask {
+  id: string;
+  text: string;
+  at: string;
+  /** l'agent qu'il a choisi (null : personne ne s'en occupe) */
+  agent: string | null;
+  why: string;
+  /** autres agents possibles */
+  others: string[];
+  /** l'agent qu'Aymeric a finalement lancé (une correction s'il diffère de `agent`) */
+  chosen: string | null;
+  status: 'routed' | 'launched' | 'opened' | 'answered' | 'error';
+  error?: string | null;
+  /** d'où vient la demande : la page « Demander » ou Telegram */
+  via: 'qg' | 'telegram';
+  /** la réponse directe de l'agent, s'il a répondu sans session */
+  answer?: string | null;
+}
+
+/** Ce qu'on peut faire d'un agent proposé : répondre directement, ouvrir une session, ouvrir sa page. */
+export interface AskCard { id: string; name: string; role: string; reply: boolean; launch: boolean; open: { url: string; label: string } | null }
+
+/** Le moteur du Mac, vu du QG. */
+export interface MoteurStatus { connected: boolean; since: string | null; host: string | null }

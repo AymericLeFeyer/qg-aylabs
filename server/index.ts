@@ -8,6 +8,8 @@ import { routes, readBody, HttpError, notFound } from './http.ts';
 import { PORT, HOST, PUBLIC_URL, DATA_DIR, NO_PROBES, HOSTS } from './config.ts';
 import { startProbes } from './probes.ts';
 import './routes.ts';
+import { moteurRoute } from './asks.ts';
+import { attach, authorized, settle } from './moteur.ts';
 
 const STATIC = path.resolve(process.env.STATIC_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 
@@ -58,6 +60,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
   if (url.pathname === '/healthz') return send(200, 'ok');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !sameOrigin(req)) throw new HttpError(403, 'Origine refusée');
 
+  // le moteur du Mac : sa clé, son flux de travaux, ses résultats
+  if (url.pathname.startsWith('/api/moteur/')) {
+    if (!authorized(req)) throw new HttpError(401, 'Clé du moteur refusée');
+    if (method === 'GET' && url.pathname === '/api/moteur/connect') return attach(req, res);
+    const m = /^\/api\/moteur\/jobs\/([\w-]{1,64})$/.exec(url.pathname);
+    if (method === 'POST' && m) return send(settle(m[1]!, await readBody(req)) ? 200 : 410, { ok: true });
+    const out = await moteurRoute(method, url.pathname, method === 'POST' ? await readBody(req) : {});
+    if (out !== undefined) return send(200, out);
+    throw notFound();
+  }
+
 
   if (url.pathname.startsWith('/api/')) {
     for (const r of routes) {
@@ -91,7 +104,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  AI Labs → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n  Données : ${DATA_DIR} · homelab ${HOSTS.homelab} · Mac ${HOSTS.mac}\n`);
+  console.log(`\n  QG AyLabs → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n  Données : ${DATA_DIR} · homelab ${HOSTS.homelab} · Mac ${HOSTS.mac}\n`);
 });
 
 const stopProbes = NO_PROBES ? () => {} : startProbes();

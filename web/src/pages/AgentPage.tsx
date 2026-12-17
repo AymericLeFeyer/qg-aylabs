@@ -1,14 +1,61 @@
 // Fiche d'un agent : mission, accès, modèle, équipe, mémoire, tâches, coût ; nom et phrase modifiables.
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, Pencil, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ExternalLink, MessageCircle, Pencil, RotateCcw, TerminalSquare } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Panel, Notice, Empty, StatusDot, cx } from 'vibe-design';
-import { MODEL_LABEL, STATE_HELP, VIA_LABEL, type Agent, type Team } from '@shared/types';
+import { STATE_HELP, VIA_LABEL, exists, type Agent, type Ask, type Team } from '@shared/types';
 import { reportsTo } from '@shared/org';
 import { HEALTH_LABEL, HEALTH_TONE, healthOf, useRename, useTeam } from '@/lib/queries';
 import { Avatar } from '@/components/Avatar';
 import { StateChip } from '@/components/StateChip';
+import { LlmChip, llmOf } from '@/components/LlmChip';
+import { Composer, type ComposerAction } from '@/components/Composer';
+import { api } from '@/lib/api';
+import { useMoteur } from './Demander';
+
+/** Lui parler directement, au clavier ou au micro : il répond ici, ou une session s'ouvre avec lui. */
+function Talk({ agent }: { agent: Agent }) {
+  const { data: moteur } = useMoteur();
+  const qc = useQueryClient();
+  const [answer, setAnswer] = useState<Ask | null>(null);
+  const talk = useMutation({
+    mutationFn: ({ text, mode }: { text: string; mode: string }) => api<{ ask: Ask }>(`/api/agents/${agent.id}/talk`, 'POST', { text, mode }),
+    onSuccess: ({ ask }) => {
+      void qc.invalidateQueries({ queryKey: ['asks'] });
+      if (ask.status === 'answered') setAnswer(ask);
+      else toast.success(`Session avec ${agent.name} ouverte sur le Mac, et dans l’appli Claude du téléphone`);
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const actions: ComposerAction[] = [];
+  if (agent.reply) actions.push({ id: 'reply', label: 'Réponds-moi ici', busyLabel: 'Il réfléchit…', icon: <MessageCircle size={14} />, primary: true, title: 'Il répond ici, sans rien modifier (sauf tes tâches pour l’Intendant)' });
+  if (agent.launch) actions.push({ id: 'launch', label: 'Ouvrir une session', busyLabel: 'J’ouvre…', icon: <TerminalSquare size={14} />, primary: !agent.reply, title: 'Session Claude Code sur le Mac, reprenable depuis l’appli Claude du téléphone' });
+  if (!actions.length) {
+    if (agent.open) return (
+      <Panel title={`Parler à ${agent.name}`}>
+        <p className="mb-3 text-sm text-muted">{agent.name} vit dans {agent.open.label} : c’est là qu’on travaille avec lui.</p>
+        <a className="btn btn-primary w-fit" href={agent.open.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Ouvrir {agent.open.label}</a>
+      </Panel>
+    );
+    return exists(agent.state) ? null : <Notice tone="info">{agent.name} n’est encore qu’un rôle proposé : on ne peut pas encore lui parler.</Notice>;
+  }
+  return (
+    <Panel title={`Parler à ${agent.name}`}>
+      {moteur && !moteur.connected && <p className="mb-2 text-xs text-bad">Le moteur du Mac n’est pas connecté : {agent.name} ne peut pas répondre pour l’instant.</p>}
+      <Composer actions={actions} busy={talk.isPending ? (talk.variables?.mode ?? null) : null} voiceReady={!!moteur?.connected}
+        onSubmit={(text, mode) => { setAnswer(null); talk.mutate({ text, mode }); }}
+        placeholder={agent.reply ? `Ta question pour ${agent.name}…` : `Ce que tu veux faire avec ${agent.name}…`} rows={2} />
+      {answer?.answer && (
+        <div className="mt-4 rounded-lg border border-line bg-panel-2 p-4">
+          <div className="label mb-2">{agent.name}</div>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed text-text">{answer.answer}</p>
+        </div>
+      )}
+    </Panel>
+  );
+}
 
 export function AgentPage() {
   const { id } = useParams();
@@ -38,6 +85,7 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 function Sheet({ agent, team }: { agent: Agent; team: Team }) {
   const [editing, setEditing] = useState(false);
   const chef = team.agents.find((a) => a.id === agent.chef);
+  const llm = llmOf(team.llms, agent.llm);
   const reports = reportsTo(team.agents, agent.id);
   const colleagues = team.agents.filter((a) => agent.with?.includes(a.id) || a.with?.includes(agent.id));
 
@@ -46,7 +94,7 @@ function Sheet({ agent, team }: { agent: Agent; team: Team }) {
       <Link to="/" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted hover:text-text"><ArrowLeft size={14} /> L’équipe</Link>
 
       <header className="flex flex-wrap items-center gap-4">
-        <Avatar agent={agent} size={64} />
+        <Avatar agent={agent} size={96} />
         <div className="min-w-0 flex-1">
           <div className="label !text-hud/80">{agent.role}</div>
           <h1 className="truncate text-2xl font-semibold text-text md:text-3xl">{agent.name}</h1>
@@ -59,6 +107,8 @@ function Sheet({ agent, team }: { agent: Agent; team: Team }) {
       </header>
 
       {editing && <RenameForm agent={agent} onDone={() => setEditing(false)} />}
+
+      <Talk agent={agent} />
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -91,10 +141,10 @@ function Sheet({ agent, team }: { agent: Agent; team: Team }) {
         <div className="flex min-w-0 flex-col gap-4">
           <Panel title="Fiche">
             <Row label="État">{STATE_HELP[agent.state]}</Row>
-            <Row label="Modèle">{agent.model === 'claude' ? 'Claude (cloud), lancé depuis le Mac' : 'Ollama, en local sur le Mac'}</Row>
+            <Row label="LLM"><div className="flex flex-col items-start gap-1"><LlmChip llm={llm} full link /><span className="text-xs text-muted">{llm.runs}</span></div></Row>
             <Row label="Tourne sur">Mac mini</Row>
             <Row label="Internet">{agent.internet ? 'Oui, pour son travail' : 'Non'}</Row>
-            <Row label="Coût">{agent.model === 'ollama' ? '0 € (local)' : `Mesuré par travail dès l’étape 2 (${MODEL_LABEL[agent.model]} facturé à l’usage)`}</Row>
+            <Row label="Coût">{llm.where === 'local' ? '0 € (local)' : `Mesuré par travail dès l’étape 2 (${llm.vendor}, facturé à l’usage)`}</Row>
             <Row label="Identifiant"><code className="text-xs">{agent.id}</code>{agent.name !== agent.defaultName && <span className="text-muted"> · nom d’origine : {agent.defaultName}</span>}</Row>
           </Panel>
 

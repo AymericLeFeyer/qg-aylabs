@@ -22,12 +22,13 @@ export function useProbeNow() {
 }
 
 /** État d'un outil : en ligne, injoignable, pas encore sondé, ou non surveillé (pas de port connu). */
-export type ToolHealth = 'up' | 'down' | 'pending' | 'none';
+export type ToolHealth = 'up' | 'down' | 'blind' | 'pending' | 'none';
 export function healthOf(tool: Tool, probes: Record<string, Probe>): ToolHealth {
   if (!tool.probe) return 'none';
   const p = probes[tool.id];
   if (!p) return 'pending';
+  if (p.blind) return 'blind';
   return p.up ? 'up' : 'down';
 }
-export const HEALTH_LABEL: Record<ToolHealth, string> = { up: 'En ligne', down: 'Injoignable', pending: 'Sondage…', none: 'Non surveillé' };
-export const HEALTH_TONE = { up: 'good', down: 'bad', pending: 'none', none: 'none' } as const;
+export const HEALTH_LABEL: Record<ToolHealth, string> = { up: 'En ligne', down: 'Injoignable', blind: 'Pas vérifiable d’ici', pending: 'Sondage…', none: 'Non surveillé' };
+export const HEALTH_TONE = { up: 'good', down: 'bad', blind: 'none', pending: 'none', none: 'none' } as const;

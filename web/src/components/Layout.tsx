@@ -1,7 +1,7 @@
 // Mise en page : le cadre commun de Vibe Design (AppShell).
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
-import { Network, KeyRound, Wrench } from 'lucide-react';
+import { Network, KeyRound, Wrench, BrainCircuit, Building2, MessageSquareText } from 'lucide-react';
 import { AppShell, SidebarSection, StatusRow, type NavItem } from 'vibe-design';
 import { healthOf, useTeam } from '@/lib/queries';
 
@@ -11,7 +11,10 @@ export function Layout({ children }: { children: ReactNode }) {
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
 
   const nav: NavItem[] = [
-    { to: '/', label: 'Organigramme', short: 'Équipe', icon: Network, end: true },
+    { to: '/', label: 'Le labo', short: 'Labo', icon: Building2, end: true },
+    { to: '/demander', label: 'Demander', icon: MessageSquareText },
+    { to: '/organigramme', label: 'Organigramme', short: 'Équipe', icon: Network },
+    { to: '/llm', label: 'LLM', icon: BrainCircuit },
     { to: '/acces', label: 'Qui a accès à quoi', short: 'Accès', icon: KeyRound },
     { to: '/outils', label: 'Outils', icon: Wrench },
   ];
@@ -28,7 +31,7 @@ export function Layout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <AppShell brand={{ name: 'AI Labs', tagline: 'l’IA de la maison', icon: '/icon.svg' }} nav={nav} sidebar={status}>
+    <AppShell brand={{ name: 'QG AyLabs', tagline: 'l’IA de la maison', icon: '/icon.svg' }} nav={nav} sidebar={status}>
       {children}
     </AppShell>
   );

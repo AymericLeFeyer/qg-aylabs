@@ -2,7 +2,7 @@
 import { STATE_HELP, STATE_LABEL, type State } from '@shared/types';
 
 export const STATE_COLOR: Record<State, string> = {
-  autonome: 'var(--st-autonome)', session: 'var(--st-session)', 'a-brancher': 'var(--st-brancher)', 'a-outiller': 'var(--st-outiller)',
+  autonome: 'var(--st-autonome)', appli: 'var(--st-appli)', session: 'var(--st-session)', demande: 'var(--st-demande)', 'a-brancher': 'var(--st-brancher)', 'a-outiller': 'var(--st-outiller)',
 };
 
 export function StateChip({ state }: { state: State }) {

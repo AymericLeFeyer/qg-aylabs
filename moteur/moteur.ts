@@ -1,0 +1,278 @@
+// Le moteur du QG, sur le Mac : c'est ici que tourne l'IA. Il se connecte au QG (flux SSE
+// `GET /api/moteur/connect`, clé MOTEUR_TOKEN) et exécute les travaux qu'il reçoit :
+//   - `think`  : un appel à Claude sans outils (`claude -p`, abonnement claude.ai) ; le Standardiste s'en sert pour aiguiller ;
+//   - `transcribe` : la dictée (audio) → texte, par Whisper (whisper.cpp natif sur ce Mac) ;
+//   - `launch` : ouvre dans Terminal une session Claude Code pour un agent, dans son dossier, avec la demande
+//                (avec Remote Control : elle se reprend aussi depuis l'appli Claude du téléphone) ;
+//   - `reply`  : réponse directe d'un agent, sans outils, à partir des pages que l'annuaire lui donne à lire ;
+//   - `notify` : un message pour Aymeric sur Telegram.
+// Il tient aussi le bot Telegram du Standardiste (moteur/telegram.ts) si TELEGRAM_BOT_TOKEN est rempli.
+// Les résultats repartent par `POST /api/moteur/jobs/:id`. Aucun navigateur n'a à joindre le Mac.
+//
+// Réglages dans `.env` à la racine du dépôt (non versionné) : MOTEUR_TOKEN (obligatoire), QG_URL, CLAUDE_BIN,
+// TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID, TODO_API_KEY (facultative : Todo est ouvert sur le réseau de la maison).
+// Lancement : `npm run moteur`, ou l'agent launchd `fr.aylabs.qg-moteur` posé par moteur/install.sh.
+import { spawn, execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AGENTS } from '../shared/team.ts';
+import { commandScript, expandHome, firstMessage } from './launch.ts';
+import { startTelegram } from './telegram.ts';
+import { TODO_RULES, confirmation, parseActions, type NewTask } from './actions.ts';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const envFile = path.join(ROOT, '.env');
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!.replace(/^(['"])(.*)\1$/, '$2');
+  }
+}
+const QG_URL = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
+const TOKEN = process.env.MOTEUR_TOKEN || '';
+if (TOKEN.length < 24) { console.error('MOTEUR_TOKEN manquant ou trop court dans .env'); process.exit(1); }
+const auth = { Authorization: `Bearer ${TOKEN}` };
+const CACHE = path.join(os.homedir(), 'Library/Caches/qg-aylabs');
+fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 });
+
+// --- Claude Code : le CLI de l'app Claude, sinon l'installation native ---
+function newest(dir: string, sub: (d: string) => string): string | null {
+  if (!fs.existsSync(dir)) return null;
+  for (const d of fs.readdirSync(dir).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))) {
+    const p = sub(path.join(dir, d));
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+function findClaude(): string {
+  if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
+  const app = newest(path.join(os.homedir(), 'Library/Application Support/Claude/claude-code'), (v) => {
+    const build = fs.existsSync(v) ? fs.readdirSync(v)[0] : undefined;
+    return build ? path.join(v, build, 'claude.app/Contents/MacOS/claude') : '';
+  });
+  const native = newest(path.join(os.homedir(), '.local/share/claude/versions'), (v) => v);
+  const found = app ?? native;
+  if (!found) throw new Error('CLI claude introuvable (définir CLAUDE_BIN)');
+  return found;
+}
+const CLAUDE = findClaude();
+
+/** Un appel à Claude sans outils : la consigne, la demande, le texte de la réponse. */
+function think({ model, system, prompt }: { model: string; system: string; prompt: string }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(CLAUDE, ['-p', '--model', model, '--output-format', 'json', '--tools', '', '--system-prompt', system], {
+      cwd: CACHE, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-moteur' },
+    });
+    let out = '', err = '';
+    const timer = setTimeout(() => child.kill('SIGTERM'), ms);
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { err += c; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      try {
+        const r = JSON.parse(out) as { result?: string; is_error?: boolean; total_cost_usd?: number };
+        if (r.is_error || typeof r.result !== 'string') return reject(new Error(r.result || 'Claude n’a pas répondu'));
+        resolve({ text: r.result, cost: r.total_cost_usd ?? null });
+      } catch {
+        reject(new Error(`Claude a échoué (code ${code}) ${err.slice(0, 200)}`));
+      }
+    });
+    child.stdin.end(prompt);
+  });
+}
+
+/** Les serveurs MCP de l'app Claude (Home Assistant…), sans ses autres réglages. */
+function appMcpFile(): string {
+  const src = path.join(os.homedir(), 'Library/Application Support/Claude/claude_desktop_config.json');
+  const servers = (JSON.parse(fs.readFileSync(src, 'utf8')) as { mcpServers?: unknown }).mcpServers ?? {};
+  const file = path.join(CACHE, 'mcp-app-claude.json');
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
+  return file;
+}
+
+/** Ouvre la session d'un agent dans Terminal. Seul l'identifiant vient du QG : le dossier vient de l'annuaire. */
+const WHISPER_URL = (process.env.WHISPER_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+
+/** La dictée de la page « Demander » → texte, par Whisper sur ce Mac. */
+async function transcribe({ audio, mime }: { audio: string; mime: string }): Promise<{ text: string }> {
+  return { text: await whisper(Buffer.from(String(audio || ''), 'base64'), mime) };
+}
+
+async function whisper(bytes: Buffer, mime: string): Promise<string> {
+  if (bytes.length === 0) throw new Error('Enregistrement vide');
+  const ext = /ogg/.test(mime) ? 'ogg' : /mp4|m4a|aac/.test(mime) ? 'm4a' : /wav/.test(mime) ? 'wav' : 'webm';
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(bytes)], { type: mime || 'audio/webm' }), `demande.${ext}`);
+  form.append('model', process.env.WHISPER_MODEL || 'whisper.cpp large-v3-turbo');
+  form.append('language', 'fr');
+  form.append('response_format', 'json');
+  // les noms qui reviennent : Whisper les écrit mieux quand on les lui souffle
+  form.append('prompt', 'AyLabs, Aymeric, Ayko, Home Assistant, Creator Studio, Fine Print, Plex, Radarr, Sonarr.');
+  const res = await fetch(`${WHISPER_URL}/v1/audio/transcriptions`, { method: 'POST', body: form });
+  if (!res.ok) throw new Error(`Whisper ${res.status} : ${(await res.text()).slice(0, 300)}`);
+  const body = await res.json() as { text?: string };
+  return String(body.text || '').replace(/\s*\n\s*/g, ' ').trim();
+}
+
+// --- Réponse directe : l'agent lit ses pages (adresses de l'annuaire) et répond, sans aucun outil ---
+const MODELS: Record<string, string> = { 'claude-opus': 'claude-opus-5-5', 'claude-sonnet': 'claude-sonnet-5-5', 'claude-haiku': 'claude-haiku-5-5', 'claude-opus-5': 'claude-opus-5' };
+
+const TODO_URL = (process.env.TODO_URL || 'https://todo.lefeyer.fr').replace(/\/$/, '');
+/** En-têtes pour lire une page : la clé de Todo si elle est dans .env (Todo sait alors que c'est une intégration). */
+const headersFor = (url: string): Record<string, string> => ({
+  accept: 'application/json',
+  ...(url.startsWith(TODO_URL + '/') && process.env.TODO_API_KEY ? { 'x-api-key': process.env.TODO_API_KEY } : {}),
+});
+/** La date du jour à Paris : AAAA-MM-JJ, et en toutes lettres. */
+function today(): { iso: string; long: string } {
+  const now = new Date();
+  const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const long = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(now);
+  return { iso, long };
+}
+
+async function todo(method: string, p: string, body?: unknown): Promise<{ title?: string }> {
+  const res = await fetch(`${TODO_URL}${p}`, {
+    method, signal: AbortSignal.timeout(15_000),
+    headers: { ...headersFor(`${TODO_URL}/`), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(`Todo ${res.status} ${(await res.text()).slice(0, 120)}`);
+  return res.json() as Promise<{ title?: string }>;
+}
+
+async function reply({ agent: id, name, role, text }: { agent: string; name: string; role: string; text: string }): Promise<{ text: string; cost: number | null }> {
+  const agent = AGENTS.find((a) => a.id === id);
+  if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
+  // ses consignes : agents/<id>/CLAUDE.md, ou le CLAUDE.md du dossier de sa session
+  const persona = [path.join(ROOT, 'agents', agent.id, 'CLAUDE.md'), agent.launch ? path.join(expandHome(agent.launch.cwd), 'CLAUDE.md') : ''].find((f) => f && fs.existsSync(f));
+  const rules = persona ? fs.readFileSync(persona, 'utf8') : `Tu es ${name} (${role}) : ${agent.mission}`;
+  const raw = await Promise.all(agent.reply.context.map(async (c) => {
+    const res = await fetch(c.url, { signal: AbortSignal.timeout(20_000), headers: headersFor(c.url) });
+    const body = await res.text();
+    if (!res.ok || /^\s*<!doctype html/i.test(body)) throw new Error(`${c.label} illisible (${res.status})`);
+    return { c, body };
+  }));
+  const pages = raw.map(({ c, body }) => `## ${c.label}\n${body.slice(0, 120_000)}`);
+  // les tâches ouvertes, pour ne cocher que celles-là
+  const open = new Map<string, string>();
+  if (agent.reply.actions === 'todo') {
+    for (const { c, body } of raw) {
+      if (!c.url.startsWith(TODO_URL + '/')) continue;
+      try { for (const x of (JSON.parse(body) as { tasks?: { id: string; title: string }[] }).tasks ?? []) open.set(x.id, x.title); } catch { /* page sans tâches */ }
+    }
+  }
+  const day = today();
+  const system = `${rules}
+
+## Cette fois
+Nous sommes le ${day.long} (${day.iso}), heure de Paris.
+Tu réponds en un seul message, lu sur un téléphone (Telegram) ou dans le QG. Donne directement la réponse :
+ne te présente pas, ne reformule pas la question, pas de formule d'introduction ni de conclusion. Aéré, sans tableau,
+sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
+Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
+Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}`;
+  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, 160_000);
+  if (agent.reply.actions !== 'todo') return out;
+
+  const { text: answer, actions } = parseActions(out.text, new Set(open.keys()));
+  const added: NewTask[] = [], completed: string[] = [], failed: string[] = [];
+  for (const t of actions.add) {
+    try { await todo('POST', '/api/tasks', t); added.push(t); } catch (e) { failed.push(`${t.title} (${(e as Error).message})`); }
+  }
+  for (const tid of actions.complete) {
+    try { await todo('POST', `/api/tasks/${encodeURIComponent(tid)}/complete`); completed.push(open.get(tid) ?? tid); } catch (e) { failed.push(`${open.get(tid) ?? tid} (${(e as Error).message})`); }
+  }
+  const done = confirmation(added, completed, failed, day.iso);
+  return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
+}
+
+// --- Telegram ---
+const qg = async <T>(p: string, body: unknown): Promise<T> => {
+  const res = await fetch(`${QG_URL}${p}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({})) as { error?: string };
+  if (!res.ok) throw new Error(out.error || `QG ${res.status}`);
+  return out as T;
+};
+const telegram = process.env.TELEGRAM_BOT_TOKEN
+  ? startTelegram({
+      token: process.env.TELEGRAM_BOT_TOKEN, chatId: (process.env.TELEGRAM_CHAT_ID || '').trim(), qg,
+      publicUrl: (process.env.QG_PUBLIC_URL || (QG_URL.includes('localhost') ? 'http://localhost:5180' : QG_URL)).replace(/\/$/, ''),
+      transcribe: (audio, mime) => whisper(audio, mime),
+      log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
+    })
+  : null;
+async function notify({ text }: { text: string }) {
+  if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
+  return telegram.notify(String(text));
+}
+
+async function launch({ agent: id, name, role, text }: { agent: string; name: string; role: string; text: string }): Promise<{ cwd: string }> {
+  const agent = AGENTS.find((a) => a.id === id);
+  if (!agent?.launch) throw new Error(`Agent sans session : ${id}`);
+  const cwd = expandHome(agent.launch.cwd);
+  if (!fs.existsSync(cwd)) throw new Error(`Dossier introuvable : ${cwd}`);
+  const stamp = `${id}-${Date.now()}`;
+  const promptFile = path.join(CACHE, `${stamp}.txt`);
+  const script = path.join(CACHE, `${stamp}.command`);
+  fs.writeFileSync(promptFile, firstMessage(agent, String(name).slice(0, 40), String(role).slice(0, 80), String(text).slice(0, 4000)), { mode: 0o600 });
+  const title = `QG AyLabs · ${String(name).slice(0, 40)}`;
+  fs.writeFileSync(script, commandScript({ cwd, claude: CLAUDE, promptFile, title, mcpFile: agent.launch.mcp === 'app-claude' ? appMcpFile() : undefined }), { mode: 0o700 });
+  await new Promise<void>((resolve, reject) => execFile('open', ['-a', 'Terminal', script], (e) => (e ? reject(e) : resolve())));
+  // le script se lit au démarrage de Terminal ; on le range ensuite
+  setTimeout(() => fs.rmSync(script, { force: true }), 60_000);
+  return { cwd };
+}
+
+async function handleJob({ id, type, payload }: { id: string; type: string; payload: Record<string, string> }) {
+  console.log(`${new Date().toISOString()} travail ${type}${payload?.agent ? ` ${payload.agent}` : ''}`);
+  let body: unknown;
+  try {
+    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p) => think(p), launch, transcribe, reply, notify };
+    const data = run[type] ? await run[type]!(payload as never) : null;
+    if (data === null) throw new Error(`Travail inconnu : ${type}`);
+    body = { ok: true, data };
+  } catch (e) {
+    body = { ok: false, error: String((e as Error)?.message || e) };
+  }
+  await fetch(`${QG_URL}/api/moteur/jobs/${id}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    .catch((e: Error) => console.error(`résultat non remis : ${e.message}`));
+}
+
+async function connect() {
+  const res = await fetch(`${QG_URL}/api/moteur/connect`, { headers: { ...auth, accept: 'text/event-stream', 'x-moteur-host': os.hostname() } });
+  if (!res.ok || !res.body) throw new Error(`connexion refusée (${res.status})`);
+  console.log(`${new Date().toISOString()} connecté à ${QG_URL} (Claude : ${CLAUDE})`);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    let end;
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let event = 'message', data = '';
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event: ')) event = line.slice(7);
+        else if (line.startsWith('data: ')) data += line.slice(6);
+      }
+      if (event === 'job' && data) void handleJob(JSON.parse(data));
+    }
+  }
+  throw new Error('flux fermé par le QG');
+}
+
+// Reconnexion sans fin : redéploiement du QG, Mac qui sort de veille, coupure réseau.
+let delay = 1000;
+for (;;) {
+  const started = Date.now();
+  try { await connect(); } catch (e) { console.error(`${new Date().toISOString()} déconnecté : ${(e as Error).message}`); }
+  if (Date.now() - started > 60_000) delay = 1000;
+  await new Promise((r) => setTimeout(r, delay));
+  delay = Math.min(delay * 2, 30_000);
+}

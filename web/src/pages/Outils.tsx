@@ -26,7 +26,7 @@ export function Outils() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader kicker="AI Labs" title="Outils" right={refresh} />
+      <PageHeader kicker="QG AyLabs" title="Outils" right={refresh} />
       <p className="text-sm text-muted">
         Ce que l’équipe peut utiliser, machine par machine. L’état est sondé chaque minute (le port répond ou non). « MCP » : un agent peut déjà s’y brancher directement.
       </p>

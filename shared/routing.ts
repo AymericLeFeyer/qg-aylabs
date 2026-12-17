@@ -1,0 +1,46 @@
+// Le Standardiste : la consigne qu'il reçoit et la lecture de sa réponse. Partagé par le serveur et les tests.
+import { exists, type Agent } from './types.ts';
+
+export const ROUTER_MODEL = 'claude-haiku-5-5';
+
+/** Comment Aymeric parle à un agent, en clair pour le Standardiste. */
+function how(a: Agent): string {
+  if (!exists(a.state)) return 'pas encore en place : propose-le seulement si personne d’autre ne convient';
+  if (a.launch) return 'session Claude Code sur le Mac';
+  if (a.open) return `dans une appli (${a.open.label})`;
+  if (a.running === 'autonome') return 'tourne tout seul';
+  return 'à part';
+}
+
+export interface Example { text: string; agent: string }
+
+/** La consigne du Standardiste : l'annuaire, les corrections passées, le format de réponse. */
+export function routingPrompt(agents: Agent[], examples: Example[], text: string): { system: string; prompt: string } {
+  const directory = agents
+    .filter((a) => a.kind !== 'standard')
+    .map((a) => `- ${a.id} : ${a.name} (${a.role}). ${a.mission} [${how(a)}]`)
+    .join('\n');
+  const learned = examples.length
+    ? `\n\nCe qu'Aymeric a choisi les fois précédentes (fais pareil pour des demandes semblables) :\n${examples.map((e) => `- « ${e.text.slice(0, 160)} » → ${e.agent}`).join('\n')}`
+    : '';
+  const system = `Tu es le Standardiste d'QG AyLabs, l'équipe d'agents IA d'Aymeric. Tu ne fais jamais le travail toi-même : tu choisis l'agent qui doit s'occuper de la demande.
+
+Annuaire (identifiant : nom, rôle, mission, [comment on lui parle]) :
+${directory}${learned}
+
+Réponds uniquement par un objet JSON, sans texte autour :
+{"agent": "<identifiant ou null si personne ne s'en occupe>", "why": "<une phrase courte en français, adressée à Aymeric (tu)>", "others": ["<autres identifiants possibles, 0 à 2>"]}`;
+  return { system, prompt: `Demande d'Aymeric :\n${text}` };
+}
+
+/** Lit la réponse du Standardiste ; un identifiant inconnu devient « personne ». */
+export function parseRouting(raw: string, ids: string[]): { agent: string | null; why: string; others: string[] } {
+  const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+  let v: { agent?: unknown; why?: unknown; others?: unknown };
+  try { v = JSON.parse(json); } catch { throw new Error('Réponse du Standardiste illisible'); }
+  const known = (x: unknown): x is string => typeof x === 'string' && ids.includes(x);
+  const agent = known(v.agent) ? v.agent : null;
+  const others = Array.isArray(v.others) ? v.others.filter(known).filter((x) => x !== agent).slice(0, 2) : [];
+  const why = typeof v.why === 'string' && v.why.trim() ? v.why.trim().slice(0, 300) : agent ? '' : 'Je ne vois personne dans l’équipe pour ça.';
+  return { agent, why, others };
+}

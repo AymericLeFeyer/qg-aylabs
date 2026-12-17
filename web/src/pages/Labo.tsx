@@ -1,0 +1,448 @@
+// Le labo : un grand open space en vue isométrique où vit l'équipe.
+// Chaque agent a son poste (bureau, comptoir, canapé…) et y reste assis. Il ne se lève que pour aller voir un collègue,
+// rejoindre la salle de réunion ou prendre un café, en passant par l'allée centrale, puis il revient s'asseoir.
+// Les rôles proposés (pas encore créés) dorment à leur poste. Tant que le moteur du Mac n'est pas branché, tout est simulé.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
+import { Maximize2, Minimize2, Pause, Play, ScrollText, X } from 'lucide-react';
+import { Notice, Empty, cx } from 'vibe-design';
+import { exists, type Agent } from '@shared/types';
+import { useTeam } from '@/lib/queries';
+import { iconOf } from '@/lib/icons';
+import { P, T, boxFaces, flat, FloorText, wallMatrix, type Item, type Pt } from '@/lib/iso';
+import * as F from '@/lib/furniture';
+import { CharacterArt, type Mood, type Posture } from '@/components/CharacterArt';
+
+// ─── le monde ───
+const W = 34, D = 22;
+const CORRIDOR = 9.1;
+
+interface Room { label: string; color: string; x: number; y: number; w: number; d: number; labelAt: Pt }
+const ROOMS: Room[] = [
+  { label: 'STUDIO SON', color: '#c084fc', x: 0, y: 0, w: 7, d: 8.5, labelAt: { x: 0.5, y: 8.1 } },
+  { label: 'SALLE VIDÉO', color: '#f4a261', x: 7, y: 0, w: 21, d: 8.5, labelAt: { x: 7.5, y: 8.1 } },
+  { label: 'ACCUEIL', color: '#398fba', x: 28, y: 0, w: 6, d: 8.5, labelAt: { x: 28.4, y: 8.1 } },
+  { label: 'LA MAISON', color: '#f48fb1', x: 0, y: 9.7, w: 11, d: 12.3, labelAt: { x: 0.5, y: 21.6 } },
+  { label: 'SALLE DE RÉUNION', color: '#a78bfa', x: 11, y: 9.7, w: 9.5, d: 6.3, labelAt: { x: 11.4, y: 15.6 } },
+  { label: 'COIN CAFÉ', color: '#c08457', x: 11, y: 16, w: 9.5, d: 6, labelAt: { x: 11.4, y: 21.6 } },
+  { label: 'BUREAU BUSINESS', color: '#e9c46a', x: 20.5, y: 9.7, w: 7, d: 12.3, labelAt: { x: 20.9, y: 21.6 } },
+  { label: 'INFRA & SERVEURS', color: '#7bd88f', x: 27.5, y: 9.7, w: 6.5, d: 12.3, labelAt: { x: 27.9, y: 21.6 } },
+];
+
+const CAFE_LANE = 11.5;
+
+/** Postes de travail : où l'agent s'assoit, et par où il sort (pour rejoindre l'allée sans traverser son bureau). */
+interface Post { seat: Pt; exit: Pt; room: string }
+const post = (sx: number, sy: number, ex: number, ey: number, room: string): Post => ({ seat: { x: sx, y: sy }, exit: { x: ex, y: ey }, room });
+const DESKS: Record<string, { desk: Pt; screen: string }> = {
+  // salle vidéo : 8 bureaux bien espacés, de la place pour les suivants
+  scenariste: { desk: { x: 8.4, y: 2.2 }, screen: '#f0782f' },
+  redacteur: { desk: { x: 13.1, y: 2.2 }, screen: '#e9c46a' },
+  referenceur: { desk: { x: 17.8, y: 2.2 }, screen: '#f48fb1' },
+  miniatures: { desk: { x: 22.5, y: 2.2 }, screen: '#c792ea' },
+  montage: { desk: { x: 8.4, y: 5.9 }, screen: '#38bdf8' },
+  animations: { desk: { x: 13.1, y: 5.9 }, screen: '#7bd88f' },
+  diffuseur: { desk: { x: 17.8, y: 5.9 }, screen: '#f0782f' },
+  analyste: { desk: { x: 22.5, y: 5.9 }, screen: '#93c5fd' },
+  // business (au fond)
+  contrats: { desk: { x: 21.6, y: 11.8 }, screen: '#f4f6fb' },
+  secretaire: { desk: { x: 24.6, y: 11.8 }, screen: '#5fd4ff' },
+  comptable: { desk: { x: 21.6, y: 15.4 }, screen: '#e9c46a' },
+  // infra, devant les baies
+  veilleur: { desk: { x: 28.3, y: 11.4 }, screen: '#7bd88f' },
+  deploiement: { desk: { x: 31.3, y: 11.4 }, screen: '#38bdf8' },
+  archiviste: { desk: { x: 28.3, y: 14.6 }, screen: '#c792ea' },
+  intendant: { desk: { x: 2.2, y: 11.4 }, screen: '#b39ddb' },
+  domotique: { desk: { x: 2.2, y: 13.9 }, screen: '#ffd166' },
+};
+const POSTS: Record<string, Post> = {
+  ...Object.fromEntries(Object.entries(DESKS).map(([id, { desk }]) => [id, post(desk.x + 0.6, desk.y - 0.55, desk.x - 0.45, desk.y - 0.55, id)])),
+  // studio son : les trois voix à la console
+  ayko: post(1.7, 1.95, 1.7, 3.0, 'studio'),
+  transcripteur: post(3.5, 4.15, 2.1, 4.15, 'studio'),
+  interprete: post(5.7, 4.15, 2.1, 4.15, 'studio'),
+  // le coach, au coin café
+  coach: post(14.6, 20.7, CAFE_LANE, 20.7, 'cafe'),
+  // la maison : le vidéothécaire dans le canapé devant la télé, le cuisinier au plan de travail
+  videothecaire: post(7.9, 18.2, 9.2, 18.2, 'maison'),
+  cuisinier: post(1.7, 18.4, 2.6, 18.4, 'maison'),
+  standard: post(31.2, 2.3, 28.4, 2.3, 'accueil'),
+};
+const MEETING: Pt[] = [{ x: 14, y: 10.55 }, { x: 15.5, y: 10.55 }, { x: 17, y: 10.55 }, { x: 18.5, y: 10.55 }, { x: 12.5, y: 12.4 }, { x: 19.7, y: 12.4 }];
+const CAFE: Pt[] = [{ x: 15.3, y: 18.9 }, { x: 16.6, y: 18.3 }, { x: 13.4, y: 18.2 }, { x: 18.4, y: 20 }];
+
+function decor(): Item[] {
+  const items: Item[] = [];
+  const add = (list: Item[]) => items.push(...list);
+  // studio : fond vert, projecteurs, caméra, tabouret
+  // studio son : cabine vitrée, micros, console et ses trois sièges, tapis
+  add(F.booth(0.3, 0.3, 3.2, 2.2)); add(F.mic(2.3, 1.2)); add(F.stool(1.7, 1.95));
+  add(F.rug(2.4, 3.2, 4.2, 3.6, '#5b4d8a'));
+  add(F.mixingDesk(2.8, 4.7, 4));
+  [3.5, 5.7].forEach((x) => add(F.chair(x, 4.15, '#4c1d95')));
+  add(F.plant(0.3, 7.2, 1.1)); add(F.floorLamp(6.4, 7.4)); add(F.sofa(5.5, 0.3, 2.2, '#7c3aed'));
+  // salle de montage, business, infra, maison : les bureaux
+  for (const [, { desk, screen }] of Object.entries(DESKS)) add(F.desk(desk.x, desk.y, 1.8, 0.9, screen));
+  for (const id of Object.keys(DESKS)) add(F.chair(POSTS[id]!.seat.x, POSTS[id]!.seat.y));
+  add(F.plant(27.3, 0.4, 1)); add(F.plant(7.3, 0.4, 0.9)); add(F.plant(27.3, 7.6, 1.1)); add(F.floorLamp(26.6, 4.3));
+  // accueil : comptoir, logo au mur
+  items.push({
+    key: 'counter', depth: 31 + 3.5,
+    node: <g>{boxFaces({ x: 29.2, y: 3, w: 3.8, d: 0.8, h: 1.05, color: '#e9eef5', top: '#ffffff' })}<polygon points={flat(29.2, 3.65, 3.8, 0.15, 1.051)} style={{ fill: '#398fba' }} />{boxFaces({ x: 29.2, y: 3.62, w: 3.8, d: 0.18, h: 0.9, color: '#398fba' })}</g>,
+  });
+  add(F.chair(31.2, 2.3)); add(F.plant(33.3, 6.8, 1.2)); add(F.armchair(29.3, 6.3, '#398fba')); add(F.armchair(31, 6.3, '#398fba'));
+  // business (au fond) : étagère des dossiers, coin fauteuil
+  add(F.bookshelf(24.3, 15.2, 2.8)); add(F.armchair(25.6, 20.4, '#e9c46a')); add(F.plant(20.9, 20.9, 1.1)); add(F.floorLamp(26.9, 18.8));
+  // infra & serveurs : les bureaux devant, l'étagère de l'archiviste, deux rangées de baies au fond
+  add(F.bookshelf(31.2, 14.1, 2.6)); add(F.plant(33.5, 10.2, 1));
+  add(F.rack(31.2, 19.6, 0)); add(F.rack(32.6, 19.6, 1)); add(F.plant(28.2, 20.9, 1)); add(F.armchair(28.6, 18.2, '#7bd88f'));
+  // maison : salon, cuisine, bureau domotique
+  add(F.rug(4.4, 15.8, 4.6, 4.6, '#f6c7d6'));
+  add(F.tvSide(4.6, 16.9)); add(F.sofa(7.4, 16.9, 2.6, '#8e7cc3', 'droite')); add(F.armchair(8.9, 12.7, '#f4a261'));
+  add(F.kitchen(0, 15.2, 5.2)); add(F.stool(1.7, 18.4)); add(F.plant(10.2, 10.2, 1.2)); add(F.plant(0.3, 21.3, 1)); add(F.floorLamp(9.8, 15.4));
+  // réunion, café
+  add(F.meetingTable(13.3, 11.1, 5.9, 2.4));
+  MEETING.forEach((m) => add(F.chair(m.x, m.y, '#5b4d8a')));
+  add(F.coffeeBar(12.1, 16.6, 3.6)); add(F.highTable(15.8, 18.6)); add(F.plant(19.9, 16.5, 1));
+  add(F.armchair(14.15, 20.4, '#34d399')); add(F.bistroTable(15.6, 20.9));
+  add(F.sofa(19.1, 18.8, 2.4, '#c08457', 'droite'));
+  // parois vitrées basses (aucune ne coupe l'allée centrale)
+  add(F.glass(6.95, 0.3, 0.1, 3)); add(F.glass(27.95, 0.3, 0.1, 3));
+  add(F.glass(10.95, 10.4, 0.1, 4)); add(F.glass(20.45, 10.4, 0.1, 4)); add(F.glass(12.6, 15.95, 7.4, 0.1)); add(F.glass(27.45, 10.4, 0.1, 4));
+  return items;
+}
+
+function Shell() {
+  return (
+    <g>
+      {/* dalle */}
+      {boxFaces({ x: 0, y: 0, w: W, d: D, h: 0.45, z: -0.45, color: '#e9dcc3', top: '#f3e9d6' })}
+      {/* parquet : lames */}
+      {Array.from({ length: Math.floor(W / 1.5) }, (_, i) => (
+        <line key={i} x1={P(i * 1.5, 0)[0]} y1={P(i * 1.5, 0)[1]} x2={P(i * 1.5, D)[0]} y2={P(i * 1.5, D)[1]} stroke="#e2d2b4" strokeWidth="1" />
+      ))}
+      {/* pièces */}
+      {ROOMS.map((r) => (
+        <polygon key={r.label} points={flat(r.x + 0.2, r.y + 0.2, r.w - 0.4, r.d - 0.4, 0.003)}
+          style={{ fill: `color-mix(in srgb, ${r.color} 14%, transparent)`, stroke: `color-mix(in srgb, ${r.color} 50%, transparent)`, strokeWidth: 1.6, strokeDasharray: '7 6' }} />
+      ))}
+      {/* allée centrale */}
+      <polygon points={flat(0, CORRIDOR - 0.55, W, 1.1, 0.004)} style={{ fill: '#d9c9ab' }} />
+      {ROOMS.map((r) => <FloorText key={r.label} x={r.labelAt.x} y={r.labelAt.y} size={11} fill={`color-mix(in srgb, ${r.color} 75%, black)`}>{r.label}</FloorText>)}
+      {/* murs du fond, plinthes */}
+      {boxFaces({ x: -0.3, y: -0.3, w: 0.3, d: D + 0.3, h: 3, color: '#f4efe6' })}
+      {boxFaces({ x: 0, y: -0.3, w: W, d: 0.3, h: 3, color: '#f4efe6' })}
+      <polygon points={flat(0, 0, W, 0.06, 0.006)} style={{ fill: '#cbb894' }} />
+      {/* fenêtres */}
+      {[[9, 3.4], [13.7, 3.4], [18.4, 3.4], [23.1, 3.4]].map(([x, w]) => (
+        <g key={x}>
+          {boxFaces({ x: x!, y: -0.32, w: w!, d: 0.04, h: 1.3, z: 1.2, color: '#9fd8ff', top: '#9fd8ff' })}
+          <line x1={P(x! + w! / 2, -0.28, 1.2)[0]} y1={P(x! + w! / 2, -0.28, 1.2)[1]} x2={P(x! + w! / 2, -0.28, 2.5)[0]} y2={P(x! + w! / 2, -0.28, 2.5)[1]} stroke="white" strokeWidth="2" />
+        </g>
+      ))}
+      {/* logo AyLabs */}
+      <rect transform={wallMatrix(29.1, -0.3, 2.65)} width={4 * T} height={1.55 * T} rx="6" fill="#ffffff" opacity="0.92" />
+      <image href="/aylabs-logo.svg" transform={wallMatrix(29.35, -0.3, 2.45)} width={3.5 * T} height={1.32 * T} preserveAspectRatio="xMidYMid meet" />
+      {/* cadres au mur de gauche (maison) */}
+      {[12, 14.5].map((y, i) => (
+        <g key={y}>
+          {boxFaces({ x: -0.32, y, w: 0.04, d: 1.6, h: 1.1, z: 1.3, color: i ? '#f4a261' : '#38bdf8', top: '#fff' })}
+        </g>
+      ))}
+    </g>
+  );
+}
+
+// ─── la simulation ───
+type Step =
+  | { k: 'walk'; to: Pt }
+  | { k: 'sit' }
+  | { k: 'talk'; ms: number; with: string; host?: string }
+  | { k: 'meet'; with: string; ms: number }
+  | { k: 'pause'; ms: number };
+
+/** État d'un agent. Pendant une marche, il va de `from` (à t0) à `pos` (à t1) : sa position se calcule à chaque image,
+ * jamais par une transition CSS, qui sauterait à l'arrivée chaque fois que le tri par profondeur déplace le personnage. */
+interface Runtime { pos: Pt; from: Pt; t0: number; t1: number; posture: Posture; mood: Mood; steps: Step[]; started: boolean; stepEnd?: number; with?: string; hostUntil?: number; ready?: boolean; flip: boolean }
+
+/** Position d'un agent à l'instant `now`. */
+export function where(r: Pick<Runtime, 'pos' | 'from' | 't0' | 't1'>, now: number): Pt {
+  if (now >= r.t1 || r.t1 <= r.t0) return r.pos;
+  const k = Math.max(0, (now - r.t0) / (r.t1 - r.t0));
+  return { x: r.from.x + (r.pos.x - r.from.x) * k, y: r.from.y + (r.pos.y - r.from.y) * k };
+}
+interface Ev { at: number; text: string }
+
+const SPEED = 2.2; // cases par seconde
+const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+const corridor = (x: number): Pt => ({ x, y: CORRIDOR });
+const leave = (p: Post): Pt[] => [p.exit, corridor(p.exit.x)];
+const back = (p: Post): Pt[] => [corridor(p.exit.x), p.exit, p.seat];
+const walks = (pts: Pt[]): Step[] => pts.map((to) => ({ k: 'walk', to }));
+
+function postOf(a: Agent, i: number): Post {
+  return POSTS[a.id] ?? post(3 + i * 1.2, 13, 3 + i * 1.2, 13.8, 'maison');
+}
+
+function useLab(agents: Agent[], simulate: boolean) {
+  const key = agents.map((a) => a.id).join(',');
+  const posts = useMemo(() => Object.fromEntries(agents.map((a, i) => [a.id, postOf(a, i)])), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const awake = (a: Agent) => exists(a.state);
+  const rt = useRef<Record<string, Runtime>>({});
+  const [, render] = useState(0);
+  const [events, setEvents] = useState<Ev[]>([]);
+  const byId = (id: string) => agents.find((a) => a.id === id);
+
+  // chacun à son poste (une seule fois par agent : jamais de retour brutal au centre)
+  for (const a of agents) {
+    if (!rt.current[a.id]) rt.current[a.id] = { pos: posts[a.id]!.seat, from: posts[a.id]!.seat, t0: 0, t1: 0, posture: 'sit', mood: awake(a) ? 'idle' : 'sleep', steps: [], started: false, flip: false };
+  }
+
+  useEffect(() => {
+    if (!simulate) {
+      // simulation coupée : chacun retourne s'asseoir à son poste, et plus rien ne bouge
+      for (const a of agents) {
+        const r = rt.current[a.id]!, seat = posts[a.id]!.seat;
+        Object.assign(r, { pos: seat, from: seat, t0: 0, t1: 0, posture: 'sit', mood: awake(a) ? 'idle' : 'sleep', steps: [], started: false, stepEnd: undefined, with: undefined, hostUntil: undefined, ready: false });
+      }
+      render((n) => n + 1);
+      return;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const log = (text: string) => setEvents((e) => [{ at: Date.now(), text }, ...e].slice(0, 8));
+
+    const step = (now: number) => {
+      for (const a of agents) {
+        const r = rt.current[a.id]!;
+        if (r.hostUntil && now > r.hostUntil) { r.hostUntil = undefined; r.with = undefined; if (r.mood === 'talk') r.mood = 'idle'; }
+        let guard = 0;
+        while (r.steps.length && guard++ < 5) {
+          const s = r.steps[0]!;
+          if (!r.started) {
+            r.started = true;
+            if (s.k === 'walk') {
+              const here = where(r, now);
+              const ms = Math.max(250, (dist(here, s.to) / SPEED) * 1000);
+              r.flip = P(s.to.x, s.to.y)[0] < P(here.x, here.y)[0];
+              r.from = here; r.pos = s.to; r.t0 = now; r.t1 = now + ms;
+              r.posture = 'stand'; r.mood = 'walk'; r.stepEnd = r.t1;
+            } else if (s.k === 'sit') {
+              r.posture = 'sit'; r.mood = awake(a) ? 'idle' : 'sleep'; r.stepEnd = now;
+            } else if (s.k === 'pause') {
+              r.mood = 'idle'; r.stepEnd = now + s.ms;
+            } else if (s.k === 'talk') {
+              r.mood = 'talk'; r.with = s.with; r.stepEnd = now + s.ms;
+              const h = s.host ? rt.current[s.host] : undefined;
+              if (h) { h.mood = 'talk'; h.with = a.id; h.hostUntil = r.stepEnd; }
+            } else if (s.k === 'meet') {
+              r.ready = true; r.mood = 'idle'; r.posture = 'sit';
+              const o = rt.current[s.with];
+              if (o?.ready && o.steps[0]?.k === 'meet') {
+                const end = now + s.ms;
+                r.stepEnd = end; o.stepEnd = end;
+                r.mood = 'talk'; o.mood = 'talk'; r.with = s.with; o.with = a.id;
+              } else r.stepEnd = undefined;
+            }
+          }
+          if (r.stepEnd === undefined || now < r.stepEnd) break;
+          if (s.k === 'talk' || s.k === 'meet') { r.with = undefined; r.ready = false; r.mood = 'idle'; }
+          if (s.k === 'walk') r.mood = 'idle';
+          r.steps.shift(); r.started = false; r.stepEnd = undefined;
+        }
+      }
+    };
+
+    const plan = () => {
+      const now = Date.now();
+      const free = agents.filter((a) => {
+        const r = rt.current[a.id]!;
+        return awake(a) && !r.steps.length && !r.hostUntil && r.posture === 'sit';
+      });
+      const busy = agents.filter((a) => rt.current[a.id]!.steps.length).length;
+      if (busy >= 3 || !free.length || Math.random() > 0.55) return;
+
+      // un café, seul
+      if (Math.random() < 0.18) {
+        const a = free[Math.floor(Math.random() * free.length)]!;
+        const p = posts[a.id]!;
+        const spot = CAFE[Math.floor(Math.random() * CAFE.length)]!;
+        if (agents.some((o) => { const r = rt.current[o.id]!; return r.steps.some((s) => s.k === 'walk' && dist(s.to, spot) < 0.2); })) return;
+        rt.current[a.id]!.steps = [...walks([...leave(p), corridor(CAFE_LANE), { x: CAFE_LANE, y: spot.y }, spot]), { k: 'pause', ms: 5000 + Math.random() * 3000 },
+          ...walks([{ x: CAFE_LANE, y: spot.y }, corridor(CAFE_LANE), ...back(p)]), { k: 'sit' }];
+        log(`${a.name} va se chercher un café`);
+        return;
+      }
+
+      // une discussion : collègues d'abord
+      const pairs: [Agent, Agent][] = [];
+      for (const a of free) for (const b of free) {
+        if (a.id >= b.id) continue;
+        const linked = a.with?.includes(b.id) || b.with?.includes(a.id) || a.chef === b.id || b.chef === a.id;
+        if (linked || Math.random() < 0.15) pairs.push([a, b]);
+      }
+      const pick = pairs[Math.floor(Math.random() * pairs.length)];
+      if (!pick) return;
+      const [a, b] = Math.random() < 0.5 ? pick : [pick[1], pick[0]];
+      const pa = posts[a.id]!, pb = posts[b.id]!;
+      const talk = 6500 + Math.random() * 3500;
+      if (pa.room === pb.room || (DESKS[a.id] && DESKS[b.id] && Math.abs(pa.seat.y - pb.seat.y) < 4 && Math.abs(pa.seat.x - pb.seat.x) < 7)) {
+        // a se lève et va au bureau de b
+        const spot = { x: pb.seat.x + 0.75, y: pb.seat.y + 0.1 };
+        rt.current[a.id]!.steps = [...walks([...leave(pa), corridor(pb.exit.x), pb.exit, spot]), { k: 'talk', ms: talk, with: b.id, host: b.id },
+          ...walks([pb.exit, corridor(pb.exit.x), ...back(pa)]), { k: 'sit' }];
+        log(`${a.name} passe voir ${b.name}`);
+      } else {
+        // réunion : une seule à la fois, chacun prend une chaise
+        if (agents.some((o) => rt.current[o.id]!.steps.some((st) => st.k === 'meet'))) return;
+        const seats = [...MEETING].sort(() => Math.random() - 0.5);
+        if (seats.length < 2) return;
+        const [sa, sb] = [seats[0]!, seats[1]!];
+        for (const [who, p, s, other] of [[a, pa, sa, b], [b, pb, sb, a]] as const) {
+          rt.current[who.id]!.steps = [...walks([...leave(p), corridor(s.x), s]), { k: 'meet', with: other.id, ms: talk + 2000 },
+            ...walks([corridor(s.x), ...back(p)]), { k: 'sit' }];
+        }
+        log(`${a.name} et ${b.name} se retrouvent en salle de réunion`);
+      }
+      void now;
+    };
+
+    // une boucle par image : les étapes avancent toutes les 150 ms, l'image se redessine tant que quelqu'un marche
+    let raf = 0, lastStep = 0, lastPlan = Date.now();
+    const frame = () => {
+      const now = Date.now();
+      let dirty = false;
+      if (now - lastStep > 150) { step(now); lastStep = now; dirty = true; }
+      if (now - lastPlan > 2500) { plan(); lastPlan = now; }
+      if (dirty || agents.some((a) => rt.current[a.id]!.t1 > now - 100)) render((n) => n + 1);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [key, simulate]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return { rt: rt.current, events, byId };
+}
+
+// ─── la page ───
+const MIN_X = P(0, D)[0] - 40, MAX_X = P(W, 0)[0] + 40, MIN_Y = P(0, 0, 3.3)[1] - 20, MAX_Y = P(W, D)[1] + 0.45 * T + 24;
+const VB = `${MIN_X} ${MIN_Y} ${MAX_X - MIN_X} ${MAX_Y - MIN_Y}`;
+
+export function Labo() {
+  const { data: team, error } = useTeam();
+  if (error) return <Notice tone="warn">Impossible de charger l’équipe : {String((error as Error).message)}</Notice>;
+  if (!team) return <Empty>Chargement du labo…</Empty>;
+  return <Scene agents={team.agents} />;
+}
+
+const SIM_KEY = 'qg-aylabs:labo-simulation';
+/** Simulation des allées et venues : coupée par défaut, l'interrupteur s'en souvient. */
+const savedSim = (): boolean => { try { return localStorage.getItem(SIM_KEY) === '1'; } catch { return false; } };
+
+function Scene({ agents }: { agents: Agent[] }) {
+  const navigate = useNavigate();
+  const [simulate, setSimulate] = useState(savedSim);
+  const toggleSim = () => setSimulate((v) => { try { localStorage.setItem(SIM_KEY, v ? '0' : '1'); } catch { /* navigation privée */ } return !v; });
+  const { rt, events } = useLab(agents, simulate);
+  const now = Date.now();
+  const furniture = useMemo(decor, []);
+  const box = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const [journal, setJournal] = useState(false);
+
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === box.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const toggleFull = () => void (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())?.catch(() => {});
+
+  // personnages et meubles, du fond vers l'avant
+  const people: Item[] = agents.map((a) => {
+    const r = rt[a.id]!;
+    const at = where(r, now);
+    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} onOpen={() => navigate(`/agents/${a.id}`)} /> };
+  });
+  const scene = [...furniture, ...people].sort((p, q) => p.depth - q.depth);
+  const busy = agents.filter((a) => rt[a.id]!.steps.length || rt[a.id]!.hostUntil).length;
+
+  return (
+    <div ref={box} className={cx('labo-sky relative overflow-hidden', full ? 'h-screen' : 'h-[calc(100dvh-9rem)] min-h-[480px] rounded-2xl border border-line md:-mt-3 md:h-[calc(100dvh-4.5rem)]')}>
+      <svg viewBox={VB} preserveAspectRatio="xMidYMid meet" className="absolute inset-0 h-full w-full">
+        <Shell />
+        {scene.map((it) => <g key={it.key}>{it.node}</g>)}
+      </svg>
+
+      {/* barre du haut, par-dessus la scène */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3 md:p-4">
+        <div className="pointer-events-auto rounded-xl bg-panel/80 px-3 py-2 shadow backdrop-blur">
+          <div className="label !text-hud/80">QG AyLabs</div>
+          <div className="text-lg font-semibold text-text">Le labo</div>
+          <div className="text-xs text-muted">
+            {agents.filter((a) => exists(a.state)).length} agents en place · {agents.filter((a) => !exists(a.state)).length} proposés qui dorment
+            {simulate ? ` · ${busy ? `${busy} en vadrouille` : 'tout le monde à son poste'} (simulé)` : ''}
+          </div>
+        </div>
+        <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-panel/80 p-1.5 shadow backdrop-blur">
+          <button type="button" role="switch" aria-checked={simulate} onClick={toggleSim}
+            className={cx('btn gap-1.5 !px-2.5', simulate && 'btn-primary')} title="Les agents se lèvent, se parlent, vont au café (simulé)">
+            {simulate ? <Pause size={14} /> : <Play size={14} />} Simulation
+          </button>
+          <button type="button" className={cx('btn !px-2', journal && 'btn-primary')} onClick={() => setJournal((j) => !j)} title="Journal du labo"><ScrollText size={15} /></button>
+          <button type="button" className="btn !px-2" onClick={toggleFull} title={full ? 'Quitter le plein écran' : 'Plein écran'}>{full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
+        </div>
+      </div>
+
+      {journal && (
+        <aside className="absolute bottom-4 right-4 w-72 rounded-xl bg-panel/90 p-3 shadow-lg backdrop-blur">
+          <div className="mb-2 flex items-center justify-between"><span className="label">Journal du labo</span>
+            <button type="button" className="text-muted hover:text-text" onClick={() => setJournal(false)} aria-label="Fermer le journal"><X size={14} /></button></div>
+          {events.length === 0 ? <p className="text-sm text-muted">Calme plat pour l’instant…</p> : (
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {events.map((e, i) => (
+                <li key={`${e.at}-${i}`} className="flex gap-2 text-text/90">
+                  <span className="num shrink-0 text-xs text-faint">{new Date(e.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span>{e.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-[11px] text-faint">Simulé tant que le moteur du Mac n’est pas branché.</p>
+        </aside>
+      )}
+    </div>
+  );
+}
+
+/** Un agent dans le labo : son personnage, son étiquette, sa bulle quand il parle. */
+function Bot({ agent, r, at, onOpen }: { agent: Agent; r: Runtime; at: Pt; onOpen: () => void }): ReactNode {
+  const [sx, sy] = P(at.x, at.y);
+  const scale = 0.4;
+  const Icon = iconOf(agent.id);
+  const label = agent.name;
+  const tagW = label.length * 6.1 + 26;
+  const head = r.posture === 'sit' ? -36 : -46;
+  return (
+    <g className="labo-bot cursor-pointer" onClick={onOpen} role="button" aria-label={`${agent.name}, ${agent.role}`}
+      transform={`translate(${sx.toFixed(2)} ${sy.toFixed(2)})`}>
+      <g transform={`translate(${-50 * scale * (r.flip ? -1 : 1)} ${-104 * scale}) scale(${r.flip ? -scale : scale} ${scale})`}>
+        <CharacterArt color={agent.color} look={agent.look} mood={r.mood} posture={r.posture} uid={agent.id} />
+      </g>
+      {r.mood === 'sleep' && (
+        <text x="8" y={head + 2} className="labo-zzz" fontSize="11" fontWeight="800" style={{ fill: '#7c88a3' }}>z<tspan dy="-5" fontSize="13">Z</tspan></text>
+      )}
+      {/* étiquette du nom, avec l'icône du métier */}
+      <g transform={`translate(${-tagW / 2} ${head - 16})`} className="labo-tag">
+        <rect width={tagW} height="15" rx="7.5" style={{ fill: agent.color }} opacity={r.mood === 'sleep' ? 0.6 : 1} />
+        <Icon x={5} y={2.5} width={10} height={10} color="#0b1220" strokeWidth={2.6} />
+        <text x="19" y="11" fontSize="9.5" fontWeight="700" style={{ fill: '#0b1220', fontFamily: 'var(--font-body)' }}>{label}</text>
+      </g>
+      {r.mood === 'talk' && (
+        <g transform={`translate(0 ${head - 34})`} className="labo-bubble-svg">
+          <rect x="-17" y="0" width="34" height="16" rx="8" fill="white" style={{ stroke: agent.color }} strokeWidth="1.5" />
+          <path d="M-3 16 L0 21 L3 16 Z" fill="white" />
+          {[-8, 0, 8].map((dx, i) => <circle key={dx} cx={dx} cy="8" r="2.2" style={{ fill: agent.color, animationDelay: `${i * 0.15}s` }} className="labo-dot" />)}
+        </g>
+      )}
+    </g>
+  );
+}

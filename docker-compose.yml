@@ -3,23 +3,25 @@
 # L'image est construite par la CI (.github/workflows/release.yml) et publiée sur GHCR.
 
 services:
-  ailabs:
-    image: ghcr.io/aymericlefeyer/ailabs:${TAG:-latest}
-    container_name: ailabs
+  qg-aylabs:
+    image: ghcr.io/aymericlefeyer/qg-aylabs:${TAG:-latest}
+    container_name: qg-aylabs
     restart: unless-stopped
     environment:
       TZ: ${TZ:-Europe/Paris}
       # Adresse publique, si l'app est servie sous un autre nom d'hôte (requêtes d'écriture autorisées depuis celle-ci).
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Clé partagée avec le moteur du Mac (même valeur que MOTEUR_TOKEN dans ~/Git/qg-aylabs/.env). Vide : moteur refusé.
+      MOTEUR_TOKEN: ${MOTEUR_TOKEN:-}
       # Machines sondées pour l'état des outils.
       HOMELAB_HOST: ${HOMELAB_HOST:-192.168.68.87}
       MAC_HOST: ${MAC_HOST:-192.168.68.97}
       NAS_HOST: ${NAS_HOST:-192.168.68.99}
     volumes:
-      - ailabs-data:/app/data
+      - qg-aylabs-data:/app/data
     ports:
       - '${WEB_PORT:-3280}:3000'
 
 volumes:
-  ailabs-data:
-    name: ailabs-data
+  qg-aylabs-data:
+    name: qg-aylabs-data

@@ -1,24 +1,23 @@
-// L'organigramme côté interface : les branches sous le standard, dans l'ordre d'affichage.
-import { reportsTo } from '@shared/org';
-import type { Agent } from '@shared/types';
+// L'organigramme côté interface : les équipes sous Aymeric, dans l'ordre d'affichage.
+import { TEAM_LABEL, type Agent, type TeamId } from '@shared/types';
 
 export interface Branch { key: string; title: string; chef?: Agent; members: Agent[] }
 
-/** Une branche par chef (lui et son équipe), puis une branche pour les agents rattachés directement au standard. */
+const ORDER: TeamId[] = ['video', 'business', 'infra', 'maison'];
+
+/** Une colonne par équipe qui a au moins un agent : son chef s'il y en a un, puis ses membres. */
 export function branches(agents: Agent[]): Branch[] {
-  const standard = agents.find((a) => a.kind === 'standard');
-  if (!standard) return [];
-  const under = reportsTo(agents, standard.id);
-  const out: Branch[] = under.filter((a) => a.kind === 'chef').map((chef) => ({
-    key: chef.id, title: chef.role.replace(/^Chef d’équipe /, '').replace(/^./, (c) => c.toUpperCase()), chef, members: reportsTo(agents, chef.id),
-  }));
-  const direct = under.filter((a) => a.kind !== 'chef');
-  if (direct.length) out.push({ key: 'direct', title: 'Maison et perso', members: direct });
-  return out;
+  return ORDER.map((team) => {
+    const all = agents.filter((a) => a.team === team && a.kind !== 'standard');
+    const chef = all.find((a) => a.kind === 'chef');
+    return { key: team, title: TEAM_LABEL[team], chef, members: all.filter((a) => a !== chef) };
+  }).filter((b) => b.chef || b.members.length);
 }
 
-/** Tous les agents dans l'ordre de l'organigramme (entrée, standard, puis chaque branche). */
+/** Tous les agents dans l'ordre de l'organigramme (standard s'il existe, puis chaque équipe). */
 export function inTreeOrder(agents: Agent[]): Agent[] {
-  const top = agents.filter((a) => a.kind === 'entree' || a.kind === 'standard');
-  return [...top, ...branches(agents).flatMap((b) => (b.chef ? [b.chef, ...b.members] : b.members))];
+  const top = agents.filter((a) => a.kind === 'standard');
+  const placed = branches(agents).flatMap((b) => (b.chef ? [b.chef, ...b.members] : b.members));
+  const rest = agents.filter((a) => !top.includes(a) && !placed.includes(a));
+  return [...top, ...placed, ...rest];
 }

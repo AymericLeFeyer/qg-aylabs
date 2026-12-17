@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { route, fields, notFound } from './http.ts';
 import { overrides, saveOverride } from './db.ts';
 import { probes, probeAll } from './probes.ts';
-import { AGENTS, TOOLS } from '../shared/team.ts';
+import { AGENTS, LLMS, TOOLS } from '../shared/team.ts';
 import { withOverrides } from '../shared/org.ts';
 import type { Team } from '../shared/types.ts';
 
-export const team = (): Team => ({ agents: withOverrides(AGENTS, overrides()), tools: TOOLS, probes: probes() });
+export const team = (): Team => ({ agents: withOverrides(AGENTS, overrides()), tools: TOOLS, llms: LLMS, probes: probes() });
 
 route('GET', '/api/team', () => team());
 

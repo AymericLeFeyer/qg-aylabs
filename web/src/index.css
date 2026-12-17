@@ -2,8 +2,8 @@
 @import 'vibe-design/theme.css';
 
 /* une famille = une couleur : les états des agents */
-:root { --st-autonome: #7bd88f; --st-session: #5fd4ff; --st-brancher: #e9c46a; --st-outiller: #f0782f; }
-:root[data-theme='light'] { --st-autonome: #2e8b4a; --st-session: #0b7fa6; --st-brancher: #9a6b00; --st-outiller: #c2531a; }
+:root { --st-autonome: #7bd88f; --st-appli: #c792ea; --st-session: #5fd4ff; --st-demande: #ffd166; --st-brancher: #e9c46a; --st-outiller: #f0782f; }
+:root[data-theme='light'] { --st-autonome: #2e8b4a; --st-appli: #7c3aed; --st-session: #0b7fa6; --st-demande: #a16207; --st-brancher: #9a6b00; --st-outiller: #c2531a; }
 @theme inline {
   --color-st-autonome: var(--st-autonome); --color-st-session: var(--st-session);
   --color-st-brancher: var(--st-brancher); --color-st-outiller: var(--st-outiller);
@@ -11,3 +11,50 @@
 
 /* traits de l'organigramme */
 .org-line { background: color-mix(in srgb, var(--hud) 45%, transparent); }
+
+/* ─── personnages ─── */
+.chr-body { transform-origin: 50% 100%; transform-box: fill-box; }
+.chr-idle .chr-body { animation: chr-breathe 3.2s ease-in-out infinite; }
+.chr-talk .chr-body { animation: chr-breathe 1.6s ease-in-out infinite; }
+.chr-walk .chr-body { animation: chr-walk 0.42s ease-in-out infinite alternate; }
+.chr-sleep .chr-body { animation: chr-breathe 4.5s ease-in-out infinite; filter: saturate(0.55) brightness(0.85); }
+.chr-eyes { transform-origin: 50% 46px; transform-box: view-box; animation: chr-blink 4.6s infinite; }
+.chr-mouth-talk { transform-origin: 50px 57.5px; transform-box: view-box; animation: chr-talk 0.28s ease-in-out infinite alternate; }
+.chr-walk .chr-arm-l, .chr-talk .chr-arm-l { transform-origin: 16px 58px; transform-box: view-box; animation: chr-wave 0.42s ease-in-out infinite alternate; }
+.chr-walk .chr-arm-r, .chr-talk .chr-arm-r { transform-origin: 84px 58px; transform-box: view-box; animation: chr-wave 0.42s ease-in-out infinite alternate-reverse; }
+.chr-antenna { animation: chr-glow 2.4s ease-in-out infinite; }
+.chr-sleep .chr-antenna { animation: none; opacity: 0.4; }
+.chr-badge { box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
+.chr-z { display: inline-block; opacity: 0; animation: chr-z 3s ease-in-out infinite; }
+.chr-z2 { animation-delay: 1s; } .chr-z3 { animation-delay: 2s; }
+
+@keyframes chr-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.025, 0.975); } }
+@keyframes chr-walk { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-5px) rotate(4deg); } }
+@keyframes chr-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes chr-talk { from { transform: scaleY(0.4); } to { transform: scaleY(1.3); } }
+@keyframes chr-wave { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }
+@keyframes chr-glow { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes chr-z { 0% { opacity: 0; transform: translate(0, 4px) scale(0.6); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -14px) scale(1.1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .chr *, .chr-z, .labo-dot, .labo-zzz, .labo-screen, .labo-glow { animation: none !important; }
+  .labo-bot { transition: none !important; }
+}
+.labo-sky { background: linear-gradient(180deg, #cfe0f7 0%, #f1e9dc 100%); }
+:root[data-theme='dark'] .labo-sky, :root:not([data-theme='light']) .labo-sky { background: radial-gradient(ellipse at 50% 0%, #2a3a6b 0%, #141c33 60%, #0d1324 100%); }
+.labo-led { animation: labo-led 1.8s steps(2, jump-none) infinite; }
+@keyframes labo-led { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .labo-led { animation: none; } }
+
+/* ─── le labo ─── */
+.chr-sit .chr-arm-l, .chr-sit .chr-arm-r { animation: none; }
+.chr-sit.chr-talk .chr-arm-r { transform-origin: 84px 58px; transform-box: view-box; animation: chr-wave 0.42s ease-in-out infinite alternate; }
+.labo-bot:hover .labo-tag { filter: brightness(1.12); }
+.labo-bot:focus-visible { outline: none; }
+.labo-dot { animation: labo-dot 1s infinite; transform-box: fill-box; transform-origin: center; }
+.labo-zzz { animation: labo-zzz 2.6s ease-in-out infinite; }
+.labo-screen { animation: labo-screen 4s ease-in-out infinite; }
+.labo-glow { filter: drop-shadow(0 0 6px rgb(255 230 160 / .8)); }
+@keyframes labo-dot { 0%, 100% { transform: translateY(0); opacity: 0.45; } 40% { transform: translateY(-3px); opacity: 1; } }
+@keyframes labo-zzz { 0% { opacity: 0; transform: translate(0, 3px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
+@keyframes labo-screen { 0%, 100% { opacity: 1; } 50% { opacity: 0.82; } }
