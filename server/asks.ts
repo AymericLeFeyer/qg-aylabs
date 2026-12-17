@@ -55,7 +55,7 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
     // une demande qui concerne plusieurs agents : chacun répond à sa partie, en même temps
     const crew = [agent, ...(agentId === ask.agent ? (ask.also ?? []) : []).flatMap((x) => team().agents.filter((a) => a.id === x && a.reply))];
     const answers = await Promise.all(crew.map(async (a) => {
-      const note = crew.length > 1 ? `\n\n(Cette demande va aussi à ${crew.filter((o) => o !== a).map((o) => o.name).join(' et ')} : ne réponds qu’à ce qui te concerne.)` : '';
+      const note = crew.length > 1 ? `\n\n(Cette demande va aussi à ${crew.filter((o) => o !== a).map((o) => o.name).join(' et ')} : réponds seulement à ta partie, sans parler du reste ni dire qui s’en occupe.)` : '';
       try {
         const out = await call<{ text: string }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
         return { agent: a.id, text: out.text };
