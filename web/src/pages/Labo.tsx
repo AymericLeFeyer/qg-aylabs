@@ -43,11 +43,11 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   montage: { desk: { x: 8.4, y: 5.9 }, screen: '#38bdf8' },
   animations: { desk: { x: 13.1, y: 5.9 }, screen: '#7bd88f' },
   diffuseur: { desk: { x: 17.8, y: 5.9 }, screen: '#f0782f' },
-  analyste: { desk: { x: 22.5, y: 5.9 }, screen: '#93c5fd' },
   // business (au fond)
   contrats: { desk: { x: 21.6, y: 11.8 }, screen: '#f4f6fb' },
   secretaire: { desk: { x: 24.6, y: 11.8 }, screen: '#5fd4ff' },
   comptable: { desk: { x: 21.6, y: 15.4 }, screen: '#e9c46a' },
+  analyste: { desk: { x: 21.6, y: 18.6 }, screen: '#93c5fd' },
   // infra, devant les baies
   veilleur: { desk: { x: 28.3, y: 11.4 }, screen: '#7bd88f' },
   deploiement: { desk: { x: 31.3, y: 11.4 }, screen: '#38bdf8' },

@@ -359,22 +359,33 @@ export const AGENTS: AgentDef[] = [
     with: ['referenceur'],
   },
   {
-    id: 'analyste', name: 'Analyste', role: 'Stats de la chaîne', kind: 'agent', team: 'video', color: '#f0782f',
+    id: 'analyste', name: 'Analyste', role: 'Analyse business', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#1e3a8a', motif: 'rayures', motifColor: '#93c5fd' }, shoes: '#f4f6fb' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Lit les stats de la chaîne et te dit ce qui marche : sujets, titres, miniatures, durée, rétention, et ce que ça suggère pour les prochaines vidéos.',
-    grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'stats des 30 derniers jours, vidéo par vidéo' }],
+    mission: 'Analyse tout le business de la chaîne : audience, ce que rapporte chaque vidéo (AdSense, sponsos, affiliation, produits), marques et contrats, ce qui reste à livrer. Te dit ce qui marche, ce qui rapporte, et où mettre ton temps.',
+    grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'stats, revenus par vidéo, sponsos, marques, produits' }],
     reply: { context: [
-      { label: 'Stats des 30 derniers jours (Creator Studio)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={ago:30}&to={today}&granularity=day',
+      { label: 'Les 30 derniers jours (audience et argent, Creator Studio ; montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={ago:30}&to={today}&granularity=week',
         pick: (d: any) => ({
-          totaux: d.totals, periodePrecedente: d.previousTotals, parChaine: d.byChannel, parJour: d.series,
-          videos: [...(d.videoPerformance ?? [])].sort((a: any, b: any) => (b.periodViews ?? 0) - (a.periodViews ?? 0)).slice(0, 40)
-            .map((v: any) => ({ titre: v.title, chaine: v.channelName, sortie: v.date, vues: v.views, vuesPeriode: v.periodViews, heures: v.periodWatchHours, abonnes: v.periodSubscribersGained, likes: v.likes, commentaires: v.comments })),
+          totaux: d.totals, periodePrecedente: d.previousTotals, parChaine: d.byChannel, parSemaine: d.series,
+          videos: [...(d.videoPerformance ?? [])].sort((a: any, b: any) => (b.periodViews ?? 0) - (a.periodViews ?? 0)).slice(0, 30)
+            .map((v: any) => ({ titre: v.title, chaine: v.channelName, sortie: v.date, vues: v.views, vuesPeriode: v.periodViews, heures: v.periodWatchHours, abonnes: v.periodSubscribersGained, likes: v.likes, commentaires: v.comments, adsense: v.adsenseCents, cash: v.manualCashCents, nature: v.inKindCents, depenses: v.expenseCents })),
         }) },
+      { label: 'Depuis janvier, mois par mois, et ce que rapporte chaque vidéo (montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={yearStart}&to={today}&granularity=month',
+        pick: (d: any) => ({
+          totaux: d.totals, anneePrecedente: d.previousTotals, parMois: d.series, parCategorie: d.byCategory, depensesParCategorie: d.byExpenseCategory,
+          videos: [...(d.catalogPerformance ?? [])]
+            .map((v: any) => ({ titre: v.title, sortie: v.date, vues: v.views, heures: v.watchHours, abonnes: v.subscribersGained, adsense: v.adsenseCents, cash: v.manualCashCents, nature: v.inKindCents, depenses: v.expenseCents }))
+            .sort((a: any, b: any) => (b.adsense + b.cash + b.nature) - (a.adsense + a.cash + a.nature) || b.vues - a.vues).slice(0, 60),
+        }) },
+      { label: 'Sponsos et contrats (montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/sponsorships',
+        pick: (d: any) => d.map((s: any) => ({ sponso: s.label, marque: s.brandName, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt, video: s.videoTitle ?? s.productionTitle, produits: s.productsCount, valeurProduits: s.productsValueCents, exigences: s.requirements ? String(s.requirements).slice(0, 300) : null })) },
+      { label: 'Produits reçus des marques (valeur en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
+        pick: (d: any) => d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeur: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) })) },
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » à partir des stats de Creator Studio (30 derniers jours).',
-    with: ['referenceur', 'scenariste'],
+    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio).',
+    with: ['comptable', 'contrats', 'referenceur'],
   },
   {
     id: 'comptable', name: 'Comptable', role: 'Revenus et dépenses', kind: 'agent', team: 'business', color: '#e9c46a',
