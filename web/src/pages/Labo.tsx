@@ -30,10 +30,10 @@ const ROOMS: Room[] = [
   { label: 'SALLE VIDÉO', color: '#f4a261', x: 7, y: 0, w: 21, d: 8.5, labelAt: { x: 7.5, y: 8.1 } },
   { label: 'ACCUEIL', color: '#398fba', x: 28, y: 0, w: 6, d: 8.5, labelAt: { x: 28.4, y: 8.1 } },
   { label: 'LA MAISON', color: '#f48fb1', x: 0, y: 9.7, w: 11, d: 12.3, labelAt: { x: 0.5, y: 21.6 } },
-  { label: 'SALLE DE RÉUNION', color: '#a78bfa', x: 11, y: 9.7, w: 9.5, d: 6.3, labelAt: { x: 11.4, y: 15.6 } },
-  { label: 'COIN CAFÉ', color: '#c08457', x: 11, y: 16, w: 9.5, d: 6, labelAt: { x: 11.4, y: 21.6 } },
-  { label: 'BUREAU BUSINESS', color: '#e9c46a', x: 20.5, y: 9.7, w: 7, d: 12.3, labelAt: { x: 20.9, y: 21.6 } },
-  { label: 'INFRA & SERVEURS', color: '#7bd88f', x: 27.5, y: 9.7, w: 6.5, d: 12.3, labelAt: { x: 27.9, y: 21.6 } },
+  { label: 'SALLE DE RÉUNION', color: '#a78bfa', x: 11, y: 9.7, w: 6.5, d: 6.3, labelAt: { x: 11.4, y: 15.6 } },
+  { label: 'COIN CAFÉ', color: '#c08457', x: 11, y: 16, w: 6.5, d: 6, labelAt: { x: 11.4, y: 21.6 } },
+  { label: 'BUREAU BUSINESS', color: '#e9c46a', x: 17.5, y: 9.7, w: 8, d: 12.3, labelAt: { x: 17.9, y: 21.6 } },
+  { label: 'INFRA & SERVEURS', color: '#7bd88f', x: 25.5, y: 9.7, w: 8.5, d: 12.3, labelAt: { x: 25.9, y: 21.6 } },
 ];
 
 const CAFE_LANE = 11.5;
@@ -50,18 +50,18 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   montage: { desk: { x: 8.4, y: 5.9 }, screen: '#38bdf8' },
   animations: { desk: { x: 13.1, y: 5.9 }, screen: '#7bd88f' },
   diffuseur: { desk: { x: 17.8, y: 5.9 }, screen: '#f0782f' },
-  // business (au fond)
-  contrats: { desk: { x: 21.6, y: 11.8 }, screen: '#f4f6fb' },
-  secretaire: { desk: { x: 24.6, y: 11.8 }, screen: '#5fd4ff' },
-  comptable: { desk: { x: 21.6, y: 15.4 }, screen: '#e9c46a' },
-  analyste: { desk: { x: 21.6, y: 18.6 }, screen: '#93c5fd' },
-  'chef-projet': { desk: { x: 24.6, y: 18.6 }, screen: '#7bd88f' }, // à côté du Comptable et de l'Analyste
-  // infra, devant les baies
-  veilleur: { desk: { x: 28.3, y: 11.4 }, screen: '#7bd88f' },
-  deploiement: { desk: { x: 31.3, y: 11.4 }, screen: '#38bdf8' },
-  archiviste: { desk: { x: 28.3, y: 14.6 }, screen: '#c792ea' },
-  mecano: { desk: { x: 31.4, y: 17.5 }, screen: '#ef4444' }, // devant les baies
-  developpeur: { desk: { x: 28.3, y: 17.2 }, screen: '#a5b4fc' }, // en face du Mécano, à portée du Déployeur
+  // business (au fond), deux colonnes bien aérées
+  contrats: { desk: { x: 18.7, y: 11.8 }, screen: '#f4f6fb' },
+  secretaire: { desk: { x: 22.2, y: 11.8 }, screen: '#5fd4ff' },
+  comptable: { desk: { x: 18.7, y: 15.2 }, screen: '#e9c46a' },
+  analyste: { desk: { x: 18.7, y: 18.6 }, screen: '#93c5fd' },
+  'chef-projet': { desk: { x: 22.2, y: 18.6 }, screen: '#7bd88f' }, // à côté du Comptable et de l'Analyste
+  // infra : deux colonnes de bureaux, les baies et l'étagère sur le côté
+  veilleur: { desk: { x: 26.4, y: 11.4 }, screen: '#7bd88f' },
+  deploiement: { desk: { x: 29.6, y: 11.4 }, screen: '#38bdf8' },
+  archiviste: { desk: { x: 26.4, y: 14.8 }, screen: '#c792ea' },
+  developpeur: { desk: { x: 29.6, y: 14.8 }, screen: '#a5b4fc' }, // en face du Mécano, sous le Déployeur
+  mecano: { desk: { x: 29.6, y: 18.2 }, screen: '#ef4444' }, // devant les baies
   intendant: { desk: { x: 2.2, y: 11.4 }, screen: '#b39ddb' },
   domotique: { desk: { x: 2.2, y: 13.9 }, screen: '#ffd166' },
 };
@@ -72,14 +72,14 @@ const POSTS: Record<string, Post> = {
   transcripteur: post(3.5, 4.15, 2.1, 4.15, 'studio'),
   interprete: post(5.7, 4.15, 2.1, 4.15, 'studio'),
   // le coach, au coin café
-  coach: post(14.6, 20.7, CAFE_LANE, 20.7, 'cafe'),
+  coach: post(13.65, 20.7, CAFE_LANE, 20.7, 'cafe'),
   // la maison : le vidéothécaire dans le canapé devant la télé, le cuisinier au plan de travail
   videothecaire: post(7.9, 18.2, 9.2, 18.2, 'maison'),
   cuisinier: post(1.7, 18.4, 2.6, 18.4, 'maison'),
   standard: post(31.2, 2.3, 28.4, 2.3, 'accueil'),
 };
-const MEETING: Pt[] = [{ x: 14, y: 10.55 }, { x: 15.5, y: 10.55 }, { x: 17, y: 10.55 }, { x: 18.5, y: 10.55 }, { x: 12.5, y: 12.4 }, { x: 19.7, y: 12.4 }];
-const CAFE: Pt[] = [{ x: 15.3, y: 18.9 }, { x: 16.6, y: 18.3 }, { x: 13.4, y: 18.2 }, { x: 18.4, y: 20 }];
+const MEETING: Pt[] = [{ x: 13.4, y: 10.55 }, { x: 14.6, y: 10.55 }, { x: 15.8, y: 10.55 }, { x: 11.8, y: 12.4 }, { x: 17.1, y: 12.4 }];
+const CAFE: Pt[] = [{ x: 13.8, y: 18.9 }, { x: 15.1, y: 18.3 }, { x: 12.4, y: 18.2 }, { x: 15.6, y: 20 }];
 
 function decor(): Item[] {
   const items: Item[] = [];
@@ -102,24 +102,25 @@ function decor(): Item[] {
   });
   add(F.chair(31.2, 2.3)); add(F.plant(33.3, 6.8, 1.2)); add(F.armchair(29.3, 6.3, '#398fba')); add(F.armchair(31, 6.3, '#398fba'));
   // business (au fond) : étagère des dossiers, coin fauteuil
-  add(F.bookshelf(24.3, 15.2, 2.8)); add(F.armchair(25.6, 20.4, '#e9c46a')); add(F.plant(20.9, 20.9, 1.1)); add(F.floorLamp(26.9, 18.8));
+  add(F.bookshelf(22.2, 15.2, 2.8)); add(F.armchair(23.3, 20.4, '#e9c46a')); add(F.plant(17.9, 20.9, 1.1)); add(F.floorLamp(24.9, 18.8)); add(F.plant(24.9, 10.2, 0.9));
   // infra & serveurs : les bureaux devant, l'étagère de l'archiviste, deux rangées de baies au fond
-  add(F.bookshelf(31.2, 14.1, 2.6)); add(F.plant(33.5, 10.2, 1));
-  add(F.rack(31.2, 19.6, 0)); add(F.rack(32.6, 19.6, 1)); add(F.plant(28.2, 20.9, 1)); add(F.armchair(28.6, 19.4, '#7bd88f'));
+  add(F.bookshelf(31.8, 13.4, 2.1)); add(F.plant(33.5, 10.2, 1));
+  add(F.rack(31.6, 18.4, 0)); add(F.rack(32.8, 18.4, 1)); add(F.rack(31.6, 20.6, 2)); add(F.rack(32.8, 20.6, 3));
+  add(F.plant(25.9, 20.9, 1)); add(F.armchair(26.8, 19.2, '#7bd88f'));
   // maison : salon, cuisine, bureau domotique
   add(F.rug(4.4, 15.8, 4.6, 4.6, '#f6c7d6'));
   add(F.tvSide(4.6, 16.9)); add(F.sofa(7.4, 16.9, 2.6, '#8e7cc3', 'droite')); add(F.armchair(8.9, 12.7, '#f4a261'));
   add(F.kitchen(0, 15.2, 5.2)); add(F.stool(1.7, 18.4)); add(F.plant(10.2, 10.2, 1.2)); add(F.plant(0.3, 21.3, 1)); add(F.floorLamp(9.8, 15.4));
   // réunion, café
-  add(F.meetingTable(13.3, 11.1, 5.9, 2.4));
+  add(F.meetingTable(12.6, 11.1, 4, 2.4));
   MEETING.forEach((m) => add(F.chair(m.x, m.y, '#5b4d8a')));
-  add(F.coffeeBar(12.1, 16.6, 3.6)); add(F.highTable(15.8, 18.6)); add(F.plant(19.9, 16.5, 1));
-  add(F.plant(15.9, 16.6, 0.8)); // petite plante au bout du comptoir
-  add(F.armchair(14.15, 20.4, '#34d399')); add(F.bistroTable(15.6, 20.9));
-  add(F.sofa(19.1, 18.8, 2.4, '#c08457', 'droite'));
+  add(F.coffeeBar(12.1, 16.6, 3)); add(F.highTable(14.3, 18.6)); add(F.plant(16.9, 16.5, 1));
+  add(F.plant(15.3, 16.6, 0.8)); // petite plante au bout du comptoir
+  add(F.armchair(13.2, 20.4, '#34d399')); add(F.bistroTable(14.7, 20.9));
+  add(F.sofa(16.3, 18.8, 2.4, '#c08457', 'droite'));
   // parois vitrées basses (aucune ne coupe l'allée centrale)
   add(F.glass(6.95, 0.3, 0.1, 3)); add(F.glass(27.95, 0.3, 0.1, 3));
-  add(F.glass(10.95, 10.4, 0.1, 4)); add(F.glass(20.45, 10.4, 0.1, 4)); add(F.glass(12.6, 15.95, 7.4, 0.1)); add(F.glass(27.45, 10.4, 0.1, 4));
+  add(F.glass(10.95, 10.4, 0.1, 4)); add(F.glass(17.45, 10.4, 0.1, 4)); add(F.glass(12.6, 15.95, 4.6, 0.1)); add(F.glass(25.45, 10.4, 0.1, 4));
   return items;
 }
 
