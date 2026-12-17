@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ExternalLink, Loader2, MessageCircle, Send, TerminalSquare } from 'lucide-react';
+import { ArrowRight, ExternalLink, Hammer, Loader2, MessageCircle, Send, TerminalSquare } from 'lucide-react';
 import { toast } from 'sonner';
 import { Empty, Notice, PageHeader, Panel, StatusDot, cx } from 'vibe-design';
 import type { Agent, Ask, MoteurStatus } from '@shared/types';
@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useTeam } from '@/lib/queries';
 import { Avatar } from '@/components/Avatar';
 import { Composer } from '@/components/Composer';
+import { Steps, useWorking } from '@/components/Steps';
 
 export const useMoteur = () => useQuery({ queryKey: ['moteur'], queryFn: () => api<MoteurStatus>('/api/moteur'), refetchInterval: 10_000 });
 const useAsks = () => useQuery({ queryKey: ['asks'], queryFn: () => api<Ask[]>('/api/asks') });
@@ -39,7 +40,7 @@ export function Demander() {
       setCurrent(a);
       void qc.invalidateQueries({ queryKey: ['asks'] });
       const who = team?.agents.find((x) => x.id === a.chosen)?.name ?? 'L’agent';
-      if (a.status === 'answered') return;
+      if (a.status === 'answered' || a.status === 'working') return;
       if (url) { window.open(url, '_blank', 'noopener'); toast.success(`${who} : la page s’ouvre dans un nouvel onglet`); }
       else toast.success(`${who} : la session s’ouvre sur le Mac, et dans l’appli Claude du téléphone`);
     },
@@ -47,6 +48,8 @@ export function Demander() {
   });
 
   const moteurUp = !!moteur?.connected;
+  // le Développeur travaille tout seul : on suit ses étapes jusqu'au compte rendu
+  useWorking(current, (a) => { setCurrent(a); if (a.status !== 'working') void qc.invalidateQueries({ queryKey: ['asks'] }); });
 
   if (!team) return <Empty>Chargement…</Empty>;
   const byId = (id: string | null) => team.agents.find((a) => a.id === id);
@@ -92,7 +95,7 @@ export function Demander() {
                       <span className="block truncate text-sm text-text">{a.text}</span>
                       <span className="text-xs text-muted">
                         {a.via === 'telegram' && 'Telegram · '}
-                        {a.status === 'error' ? `Erreur : ${a.error}` : who ? `${who.name}${a.status === 'launched' ? ' · lancé' : a.status === 'opened' ? ' · ouvert' : a.status === 'answered' ? ' · a répondu' : ' · proposé'}` : 'Personne'}
+                        {a.status === 'error' ? `Erreur : ${a.error}` : who ? `${who.name}${a.status === 'launched' ? ' · lancé' : a.status === 'opened' ? ' · ouvert' : a.status === 'answered' ? ' · a répondu' : a.status === 'working' ? ' · au travail' : ' · proposé'}` : 'Personne'}
                         {corrected && ` · corrigé (il proposait ${byId(a.agent)?.name ?? a.agent})`}
                       </span>
                     </span>
@@ -125,7 +128,7 @@ export function Answer({ ask, agents, byId, busy, onGo }: {
   const [other, setOther] = useState('');
   if (ask.status === 'error') return <Notice tone="warn">Le Standardiste n’a pas pu répondre : {ask.error}</Notice>;
   const agent = byId(ask.agent);
-  const done = ask.status === 'launched' || ask.status === 'opened' || ask.status === 'answered';
+  const done = ask.status === 'launched' || ask.status === 'opened' || ask.status === 'answered' || ask.status === 'working';
   const candidates = agents.filter((a) => a.kind !== 'standard' && (a.launch || a.open));
   return (
     <Panel>
@@ -147,12 +150,17 @@ export function Answer({ ask, agents, byId, busy, onGo }: {
         )}
 
         <div className="flex flex-wrap items-center gap-2">
+          {agent?.work && (
+            <button type="button" className="btn btn-primary" disabled={busy || ask.status === 'working'} onClick={() => onGo(agent.id, 'reply')} title="Il modifie l’appli tout seul, vérifie, commite, puis le Déployeur met en ligne">
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <Hammer size={14} />} Fais-le
+            </button>
+          )}
           {agent?.reply && (
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onGo(agent.id, 'reply')} title="Il lit ses données et répond ici, sans rien modifier">
               {busy ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />} Réponds-moi ici
             </button>
           )}
-          {agent && <GoButton agent={agent} primary={!agent.reply} busy={busy} done={done && ask.chosen === agent.id} onGo={onGo} />}
+           {agent && <GoButton agent={agent} primary={!agent.reply && !agent.work} busy={busy} done={done && ask.chosen === agent.id} onGo={onGo} />}
           {ask.others.map((id) => byId(id)).filter((a): a is Agent => !!a).map((a) => (
             <GoButton key={a.id} agent={a} busy={busy} done={done && ask.chosen === a.id} onGo={onGo} label={`Plutôt ${a.name}`} />
           ))}
@@ -168,6 +176,7 @@ export function Answer({ ask, agents, byId, busy, onGo }: {
           <div className="rounded-lg border border-line bg-panel-2 p-4">
             <div className="label mb-2">{byId(ask.chosen)?.name ?? 'Réponse'}</div>
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-text">{ask.answer}</p>
+            {ask.steps?.length ? <div className="mt-3 border-t border-line pt-3"><Steps ask={ask} byId={byId} /></div> : null}
           </div>
         )}
         <p className="text-xs text-faint">Si tu choisis un autre agent que le sien, le Standardiste s’en souvient pour les prochaines demandes.</p>
@@ -176,14 +185,14 @@ export function Answer({ ask, agents, byId, busy, onGo }: {
   );
 }
 
-function GoButton({ agent, primary, busy, done, onGo, label }: { agent: Agent; primary?: boolean; busy: boolean; done: boolean; onGo: (id: string) => void; label?: string }) {
+function GoButton({ agent, primary, busy, done, onGo, label }: { agent: Agent; primary?: boolean; busy: boolean; done: boolean; onGo: (id: string, mode?: 'reply' | 'launch') => void; label?: string }) {
   if (!agent.launch && !agent.open) {
     return <span className="chip text-muted" title={agent.today}>{agent.name} ne se lance pas à la demande</span>;
   }
   const Icon = agent.launch ? TerminalSquare : ExternalLink;
   const text = label ?? (agent.launch ? `Session avec ${agent.name}` : `Ouvrir ${agent.open!.label}`);
   return (
-    <button type="button" className={cx('btn', primary && 'btn-primary')} disabled={busy} onClick={() => onGo(agent.id)}
+    <button type="button" className={cx('btn', primary && 'btn-primary')} disabled={busy} onClick={() => onGo(agent.id, agent.launch ? 'launch' : undefined)}
       title={agent.launch ? 'Session Claude Code sur le Mac, reprenable depuis l’appli Claude du téléphone' : undefined}>
       <Icon size={14} /> {done ? `${text} · fait` : text}
     </button>

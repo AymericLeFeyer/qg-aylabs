@@ -20,6 +20,7 @@ const MIGRATIONS = [
    ALTER TABLE asks ADD COLUMN answer TEXT;`,
   `ALTER TABLE asks ADD COLUMN also TEXT NOT NULL DEFAULT '[]';
    ALTER TABLE asks ADD COLUMN answers TEXT;`,
+  `ALTER TABLE asks ADD COLUMN steps TEXT;`,
 ];
 const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
 for (let v = version; v < MIGRATIONS.length; v++) {
@@ -42,19 +43,20 @@ export function saveOverride(id: string, o: Override): void {
     .run(id, name, phrase, new Date().toISOString());
 }
 
-type AskRow = Omit<Ask, 'others' | 'also' | 'answers'> & { others: string; also: string; answers: string | null };
+type AskRow = Omit<Ask, 'others' | 'also' | 'answers' | 'steps'> & { others: string; also: string; answers: string | null; steps: string | null };
 const toAsk = (r: AskRow): Ask => ({
   ...r, others: JSON.parse(r.others) as string[], also: JSON.parse(r.also) as string[],
   answers: r.answers ? JSON.parse(r.answers) as Ask['answers'] : null,
+  steps: r.steps ? JSON.parse(r.steps) as Ask['steps'] : null,
 });
 
 export function saveAsk(a: Ask): void {
-  db.prepare(`INSERT INTO asks (id, text, at, agent, why, others, chosen, status, error, via, answer, also, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  db.prepare(`INSERT INTO asks (id, text, at, agent, why, others, chosen, status, error, via, answer, also, answers, steps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, why = excluded.why, others = excluded.others,
       chosen = excluded.chosen, status = excluded.status, error = excluded.error, answer = excluded.answer,
-      also = excluded.also, answers = excluded.answers`)
+      also = excluded.also, answers = excluded.answers, steps = excluded.steps`)
     .run(a.id, a.text, a.at, a.agent, a.why, JSON.stringify(a.others), a.chosen, a.status, a.error ?? null, a.via, a.answer ?? null,
-      JSON.stringify(a.also ?? []), a.answers ? JSON.stringify(a.answers) : null);
+      JSON.stringify(a.also ?? []), a.answers ? JSON.stringify(a.answers) : null, a.steps?.length ? JSON.stringify(a.steps) : null);
 }
 export const getAsk = (id: string): Ask | null => {
   const r = db.prepare('SELECT * FROM asks WHERE id = ?').get(id) as AskRow | undefined;

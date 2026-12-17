@@ -1,0 +1,185 @@
+// Le Développeur : une demande de modif d'appli, faite seule, de bout en bout, sur le Mac.
+//   1. le dépôt : Claude Haiku le choisit parmi ~/Git, d'après la carte des projets (jamais le QG) ;
+//   2. le code : Claude Code tourne seul dans ce dépôt (`claude -p`, garde-fou moteur/guards/dev-guard.py),
+//      modifie, vérifie, commite sur main ;
+//   3. la mise en ligne : le Déployeur lance `~/.claude/bin/ship <dépôt>` (pipeline Release puis Dockhand).
+// Chaque étape part au QG (`POST /api/moteur/asks/:id/step`), le compte rendu final aussi, puis sur Telegram.
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { conversation } from '../shared/routing.ts';
+import type { Turn } from '../shared/types.ts';
+
+export const GIT = path.join(os.homedir(), 'Git');
+export const CARTE = path.join(os.homedir(), '.claude/memory/carte-des-projets.md');
+const SHIP = path.join(os.homedir(), '.claude/bin/ship');
+/** L'identité des commits d'Aymeric (jamais l'identité .local du Mac). */
+export const IDENTITY = { GIT_AUTHOR_NAME: 'AymericLeFeyer', GIT_AUTHOR_EMAIL: 'lefeyer.aymeric@gmail.com', GIT_COMMITTER_NAME: 'AymericLeFeyer', GIT_COMMITTER_EMAIL: 'lefeyer.aymeric@gmail.com' };
+const CODE_MS = 40 * 60_000;
+const SHIP_MS = 50 * 60_000;
+
+/** Les dépôts Git de ~/Git. */
+export function listRepos(root = GIT): string[] {
+  if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith('.') && fs.existsSync(path.join(root, d.name, '.git')))
+    .map((d) => d.name).sort();
+}
+
+/** La consigne pour choisir le dépôt : la carte des projets, la liste, la demande. */
+export function repoPrompt(repos: string[], carte: string, text: string, history: Turn[] = []): { system: string; prompt: string } {
+  const system = `Tu aides le Développeur du QG AyLabs : il doit modifier une appli d'Aymeric. Chaque appli est un dépôt dans ~/Git.
+Le labo, l'organigramme, l'annuaire des agents, le Standardiste, Telegram et le moteur du QG sont tous dans le dépôt qg-aylabs.
+
+Carte des projets :
+${carte.slice(0, 8000)}
+
+Dépôts présents dans ~/Git : ${repos.join(', ')}
+
+Choisis LE dépôt où faire la modification demandée. Réponds uniquement par un objet JSON, sans texte autour :
+{"repo": "<nom exact d'un dépôt de la liste, ou null si la demande ne dit pas de quelle appli il s'agit>", "why": "<une phrase courte en français, adressée à Aymeric (tu)>"}`;
+  const before = history.length ? `Conversation en cours (du plus ancien au plus récent) :\n${conversation(history)}\n\n` : '';
+  return { system, prompt: `${before}Demande d'Aymeric :\n${text}` };
+}
+
+/** Lit le choix du dépôt ; un nom absent de la liste devient null. */
+export function parseRepo(raw: string, repos: string[]): { repo: string | null; why: string } {
+  const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+  let v: { repo?: unknown; why?: unknown };
+  try { v = JSON.parse(json); } catch { return { repo: null, why: 'Je n’ai pas compris de quelle appli il s’agit.' }; }
+  const repo = typeof v.repo === 'string' && repos.includes(v.repo) ? v.repo : null;
+  const why = typeof v.why === 'string' ? v.why.trim().slice(0, 300) : '';
+  return { repo, why: why || (repo ? '' : 'Je ne vois pas de quelle appli il s’agit : dis-moi laquelle.') };
+}
+
+/** Les réglages de la session autonome : le hook du garde-fou, et des refus en double sécurité. */
+export function devSettings(hook: string): string {
+  const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  return JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob', hooks: [{ type: 'command', command: `python3 ${q(hook)}` }] }] },
+    permissions: {
+      deny: ['Bash(git push:*)', 'Bash(docker:*)', 'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sudo:*)', 'Bash(rm -rf /:*)', 'Bash(rm -rf ~:*)',
+        'Bash(~/.claude/bin/ship:*)', 'Bash(~/.claude/bin/dockhand:*)', 'Read(**/.env)', 'Read(**/.env.*)', 'Edit(**/.env)', 'Edit(**/.env.*)', 'WebFetch', 'WebSearch'],
+    },
+  }, null, 2);
+}
+
+/** La consigne de la session : sa persona, et le cadre de cette fois. */
+export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[] }): string {
+  const before = opts.history?.length ? `Ce qu'on s'est dit juste avant (Telegram) :\n${conversation(opts.history)}\n\n` : '';
+  return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Développeur. Tu travailles seul dans ~/Git/${opts.repo} (tu y es), sur main.
+Fais la modification, vérifie-la, commite tes fichiers sur main. Ne pousse pas et ne lance pas ship : le Déployeur met en ligne juste après toi.
+Termine par ton compte rendu (2 à 4 lignes : ce qui a changé, fichiers, vérifications).
+
+${before}La demande :
+${opts.text.slice(0, 4000)}`;
+}
+
+/** Une commande, sa sortie et son code (sans jamais lever). */
+function run(cmd: string, args: string[], opts: { cwd: string; ms: number; env?: NodeJS.ProcessEnv }): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env } });
+    let out = '';
+    const timer = setTimeout(() => child.kill('SIGTERM'), opts.ms);
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { out += c; });
+    child.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out: e.message }); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? -1, out }); });
+  });
+}
+const git = (cwd: string, ...args: string[]) => new Promise<string>((resolve, reject) =>
+  execFile('git', args, { cwd, timeout: 20_000 }, (e, out) => (e ? reject(new Error(`git ${args[0]} : ${e.message}`)) : resolve(String(out).trim()))));
+
+/** Ce qu'on vérifie avant de laisser le Développeur entrer : main, rien qui traîne (quelqu'un d'autre y travaille). */
+export async function precheck(cwd: string): Promise<void> {
+  const branch = await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+  if (branch !== 'main') throw new Error(`${path.basename(cwd)} est sur la branche ${branch}, pas main : je n’y touche pas`);
+  const dirty = await git(cwd, 'status', '--porcelain');
+  if (dirty) throw new Error(`quelqu’un travaille déjà dans ${path.basename(cwd)} (modifications non commitées : ${dirty.split('\n').slice(0, 4).map((l) => l.slice(3)).join(', ')}) : je n’y touche pas pour l’instant`);
+}
+
+/** La dernière ligne utile d'une sortie (pour un compte rendu court). */
+export function tail(out: string, n = 3): string {
+  return out.split('\n').map((l) => l.trim()).filter(Boolean).slice(-n).join('\n');
+}
+
+export interface DevDeps {
+  claude: string;
+  hook: string;
+  cache: string;
+  /** une étape pour le QG (labo, « Demander ») */
+  step: (agent: string, text: string) => Promise<void>;
+  log: (msg: string) => void;
+}
+
+export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'ko' | 'non' }
+
+/** Le travail lui-même : Claude Code seul dans le dépôt, puis ship si un commit est sorti. */
+export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string }): Promise<DevResult> {
+  const cwd = path.join(GIT, o.repo);
+  const start = await git(cwd, 'rev-parse', 'HEAD');
+  const stamp = `dev-${o.repo}-${Date.now()}`;
+  const settingsFile = path.join(d.cache, `${stamp}.settings.json`);
+  fs.writeFileSync(settingsFile, devSettings(d.hook), { mode: 0o600 });
+  const persona = fs.readFileSync(path.join(path.dirname(d.hook), '../../agents/developpeur/CLAUDE.md'), 'utf8');
+  let verified = false;
+  const code = await new Promise<{ ok: boolean; text: string }>((resolve) => {
+    const child = spawn(d.claude, ['-p', '--model', o.model, '--output-format', 'stream-json', '--verbose',
+      '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
+      '--allowedTools', 'Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'MultiEdit', 'TodoWrite',
+      '--settings', settingsFile, '--append-system-prompt', persona], {
+      cwd, env: { ...process.env, ...IDENTITY, QG_DEV_REPO: cwd, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-developpeur' },
+    });
+    let buf = '', result = '', err = '';
+    const timer = setTimeout(() => child.kill('SIGTERM'), CODE_MS);
+    child.stdout.on('data', (c: Buffer) => {
+      buf += c;
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        try {
+          const ev = JSON.parse(line) as { type?: string; result?: string; message?: { content?: { type: string; name?: string; input?: { command?: string } }[] } };
+          if (ev.type === 'result' && typeof ev.result === 'string') result = ev.result;
+          for (const part of ev.message?.content ?? []) {
+            const cmd = part.type === 'tool_use' && part.name === 'Bash' ? String(part.input?.command ?? '') : '';
+            if (!verified && /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|typecheck|lint|build|check)\b|\btsc\b|\bpytest\b|\bcargo\s+test\b/.test(cmd)) {
+              verified = true;
+              void d.step('developpeur', `vérifie (${cmd.split('\n')[0]!.slice(0, 60)})`);
+            }
+          }
+        } catch { /* ligne partielle */ }
+      }
+    });
+    child.stderr.on('data', (c) => { err += c; });
+    child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, text: e.message }); });
+    child.stdin.end(devPrompt(o));
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      fs.rmSync(settingsFile, { force: true });
+      resolve(result ? { ok: true, text: result.trim() } : { ok: false, text: `Claude Code s’est arrêté (code ${status}) ${tail(err, 2)}`.trim() });
+    });
+  });
+
+  const commits = (await git(cwd, 'log', '--format=%h %s', `${start}..HEAD`).catch(() => '')).split('\n').filter(Boolean);
+  if (!commits.length) {
+    d.log(`développeur ${o.repo} : aucun commit`);
+    return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non' };
+  }
+  await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}`);
+  const dirty = await git(cwd, 'status', '--porcelain').catch(() => '');
+  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non' };
+  if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) {
+    return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non' };
+  }
+
+  // le Déployeur prend la main : ship pousse, attend la pipeline, redéploie si elle est verte
+  await d.step('deploiement', `met en ligne ${o.repo} (pipeline Release, puis Dockhand)`);
+  const ship = await run(SHIP, [cwd], { cwd, ms: SHIP_MS, env: IDENTITY });
+  const ok = ship.code === 0;
+  const pipeline = /✓ pipeline verte/.test(ship.out) ? 'pipeline verte' : /✗ pipeline : (\S+)/.exec(ship.out)?.[1] ? `pipeline ${/✗ pipeline : (\S+)/.exec(ship.out)![1]}` : 'pipeline ?';
+  const deployed = ok ? 'redéployé sur Dockhand' : 'pas redéployé';
+  await d.step('deploiement', ok ? `en ligne : ${pipeline}, ${deployed}` : `échec : ${pipeline}, ${deployed}`);
+  const line = `Commit ${commits.map((c) => c.split(' ')[0]).join(', ')} · ${pipeline} · ${deployed}`;
+  return { text: `${code.text}\n\nLe Déployeur : ${line}.${ok ? '' : `\n${tail(ship.out, 4)}`}`, commits, shipped: ok ? 'ok' : 'ko' };
+}

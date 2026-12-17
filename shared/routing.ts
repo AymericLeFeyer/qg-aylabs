@@ -6,6 +6,7 @@ export const ROUTER_MODEL = 'claude-haiku-5-5';
 /** Comment Aymeric parle à un agent, en clair pour le Standardiste. */
 function how(a: Agent): string {
   if (!exists(a.state)) return 'pas encore en place : propose-le seulement si personne d’autre ne convient';
+  if (a.work) return 'fait le travail tout seul : modifie l’appli, vérifie, commite, puis le Déployeur met en ligne';
   if (a.launch) return 'session Claude Code sur le Mac';
   if (a.open) return `dans une appli (${a.open.label})`;
   if (a.running === 'autonome') return 'tourne tout seul';
@@ -32,6 +33,8 @@ export function routingPrompt(agents: Agent[], examples: Example[], text: string
 
 Annuaire (identifiant : nom, rôle, mission, [comment on lui parle]) :
 ${directory}${learned}
+
+Modifier une appli d'Aymeric (son code, son interface, une page, un bouton, un texte, le labo et ses meubles, l'annuaire, le QG lui-même) : c'est le developpeur, même si l'appli appartient au domaine d'un autre agent (« dans la salle des serveurs du labo il y a une bibliothèque, enlève-la », « ajoute un bouton export dans Health », « corrige la faute sur la page d'accueil de Todo »). Une panne ou un service du homelab à redémarrer : le mecano. Une question sur des données (tâches, recettes, chiffres) : l'agent du domaine.
 
 Une demande peut concerner plusieurs agents (« ce soir on mange quoi, et rappelle-moi d'acheter du pain » : le Cuisinier et l'Intendant) : "agent" prend la partie principale, "also" les autres, chacun pour sa partie (2 au plus). Si un seul agent suffit, "also" est vide : n'en ajoute pas pour rien.
 

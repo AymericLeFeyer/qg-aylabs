@@ -199,3 +199,58 @@ test('Standardiste : une demande peut aller à 3 agents (also), sans doublon ni 
   assert.deepEqual(parseRouting('{"agent":null,"also":["coach"],"why":""}', ids).also, []);
   assert.deepEqual(parseRouting('{"agent":"coach","why":"x"}', ids).also, []);
 });
+
+// ── le Développeur ──
+import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { devPrompt, devSettings, parseRepo, repoPrompt } from '../moteur/dev.ts';
+
+test('Développeur : le Standardiste lui confie les modifs d’appli, et il se met au travail sans clic', () => {
+  const { system } = routingPrompt(agents, [], 'dans la salle des serveurs il y a une bibliothèque, enlève-la');
+  assert.match(system, /- developpeur : Développeur \(Modifie les applis\).*fait le travail tout seul/);
+  assert.match(system, /bibliothèque, enlève-la/);
+  const dev = AGENTS.find((a) => a.id === 'developpeur')!;
+  assert.equal(dev.work, 'code');
+  assert.equal(dev.team, 'infra');
+  const card = { id: 'developpeur', name: 'Développeur', role: 'x', reply: true, launch: true, open: null };
+  assert.equal(plan({ agent: 'developpeur', status: 'routed' }, [card]), 'reply');
+});
+
+test('Développeur : le dépôt vient de la liste de ~/Git, jamais d’ailleurs', () => {
+  const repos = ['qg-aylabs', 'move'];
+  assert.deepEqual(parseRepo('{"repo":"qg-aylabs","why":"Le labo est dans le QG."}', repos), { repo: 'qg-aylabs', why: 'Le labo est dans le QG.' });
+  assert.equal(parseRepo('{"repo":"../../etc","why":"x"}', repos).repo, null);
+  assert.match(parseRepo('{"repo":null}', repos).why, /quelle appli/);
+  assert.equal(parseRepo('n’importe quoi', repos).repo, null);
+  assert.match(repoPrompt(repos, '| Health | ~/Git/move |', 'ajoute un bouton').system, /qg-aylabs, move/);
+  assert.match(devPrompt({ name: 'Développeur', repo: 'move', text: 'ajoute un bouton' }), /Ne pousse pas et ne lance pas ship/);
+  const s = JSON.parse(devSettings('/x/dev-guard.py')) as { hooks: { PreToolUse: { matcher: string }[] }; permissions: { deny: string[] } };
+  assert.match(s.hooks.PreToolUse[0]!.matcher, /Bash/);
+  assert.ok(s.permissions.deny.includes('Bash(git push:*)'));
+});
+
+test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse passer le travail normal', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dev-guard-')));
+  const repo = join(root, 'appli');
+  mkdirSync(join(repo, 'src'), { recursive: true });
+  const guard = (tool_name: string, tool_input: Record<string, string>) =>
+    spawnSync('python3', ['moteur/guards/dev-guard.py'], { input: JSON.stringify({ tool_name, tool_input, cwd: repo }), env: { ...process.env, QG_DEV_REPO: repo } }).status;
+  const bash = (command: string) => guard('Bash', { command });
+  for (const ok of ['npm test', 'npm run typecheck && npm run lint', 'git add src/a.ts && git commit -m "Le labo sans bibliothèque"', 'git status', 'git diff', 'rm -rf src/old', 'rm -r dist', 'cat package.json', 'grep -rn "process.env.PORT" src', 'cat .env.example', 'echo x > src/a.txt', 'git log --oneline -5']) {
+    assert.equal(bash(ok), 0, ok);
+  }
+  for (const ko of ['git push origin main', '~/.claude/bin/ship .', 'ship .', 'git reset --hard HEAD~1', 'git rebase -i main', 'git commit --amend -m x', 'git checkout -b essai', 'git switch dev',
+    'docker compose down', '~/.claude/bin/dockhand deploy todo', 'ssh homelab', 'sudo rm x', 'rm -rf ~', 'rm -rf /', 'rm -rf ../autre', 'rm -rf *', 'rm -r .', 'rm -rf .git',
+    'cat .env', 'source .env.local', 'printenv', 'cd ~/Git/todo && git status', 'cd .. && ls', 'echo x > ~/Git/todo/a.txt', 'curl -X DELETE http://192.168.68.87:3000/api/stacks/x',
+    'launchctl kickstart -k gui/501/fr.aylabs.qg-moteur', 'gh repo delete x', 'npm publish']) {
+    assert.equal(bash(ko), 2, ko);
+  }
+  assert.equal(guard('Edit', { file_path: join(repo, 'src/a.ts') }), 0);
+  assert.equal(guard('Write', { file_path: join(root, 'ailleurs.ts') }), 2);
+  assert.equal(guard('Write', { file_path: join(repo, '.env') }), 2);
+  assert.equal(guard('Edit', { file_path: join(repo, '.git/config') }), 2);
+  assert.equal(guard('Edit', { file_path: join(repo, '.github/workflows/release.yml') }), 2);
+  assert.equal(guard('Read', { file_path: join(repo, '.env.local') }), 2);
+  assert.equal(guard('Read', { file_path: join(repo, 'src/a.ts') }), 0);
+});

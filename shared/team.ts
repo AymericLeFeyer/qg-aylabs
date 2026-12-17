@@ -199,8 +199,8 @@ export const AGENTS: AgentDef[] = [
       { tool: 'github', access: 'ecriture', via: 'api' },
       { tool: 'dockhand', access: 'ecriture', via: 'api' },
     ],
-    today: 'Le flux ~/.claude/bin/ship, dans chaque session Claude Code.', running: 'session',
-    with: ['archiviste'],
+    today: 'Le flux ~/.claude/bin/ship, dans chaque session Claude Code, et après chaque modif du Développeur.', running: 'session',
+    with: ['archiviste', 'developpeur'],
   },
   {
     id: 'mecano', name: 'Mécano', role: 'Sysadmin du homelab', kind: 'agent', team: 'infra', color: '#7bd88f',
@@ -216,6 +216,21 @@ export const AGENTS: AgentDef[] = [
     running: 'demande',
     today: 'Répond sur Telegram et dans « Demander », redémarre ou redéploie une stack ; pour réparer du code, une session d’un bouton.',
     with: ['veilleur', 'deploiement'],
+  },
+  {
+    id: 'developpeur', name: 'Développeur', role: 'Modifie les applis', kind: 'agent', team: 'infra', color: '#7bd88f',
+    look: { glasses: { kind: 'carrees', color: '#111827' }, hat: { kind: 'casque-audio', color: '#334155' }, shirt: { color: '#3730a3', motif: 'logo', motifColor: '#a5b4fc' }, shoes: '#f8fafc' },
+    llm: 'claude-opus', internet: true,
+    mission: 'Modifie n’importe quelle appli de ~/Git (code, interface, le labo compris) : trouve le dépôt, fait la modif, vérifie (tests, typecheck), commite sur main, puis le Déployeur la met en ligne. Tout seul, sans clic.',
+    work: 'code',
+    launch: { cwd: '~/Git', guard: 'homelab' },
+    grants: [
+      { tool: 'github', access: 'ecriture', via: 'scripts', note: 'commit sur main dans le dépôt de l’appli ; la mise en ligne passe par le Déployeur (ship)' },
+      { tool: 'qg-aylabs', access: 'ecriture', via: 'fichiers', note: 'le labo et l’annuaire sont des applis comme les autres' },
+    ],
+    running: 'demande',
+    today: 'Sur demande (Telegram, « Demander », le labo) : Claude Code tourne seul dans le dépôt, sous garde-fou, puis le Déployeur lance ship.',
+    with: ['deploiement', 'mecano'],
   },
   {
     id: 'archiviste', name: 'Archiviste', role: 'Mémoire', kind: 'agent', team: 'infra', color: '#7bd88f',

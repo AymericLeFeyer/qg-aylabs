@@ -36,7 +36,8 @@ export function cards(ask: Ask): AskCard[] {
   const agents = team().agents;
   return [ask.agent, ...ask.others].flatMap((id) => {
     const a = agents.find((x) => x.id === id);
-    return a ? [{ id: a.id, name: a.name, role: a.role, reply: !!a.reply, launch: !!a.launch, open: a.open ?? null }] : [];
+    // le Développeur « répond » en se mettant au travail tout seul : même bouton, même automatisme
+    return a ? [{ id: a.id, name: a.name, role: a.role, reply: !!a.reply || !!a.work, launch: !!a.launch, open: a.open ?? null }] : [];
   });
 }
 
@@ -49,8 +50,17 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
   if (!ask) throw notFound();
   const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
   if (!agent) throw bad('Agent inconnu');
-  const m = mode ?? (agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
-  if (m === 'reply') {
+  const m = mode ?? (agent.work ? 'reply' : agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
+  if (m === 'reply' && agent.work) {
+    // travail autonome : le moteur choisit le dépôt, lance Claude Code seul, puis le Déployeur met en ligne.
+    // Il répond dès que le travail démarre ; les étapes et le compte rendu arrivent ensuite (POST …/step).
+    const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, 120_000);
+    const steps = [{ at: new Date().toISOString(), agent: agent.id, text: `s’y met dans ${out.repo}` }];
+    Object.assign(ask, {
+      chosen: agent.id, status: 'working', error: null, steps,
+      answer: `Je m’y mets dans ${out.repo}${out.why ? ` (${out.why.replace(/\.$/, '')})` : ''}. Le Déployeur mettra en ligne juste après ; je te fais signe ici et sur Telegram.`,
+    });
+  } else if (m === 'reply') {
     if (!agent.reply) throw bad(`${agent.name} ne sait pas encore répondre directement`);
     // une demande qui concerne plusieurs agents : chacun répond à sa partie, en même temps
     const crew = [agent, ...(agentId === ask.agent ? (ask.also ?? []) : []).flatMap((x) => team().agents.filter((a) => a.id === x && a.reply))];
@@ -79,6 +89,16 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
   return { ask, url: agent.open?.url ?? null };
 }
 
+/** Une étape d'un travail autonome, envoyée par le moteur ; `done` = le compte rendu final. */
+export function stepAsk(id: string, step: { agent: string; text: string; done?: boolean; answer?: string }): Ask {
+  const ask = getAsk(id);
+  if (!ask) throw notFound();
+  ask.steps = [...(ask.steps ?? []), { at: new Date().toISOString(), agent: step.agent, text: step.text }].slice(-30);
+  if (step.done) Object.assign(ask, { status: 'answered', answer: step.answer ?? ask.answer });
+  saveAsk(ask);
+  return ask;
+}
+
 /** Parler directement à un agent (depuis sa fiche) : pas d'aiguillage, la demande est pour lui. */
 export async function talk(agentId: string, text: string, mode: 'reply' | 'launch'): Promise<{ ask: Ask; url: string | null }> {
   const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
@@ -93,6 +113,7 @@ export const notify = (text: string) => call<{ sent: boolean }>('notify', { text
 
 route('GET', '/api/moteur', () => status());
 route('GET', '/api/asks', () => recentAsks());
+route('GET', '/api/asks/:id', ({ params }) => getAsk(params.id) ?? (() => { throw notFound(); })());
 
 /** La dictée → texte, par Whisper sur le Mac (via le moteur). L'audio ne quitte pas la maison. */
 route('POST', '/api/transcribe', async ({ body }) => {
@@ -124,6 +145,11 @@ export async function moteurRoute(method: string, pathname: string, body: Record
     const { text, history } = fields({ text: TEXT, history: HISTORY }, body);
     const ask = await createAsk(text!, 'telegram', history ?? []);
     return { ask, cards: cards(ask) };
+  }
+  const st = /^\/api\/moteur\/asks\/([\w-]{1,64})\/step$/.exec(pathname);
+  if (method === 'POST' && st) {
+    const s = fields({ agent: z.string().max(60), text: z.string().trim().min(1).max(300), done: z.boolean().optional(), answer: z.string().max(8000).optional() }, body);
+    return stepAsk(st[1]!, { agent: s.agent!, text: s.text!, done: s.done, answer: s.answer });
   }
   const m = /^\/api\/moteur\/asks\/([\w-]{1,64})\/go$/.exec(pathname);
   if (method === 'POST' && m) {

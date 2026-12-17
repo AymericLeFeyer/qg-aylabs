@@ -83,3 +83,19 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Le labo a sa zone de demande d'une ligne (micro, texte, Demander) ; la réponse s'affiche seule (pas de boutons, sauf « Lancer la session » / « Ouvrir » si l'agent ne répond pas directement). Le Standardiste se lève, passe à chaque bureau concerné, les agents ont une bulle tant qu'ils travaillent ; ça bouge même simulation coupée.
 - Le labo est en plein cadre (`AppShell bleed`, Vibe Design 1.8.0).
 - Équipes : Maison = Ayko, Domotique ; Perso = Coach, Vidéothécaire, Cuisinier, Intendant ; Transcripteur et Interprète sont en Infra.
+
+## Le Développeur (modifie les applis, tout seul)
+- `work: 'code'` dans l'annuaire, « À la demande ». Le Standardiste lui confie toute modif d'appli (code, interface, le
+  labo et ses meubles, le QG lui-même) ; le labo, Telegram et « Demander » (bouton « Fais-le ») le lancent sans clic.
+- `POST /api/asks/:id/go` → travail `develop` (`moteur/dev.ts`) : Haiku choisit le dépôt parmi ~/Git d'après
+  `~/.claude/memory/carte-des-projets.md` ; refus si le dépôt n'est pas sur main ou a des modifs non commitées (quelqu'un y
+  travaille) ; puis `claude -p` (Opus, `acceptEdits`, `--permission-prompts none`, Bash ouvert mais garde-fou
+  `moteur/guards/dev-guard.py` avec `QG_DEV_REPO`) modifie, vérifie, commite (identité AymericLeFeyer par variables d'env).
+- Le moteur, pas la session, fait la suite : s'il y a un commit et une `release.yml`, le Déployeur lance
+  `~/.claude/bin/ship <dépôt>`. Étapes → `POST /api/moteur/asks/:id/step` (colonne `asks.steps`, statut `working`), le
+  compte rendu final (`done`) → la demande + Telegram. Les envois au QG insistent (le QG peut être en train d'être redéployé).
+- Le labo relit la demande toutes les 4 s (`useWorking`, `web/src/components/Steps.tsx`) : bulle sur celui qui travaille,
+  le Développeur va voir le Déployeur quand il passe la main, chaque étape au journal.
+- Garde-fou (testé) : pas de push ni de ship en session, pas de réécriture Git ni de changement de branche, ni docker,
+  Dockhand, ssh, sudo, launchctl ; rien hors du dépôt (cd, rm -r, redirections, Write/Edit) ; pas de `.env` ni de clés.
+- Bureau dans le labo : salle Infra, en face du Mécano (`DESKS.developpeur`).

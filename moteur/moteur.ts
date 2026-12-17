@@ -28,6 +28,7 @@ import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
+import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -327,11 +328,49 @@ async function launch({ agent: id, name, role, text, history = [] }: { agent: st
   return { cwd };
 }
 
+// --- Le Développeur : travail autonome dans un dépôt de ~/Git, puis mise en ligne par le Déployeur ---
+/** Un envoi au QG qui insiste : le QG peut redémarrer pendant ce temps (le Développeur vient peut-être de le redéployer). */
+async function qgSure(p: string, body: unknown, tries = 40): Promise<void> {
+  for (let i = 0; ; i++) {
+    try { await qg(p, body); return; } catch (e) {
+      if (i >= tries) { console.error(`${new Date().toISOString()} QG injoignable pour ${p} : ${(e as Error).message}`); return; }
+      await new Promise((r) => setTimeout(r, 15_000));
+    }
+  }
+}
+const busyRepos = new Set<string>();
+
+async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask: string; agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ repo: string; why: string }> {
+  const agent = AGENTS.find((a) => a.id === id);
+  if (!agent?.work) throw new Error(`Agent sans travail autonome : ${id}`);
+  if (!/^[\w-]{1,64}$/.test(String(ask))) throw new Error('Demande inconnue');
+  const repos = listRepos();
+  const carte = fs.existsSync(CARTE) ? fs.readFileSync(CARTE, 'utf8') : '';
+  const { repo, why } = parseRepo((await think({ model: 'claude-haiku-5-5', ...repoPrompt(repos, carte, String(text), history) }, 60_000)).text, repos);
+  if (!repo) throw new Error(why);
+  if (busyRepos.has(repo)) throw new Error(`le Développeur travaille déjà dans ${repo} : attends son compte rendu`);
+  await precheck(path.join(GIT, repo));
+  busyRepos.add(repo);
+  const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
+  const step = (who: string, t: string) => qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4);
+  void (async () => {
+    log(`développeur : ${repo}`);
+    const out = await develop({ claude: CLAUDE, hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
+      { name: String(name).slice(0, 40), repo, text: String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
+      .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [], shipped: 'non' as const }));
+    const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
+    await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900) });
+    if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${out.text}`.slice(0, 7000), agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));
+    log(`développeur ${repo} : ${done}`);
+  })().finally(() => busyRepos.delete(repo));
+  return { repo, why };
+}
+
 async function handleJob({ id, type, payload }: { id: string; type: string; payload: Record<string, string> }) {
   console.log(`${new Date().toISOString()} travail ${type}${payload?.agent ? ` ${payload.agent}` : ''}`);
   let body: unknown;
   try {
-    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p) => think(p), launch, transcribe, reply, notify };
+    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p) => think(p), launch, transcribe, reply, notify, develop: startDevelop };
     const data = run[type] ? await run[type]!(payload as never) : null;
     if (data === null) throw new Error(`Travail inconnu : ${type}`);
     body = { ok: true, data };

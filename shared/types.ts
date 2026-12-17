@@ -105,6 +105,12 @@ export interface AgentDef {
    */
   /** guard 'homelab' : session sous garde-fou (hook qui bloque le destructif, chaque commande soumise à Aymeric) */
   launch?: { cwd: string; mcp?: 'app-claude'; guard?: 'homelab' };
+  /**
+   * Travail autonome (Développeur) : le moteur choisit le dépôt de l'appli dans ~/Git, y lance Claude Code seul
+   * (`claude -p`, garde-fou `moteur/guards/dev-guard.py`), qui modifie, vérifie et commite ; puis le Déployeur
+   * met en ligne avec `ship`. Le compte rendu revient dans « Demander », le labo et Telegram.
+   */
+  work?: 'code';
   /** Pour un agent qui vit dans une appli : la page où le Standardiste t'envoie. */
   open?: { url: string; label: string };
   /**
@@ -192,13 +198,19 @@ export interface Ask {
   answers?: { agent: string; text: string }[] | null;
   /** l'agent qu'Aymeric a finalement lancé (une correction s'il diffère de `agent`) */
   chosen: string | null;
-  status: 'routed' | 'launched' | 'opened' | 'answered' | 'error';
+  /** working : un travail autonome est en cours (Développeur, puis Déployeur) ; `steps` dit où il en est */
+  status: 'routed' | 'launched' | 'opened' | 'working' | 'answered' | 'error';
+  /** les étapes d'un travail autonome, dans l'ordre : qui fait quoi */
+  steps?: Step[] | null;
   error?: string | null;
   /** d'où vient la demande : la page « Demander » ou Telegram */
   via: 'qg' | 'telegram';
   /** la réponse directe de l'agent, s'il a répondu sans session */
   answer?: string | null;
 }
+
+/** Une étape d'un travail autonome (« Le Déployeur met en ligne »). */
+export interface Step { at: string; agent: string; text: string }
 
 /** Ce qu'on peut faire d'un agent proposé : répondre directement, ouvrir une session, ouvrir sa page. */
 export interface AskCard { id: string; name: string; role: string; reply: boolean; launch: boolean; open: { url: string; label: string } | null }
