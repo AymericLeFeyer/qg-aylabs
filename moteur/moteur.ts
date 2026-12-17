@@ -29,7 +29,7 @@ import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parse
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
-import { PROJETS_RULES, WANTS_TASKS, doneIds, listItems as projetItems, listProjets, markDone, parseProjetActions, runProjets, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
+import { PROJETS_RULES, WANTS_TASKS, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -189,7 +189,8 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
       const b = JSON.stringify(projects.filter((p) => !p.archived).map((p) => ({
         id: p.id, nom: p.name,
         stories: items.filter((i) => i.projectId === p.id && i.kind === 'story').map((s) => ({ id: s.id, titre: s.title, statut: s.status })),
-        taches: items.filter((i) => i.projectId === p.id && i.kind === 'tache').map((t) => ({ id: t.id, titre: t.title, statut: t.status, date: t.dueDate, story: t.parentId, description: t.description ? t.description.slice(0, 300) : undefined })),
+        taches: items.filter((i) => i.projectId === p.id && i.kind === 'tache').map((t) => ({ id: t.id, titre: t.title, statut: t.status, date: t.dueDate, story: t.parentId, description: t.description ? t.description.slice(0, 300) : undefined,
+          echanges: t.comments?.length ? t.comments.slice(-3).map((c) => `${c.author} : ${c.text.slice(0, 300)}`) : undefined })),
       })));
       return { c, body: b, tasks: '' };
     }
@@ -377,19 +378,25 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   const step = (who: string, t: string) => qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4);
   void (async () => {
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
-    if (backlog) await step('chef-projet', `donne ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches ouvertes` : 'la tâche ouverte'} de ${backlog.project.name}`);
+    if (backlog) {
+      await startTasks(backlog.tasks.map((t) => t.id));
+      await step('chef-projet', `donne ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches prêtes` : 'la tâche prête'} de ${backlog.project.name} (en cours)`);
+    }
     const out = await develop({ claude: CLAUDE, hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
       { name: String(name).slice(0, 40), repo, text: backlog ? `${String(text)}
 
 ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
       .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [], shipped: 'non' as const }));
     if (backlog) {
-      // les tâches qu'il dit avoir faites passent « fait » dans Projets (et dans Todo si elles y sont)
-      const ids = out.commits.length ? doneIds(out.text, new Set(backlog.tasks.map((t) => t.id))) : [];
-      const ticked = await markDone(ids);
-      out.text = out.text.replace(/^.*TACHES_FAITES\s*:.*$/im, '').trim();
-      out.text += ticked.length ? `\n\nLe Chef de projet coche dans Projets : ${ticked.join(' · ')}.` : '\n\nAucune tâche cochée dans Projets.';
-      if (ticked.length) await step('chef-projet', `coche ${ticked.length > 1 ? `${ticked.length} tâches` : '1 tâche'} dans Projets`);
+      // faites (avec un commit) → « fait » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
+      const report = readReport(out.text, new Set(backlog.tasks.map((t) => t.id)));
+      if (!out.commits.length) report.done = [];
+      const { done: ticked, check } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name));
+      out.text = stripReport(out.text);
+      if (ticked.length) out.text += `\n\nLe Chef de projet coche dans Projets : ${ticked.join(' · ')}.`;
+      if (check.length) out.text += `\n\nÀ vérifier dans Projets (ses questions t’y attendent) : ${check.join(' · ')}.`;
+      if (!ticked.length && !check.length) out.text += '\n\nRien de coché dans Projets : les tâches repassent à faire.';
+      if (ticked.length || check.length) await step('chef-projet', [ticked.length && `coche ${ticked.length}`, check.length && `${check.length} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
     }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
     await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });

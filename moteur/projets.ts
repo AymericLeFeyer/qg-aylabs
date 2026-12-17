@@ -7,10 +7,12 @@
 
 export const PROJETS_URL = (process.env.PROJETS_URL || 'https://projects.lefeyer.fr').replace(/\/$/, '');
 
-export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'fait'; dueDate: string | null }
+export interface ProjetComment { author: string; text: string; at: string }
+export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'fait'; dueDate: string | null; comments?: ProjetComment[] }
 export interface ProjetProject { id: string; name: string; folder: string | null; archived: boolean }
 
-export interface NewItem { projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string; dueDate?: string }
+/** `ref` : le nom provisoire d'une story créée dans le même bloc ; `parentRef` : la tâche va dans cette story. */
+export interface NewItem { projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string; dueDate?: string; ref?: string; parentRef?: string }
 export interface ItemChange { id: string; title?: string; description?: string; status?: ProjetItem['status']; dueDate?: string | null; parentId?: string | null }
 export interface ProjetActions { add: NewItem[]; update: ItemChange[] }
 
@@ -18,19 +20,22 @@ export const PROJETS_RULES = `## Agir sur Projets
 Tu peux noter des tâches et des stories dans un projet, et modifier celles qui existent : uniquement quand Aymeric le demande
 (« note », « ajoute », « mets dans les tâches », « passe-la en cours », « c'est fait », « décale », « range-la dans… »). Termine alors ta réponse par :
 \`\`\`projets
-{"add": [{"projectId": "qg-aylabs", "title": "Enlever la bibliothèque de la salle des serveurs", "description": "…", "parentId": "<id d'une story>"}],
+{"add": [{"projectId": "qg-aylabs", "title": "Enlever la bibliothèque de la salle des serveurs", "description": "…", "parentId": "<id d'une story>"},
+         {"projectId": "qg-aylabs", "kind": "story", "ref": "s1", "title": "Proxmox pour le Veilleur"},
+         {"projectId": "qg-aylabs", "title": "Créer un token API en lecture", "parentId": "s1"}],
  "update": [{"id": "<id d'une tâche>", "status": "fait"}]}
 \`\`\`
 - projectId : l'identifiant d'un projet de la liste ci-dessus (le labo, l'organigramme, les agents = qg-aylabs). Pas de projet évident : demande.
 - title : court, à l'infinitif ou nominal. description : le contexte et ce qui compte pour que ce soit fini, avec ses mots ; vide si rien de plus.
 - kind : "story" pour un gros morceau qui regroupera des tâches ; sinon ne le mets pas (tâche).
-- parentId : la story où ranger la tâche, si une story ouverte du même projet colle clairement.
+- parentId : la story où ranger la tâche, si une story ouverte du même projet colle clairement. Une story que tu crées dans ce même bloc : donne-lui un "ref" court ("s1") et mets ce ref en parentId de ses tâches. Une tâche qui découle d'une story est TOUJOURS rangée dedans.
 - dueDate : AAAA-MM-JJ, seulement s'il donne un jour (la tâche part alors dans Todo). Une idée « pour plus tard » n'a pas de date.
-- update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "fait", dueDate, null retire la date, parentId).
+- update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "a_verifier" | "fait", dueDate, null retire la date, parentId).
+- « À vérifier » : une tâche commencée mais bloquée, avec des questions pour Aymeric (elles sont dans ses échanges).
 Ne supprime jamais rien. N'annonce pas toi-même le résultat : le QG confirme sous ta réponse ce que Projets a vraiment accepté.`;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const STATUS = new Set(['a_faire', 'en_cours', 'fait']);
+const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'fait']);
 
 /** Sépare la réponse de son bloc ```projets``` et ne garde que des actions valides (projets et éléments connus). */
 export function parseProjetActions(raw: string, projects: Set<string>, items: Map<string, ProjetItem>): { text: string; actions: ProjetActions } {
@@ -40,15 +45,18 @@ export function parseProjetActions(raw: string, projects: Set<string>, items: Ma
   if (!m) return { text, actions };
   let o: { add?: unknown; update?: unknown };
   try { o = JSON.parse(m[1]!) as typeof o; } catch { return { text, actions }; }
-  for (const t of Array.isArray(o.add) ? o.add.slice(0, 10) : []) {
+  const refs = new Map<string, string>(); // ref d'une story nouvelle → son projet
+  for (const t of Array.isArray(o.add) ? o.add.slice(0, 20) : []) {
     const x = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>;
     const title = typeof x.title === 'string' ? x.title.trim().slice(0, 300) : '';
     if (!title || typeof x.projectId !== 'string' || !projects.has(x.projectId)) continue;
     const n: NewItem = { projectId: x.projectId, title };
     if (typeof x.description === 'string' && x.description.trim()) n.description = x.description.trim().slice(0, 20_000);
     if (x.kind === 'story') n.kind = 'story';
+    if (n.kind === 'story' && typeof x.ref === 'string' && x.ref.trim() && !refs.has(x.ref.trim())) { n.ref = x.ref.trim(); refs.set(n.ref, n.projectId); }
     const parent = typeof x.parentId === 'string' ? items.get(x.parentId) : undefined;
     if (n.kind !== 'story' && parent?.kind === 'story' && parent.projectId === n.projectId) n.parentId = parent.id;
+    else if (n.kind !== 'story' && typeof x.parentId === 'string' && refs.get(x.parentId) === n.projectId) n.parentRef = x.parentId;
     if (n.kind !== 'story' && typeof x.dueDate === 'string' && DATE.test(x.dueDate)) n.dueDate = x.dueDate;
     actions.add.push(n);
   }
@@ -81,7 +89,7 @@ async function projets<T>(method: string, p: string, body?: unknown): Promise<T>
 export const listProjets = () => projets<ProjetProject[]>('GET', '/api/projects');
 export const listItems = (q = 'status=open') => projets<ProjetItem[]>('GET', `/api/items?${q}`);
 
-const STATUS_WORD = { a_faire: 'à faire', en_cours: 'en cours', fait: 'fait' } as const;
+const STATUS_WORD = { a_faire: 'à faire', en_cours: 'en cours', a_verifier: 'à vérifier', fait: 'fait' } as const;
 function changeLabel(c: ItemChange): string {
   const parts: string[] = [];
   if (c.status) parts.push(STATUS_WORD[c.status]);
@@ -95,10 +103,15 @@ function changeLabel(c: ItemChange): string {
 /** Fait les actions et dit ce qui a vraiment été fait. */
 export async function runProjets(a: ProjetActions, names: Map<string, string>, items: Map<string, ProjetItem>): Promise<string> {
   const lines: string[] = [];
-  for (const n of a.add) {
+  const made = new Map<string, string>(); // ref → id de la story créée
+  // les stories d'abord : leurs tâches du même bloc s'y rangent
+  const adds = [...a.add].sort((x, y) => (x.kind === 'story' ? 0 : 1) - (y.kind === 'story' ? 0 : 1));
+  for (const { ref, parentRef, ...n } of adds) {
+    if (parentRef) { if (!made.has(parentRef)) { lines.push(`✗ Pas noté : ${n.title} (sa story n’a pas pu être créée)`); continue; } n.parentId = made.get(parentRef); }
     try {
       const item = await projets<ProjetItem & { todoId: string | null }>('POST', '/api/items', n);
-      lines.push(`✓ ${item.kind === 'story' ? 'Story' : 'Tâche'} notée dans ${names.get(n.projectId) ?? n.projectId} : ${item.title}${item.dueDate ? ` (pour le ${item.dueDate}${item.todoId ? ', aussi dans Todo' : ''})` : ''}`);
+      if (ref) made.set(ref, item.id);
+      lines.push(`✓ ${item.kind === 'story' ? 'Story' : 'Tâche'} notée dans ${names.get(n.projectId) ?? n.projectId}${parentRef ? `, dans sa story` : ''} : ${item.title}${item.dueDate ? ` (pour le ${item.dueDate}${item.todoId ? ', aussi dans Todo' : ''})` : ''}`);
     } catch (e) { lines.push(`✗ Pas noté : ${n.title} (${(e as Error).message})`); }
   }
   for (const c of a.update) {
@@ -111,39 +124,62 @@ export async function runProjets(a: ProjetActions, names: Map<string, string>, i
 /** Une demande qui parle de dépiler des tâches (« fais les tâches du labo », « dépile le backlog »). */
 export const WANTS_TASKS = /\b(t[âa]ches?|d[ée]pile|backlog|id[ée]es? not[ée]es?|ce qui (est|reste) (not[ée]|à faire))\b/i;
 
-/** Les tâches ouvertes du projet d'un dépôt (~/Git/<repo>), pour le Développeur. */
+/** Les tâches prêtes du projet d'un dépôt (~/Git/<repo>), pour le Développeur ; « à vérifier » attend Aymeric. */
 export async function tasksForRepo(repo: string): Promise<{ project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[] } | null> {
   const project = (await listProjets()).find((p) => p.folder === `~/Git/${repo}` || p.id === repo);
   if (!project) return null;
   const items = await listItems(`project=${encodeURIComponent(project.id)}&status=open`);
-  return { project, tasks: items.filter((i) => i.kind === 'tache'), stories: items.filter((i) => i.kind === 'story') };
+  return { project, tasks: items.filter((i) => i.kind === 'tache' && i.status !== 'a_verifier'), stories: items.filter((i) => i.kind === 'story') };
 }
 
-/** La liste donnée au Développeur, et comment dire ce qu'il a fait. */
+/** La liste donnée au Développeur (avec les questions déjà posées et les réponses d'Aymeric), et comment rendre compte. */
 export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[] }): string {
   const story = (id: string | null) => p.stories.find((s) => s.id === id)?.title;
-  const lines = p.tasks.slice(0, 40).map((t) => `- [${t.id}] ${t.title}${story(t.parentId) ? ` (story « ${story(t.parentId)} »)` : ''}${t.status === 'en_cours' ? ' — en cours' : ''}${t.description ? `\n  ${t.description.replace(/\s+/g, ' ').slice(0, 600)}` : ''}`);
-  return `Les tâches ouvertes du projet « ${p.project.name} » dans l'appli Projets :
+  const lines = p.tasks.slice(0, 40).map((t) => {
+    const thread = (t.comments ?? []).map((c) => `  > ${c.author} : ${c.text.replace(/\s+/g, ' ').slice(0, 800)}`).join('\n');
+    return `- [${t.id}] ${t.title}${story(t.parentId) ? ` (story « ${story(t.parentId)} »)` : ''}${t.description ? `\n  ${t.description.replace(/\s+/g, ' ').slice(0, 800)}` : ''}${thread ? `\n  Échanges précédents (tiens compte des réponses d'Aymeric) :\n${thread}` : ''}`;
+  });
+  return `Les tâches prêtes du projet « ${p.project.name} » dans l'appli Projets :
 ${lines.join('\n') || '(aucune)'}
 
 Fais celles que la demande vise (toutes si elle dit « toutes », sinon celles d'une story ou d'un thème qu'elle nomme), une par une, avec un commit par tâche si c'est naturel.
-À la toute fin de ton compte rendu, ajoute une ligne exactement de la forme :
-TACHES_FAITES: <id>, <id>
-avec les id (entre crochets ci-dessus) des tâches réellement terminées et vérifiées ; rien si aucune.`;
+S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
+À la toute fin de ton compte rendu, une ligne par tâche prise, exactement sous l'une de ces formes :
+TACHE_FAITE: <id>
+TACHE_A_VERIFIER: <id> | <ce qui reste et tes questions pour Aymeric, en une ou deux phrases>
+(id = celui entre crochets ci-dessus). Une tâche que tu n'as pas touchée : pas de ligne.`;
 }
 
-/** Les id annoncés faits par le Développeur, parmi ceux qu'on lui a donnés. */
-export function doneIds(report: string, given: Set<string>): string[] {
-  const m = /TACHES_FAITES\s*:\s*(.*)$/im.exec(report);
-  if (!m) return [];
-  return [...new Set(m[1]!.split(/[\s,;]+/).map((s) => s.replace(/[[\]]/g, '')).filter((s) => given.has(s)))];
-}
-
-/** Passe ces tâches « fait » dans Projets (et donc dans Todo si elles y sont). */
-export async function markDone(ids: string[]): Promise<string[]> {
-  const ok: string[] = [];
-  for (const id of ids) {
-    try { const i = await projets<ProjetItem>('PATCH', `/api/items/${encodeURIComponent(id)}`, { status: 'fait' }); ok.push(i.title); } catch { /* reste ouverte : Aymeric la cochera */ }
+export interface Report { done: string[]; check: { id: string; text: string }[] }
+/** Ce que le Développeur dit avoir fait, parmi les tâches qu'on lui a données. */
+export function readReport(report: string, given: Set<string>): Report {
+  const out: Report = { done: [], check: [] };
+  const clean = (s: string) => s.trim().replace(/^\[|\]$/g, '');
+  for (const m of report.matchAll(/^\s*TACHE_FAITE\s*:\s*(.+)$/gim)) {
+    const id = clean(m[1]!);
+    if (given.has(id) && !out.done.includes(id)) out.done.push(id);
   }
-  return ok;
+  for (const m of report.matchAll(/^\s*TACHE_A_VERIFIER\s*:\s*([^|\n]+)\|\s*(.+)$/gim)) {
+    const id = clean(m[1]!), text = m[2]!.trim();
+    if (given.has(id) && text && !out.done.includes(id) && !out.check.some((c) => c.id === id)) out.check.push({ id, text: text.slice(0, 4000) });
+  }
+  return out;
+}
+/** Le compte rendu, sans ces lignes. */
+export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER)\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+
+const patch = (id: string, body: unknown) => projets<ProjetItem>('PATCH', `/api/items/${encodeURIComponent(id)}`, body);
+/** Le Développeur les prend : « en cours ». */
+export async function startTasks(ids: string[]): Promise<void> {
+  for (const id of ids) await patch(id, { status: 'en_cours' }).catch(() => {});
+}
+/** Le résultat : faites → « fait » (et cochées dans Todo), bloquées → « à vérifier » avec ses questions, pas touchées → « à faire ». */
+export async function settleTasks(r: Report, taken: string[], author: string): Promise<{ done: string[]; check: string[] }> {
+  const done: string[] = [], check: string[] = [];
+  for (const id of r.done) await patch(id, { status: 'fait' }).then((i) => done.push(i.title), () => {});
+  for (const c of r.check) {
+    await projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(c.id)}/comments`, { author, text: c.text, status: 'a_verifier' }).then((i) => check.push(i.title), () => {});
+  }
+  for (const id of taken) if (!r.done.includes(id) && !r.check.some((c) => c.id === id)) await patch(id, { status: 'a_faire' }).catch(() => {});
+  return { done, check };
 }

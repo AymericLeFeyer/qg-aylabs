@@ -256,7 +256,7 @@ test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse
 });
 
 test('Chef de projet : actions Projets valides seulement (projet connu, story du même projet, pas de date sur une story)', async () => {
-  const { parseProjetActions, doneIds } = await import('../moteur/projets.ts');
+  const { parseProjetActions, readReport, stripReport } = await import('../moteur/projets.ts');
   type It = import('../moteur/projets.ts').ProjetItem;
   const story: It = { id: 's1', projectId: 'qg-aylabs', parentId: null, kind: 'story', title: 'Le labo', description: '', status: 'a_faire', dueDate: null };
   const task: It = { ...story, id: 't1', kind: 'tache', title: 'Bulles', parentId: 's1' };
@@ -270,8 +270,16 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
     { projectId: 'qg-aylabs', title: 'Grosse idée', kind: 'story' },
   ]);
   assert.deepEqual(actions.update, [{ id: 't1', status: 'fait' }]);
-  assert.deepEqual(doneIds('Fait.\nTACHES_FAITES: [t1], t9, t1', new Set(['t1', 't2'])), ['t1']);
-  assert.deepEqual(doneIds('rien', new Set(['t1'])), []);
+  const r = readReport('Fait.\nTACHE_FAITE: [t1]\nTACHE_FAITE: t9\nTACHE_A_VERIFIER: t2 | Quelle couleur ?\nTACHE_A_VERIFIER: t1 | doublon', new Set(['t1', 't2']));
+  assert.deepEqual(r, { done: ['t1'], check: [{ id: 't2', text: 'Quelle couleur ?' }] });
+  assert.equal(stripReport('Fait.\n\nTACHE_FAITE: t1\nTACHE_A_VERIFIER: t2 | x'), 'Fait.');
+  // une story et ses tâches dans le même bloc : rangées par ref
+  const two = parseProjetActions('```projets\n{"add":[{"projectId":"qg-aylabs","title":"Tâche A","parentId":"s9"},{"projectId":"qg-aylabs","kind":"story","ref":"s9","title":"Proxmox"},{"projectId":"todo","title":"Ailleurs","parentId":"s9"}]}\n```', new Set(['qg-aylabs', 'todo']), items);
+  assert.equal(two.actions.add[1]!.ref, 's9');
+  assert.equal(two.actions.add[0]!.parentRef, undefined, 'ref déclaré après : ignoré');
+  assert.equal(two.actions.add[2]!.parentRef, undefined, 'autre projet : pas rangée');
+  const ok = parseProjetActions('```projets\n{"add":[{"projectId":"qg-aylabs","kind":"story","ref":"n1","title":"Proxmox"},{"projectId":"qg-aylabs","title":"Token","parentId":"n1"}]}\n```', new Set(['qg-aylabs']), items);
+  assert.equal(ok.actions.add[1]!.parentRef, 'n1');
 });
 
 test('Labo et « Demander » : les 3 derniers échanges répondus servent de mémoire (pas ceux de Telegram)', async () => {
