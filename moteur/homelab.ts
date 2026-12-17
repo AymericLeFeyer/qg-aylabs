@@ -1,4 +1,4 @@
-// Le Mécano : l'état du homelab lu dans Dockhand (stacks, conteneurs, logs de ce qui va mal), et les seules
+// Le Mécano : l'état du homelab lu dans Dockhand (stacks, conteneurs, logs et compose de ce qui va mal), et les seules
 // actions qu'on lui laisse : redémarrer, démarrer, redéployer une stack. Jamais arrêter, supprimer ni toucher
 // aux volumes. Les vraies réparations (code, compose) se font en session Claude Code.
 
@@ -22,7 +22,10 @@ export async function homelabReport() {
   const problems = await Promise.all(containers.filter(sick).slice(0, 6).map(async (c) => {
     let logs = '';
     try { logs = (await get<{ logs: string }>(`/api/containers/${c.id}/logs?tail=40`)).logs; } catch (e) { logs = `(logs illisibles : ${(e as Error).message})`; }
-    return { conteneur: c.name, stack: stackOf(c.id), etat: c.state, statut: c.status, sante: c.health ?? null, redemarrages: c.restartCount ?? 0, image: c.image, logs: logs.slice(-6000) };
+    const stack = stackOf(c.id);
+    let compose: string | null = null;
+    if (stack) { try { compose = (await get<{ content: string }>(`/api/stacks/${encodeURIComponent(stack)}/compose`)).content.slice(0, 8000); } catch { /* stack externe */ } }
+    return { conteneur: c.name, stack, etat: c.state, statut: c.status, sante: c.health ?? null, redemarrages: c.restartCount ?? 0, image: c.image, logs: logs.slice(-6000), compose };
   }));
   return {
     stacks: stacks.map((s) => ({ nom: s.name, etat: s.status, majDispo: !!s.updatesAvailable })),
