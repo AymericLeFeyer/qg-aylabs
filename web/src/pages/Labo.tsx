@@ -3,17 +3,17 @@
 // rejoindre la salle de réunion ou prendre un café, en passant par l'allée centrale, puis il revient s'asseoir.
 // Les rôles proposés (pas encore créés) dorment à leur poste. Tant que le moteur du Mac n'est pas branché, tout est simulé.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Loader2, Maximize2, Minimize2, Pause, Play, ScrollText, Send, X } from 'lucide-react';
 import { Notice, Empty, cx } from 'vibe-design';
-import { exists, type Agent, type Ask, type Working } from '@shared/types';
+import { exists, type Agent, type Ask, type Team, type Working } from '@shared/types';
 import { api } from '@/lib/api';
 import { Composer } from '@/components/Composer';
 import { Steps, useWorking } from '@/components/Steps';
 import { useMoteur } from '@/pages/Demander';
 import { Avatar } from '@/components/Avatar';
+import { AgentModal } from '@/components/AgentModal';
 import { useTeam } from '@/lib/queries';
 import { iconOf } from '@/lib/icons';
 import { P, T, boxFaces, flat, FloorText, wallMatrix, type Item, type Pt } from '@/lib/iso';
@@ -374,15 +374,15 @@ export function Labo() {
   const { data: team, error } = useTeam();
   if (error) return <Notice tone="warn">Impossible de charger l’équipe : {String((error as Error).message)}</Notice>;
   if (!team) return <Empty>Chargement du labo…</Empty>;
-  return <Scene agents={team.agents} />;
+  return <Scene agents={team.agents} team={team} />;
 }
 
 const SIM_KEY = 'qg-aylabs:labo-simulation';
 /** Simulation des allées et venues : coupée par défaut, l'interrupteur s'en souvient. */
 const savedSim = (): boolean => { try { return localStorage.getItem(SIM_KEY) === '1'; } catch { return false; } };
 
-function Scene({ agents }: { agents: Agent[] }) {
-  const navigate = useNavigate();
+function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
+  const [picked, setPicked] = useState<string | null>(null);
   const [simulate, setSimulate] = useState(savedSim);
   const toggleSim = () => setSimulate((v) => { try { localStorage.setItem(SIM_KEY, v ? '0' : '1'); } catch { /* navigation privée */ } return !v; });
   const { rt, events, deliver, note } = useLab(agents, simulate);
@@ -407,7 +407,7 @@ function Scene({ agents }: { agents: Agent[] }) {
   const people: Item[] = agents.map((a) => {
     const r = rt[a.id]!;
     const at = where(r, now);
-    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id) || !!doing(a.id)} doing={doing(a.id)} onOpen={() => navigate(`/agents/${a.id}`)} /> };
+    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id) || !!doing(a.id)} doing={doing(a.id)} onOpen={() => setPicked(a.id)} /> };
   });
   const scene = [...furniture, ...people].sort((p, q) => p.depth - q.depth);
   const busy = agents.filter((a) => rt[a.id]!.steps.length || rt[a.id]!.hostUntil).length;
@@ -438,6 +438,10 @@ function Scene({ agents }: { agents: Agent[] }) {
           <button type="button" className="btn !px-2" onClick={toggleFull} title={full ? 'Quitter le plein écran' : 'Plein écran'}>{full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
         </div>
       </div>
+
+      {picked && agents.find((a) => a.id === picked) && (
+        <AgentModal agent={agents.find((a) => a.id === picked)!} team={team} doing={doing(picked)} onClose={() => setPicked(null)} />
+      )}
 
       <LabAsk agents={agents} onWorking={setWorking} onRouted={deliver} onNote={note} />
 
