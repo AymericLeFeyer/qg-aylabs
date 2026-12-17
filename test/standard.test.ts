@@ -270,6 +270,7 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
     { projectId: 'qg-aylabs', title: 'Grosse idée', kind: 'story' },
   ]);
   assert.deepEqual(actions.update, [{ id: 't1', status: 'fait' }]);
+  assert.ok(actions.skipped.length >= 2, 'projet inconnu et élément introuvable signalés');
   const r = readReport('Fait.\nTACHE_FAITE: [t1]\nTACHE_FAITE: t9\nTACHE_A_VERIFIER: t2 | Quelle couleur ?\nTACHE_A_VERIFIER: t1 | doublon', new Set(['t1', 't2']));
   assert.deepEqual(r, { done: ['t1'], check: [{ id: 't2', text: 'Quelle couleur ?' }] });
   assert.equal(stripReport('Fait.\n\nTACHE_FAITE: t1\nTACHE_A_VERIFIER: t2 | x'), 'Fait.');
@@ -280,6 +281,10 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   assert.equal(two.actions.add[2]!.parentRef, undefined, 'autre projet : pas rangée');
   const ok = parseProjetActions('```projets\n{"add":[{"projectId":"qg-aylabs","kind":"story","ref":"n1","title":"Proxmox"},{"projectId":"qg-aylabs","title":"Token","parentId":"n1"}]}\n```', new Set(['qg-aylabs']), items);
   assert.equal(ok.actions.add[1]!.parentRef, 'n1');
+  // des tâches existantes rangées dans la story créée par ce même bloc ; ce qui ne peut pas se faire est signalé
+  const move = parseProjetActions('```projets\n{"add":[{"projectId":"qg-aylabs","kind":"story","ref":"n2","title":"Améliorer le QG"}],"update":[{"id":"t1","parentId":"n2"},{"id":"zz","status":"fait"},{"id":"t1","parentId":"inconnue"}]}\n```', new Set(['qg-aylabs']), items);
+  assert.deepEqual(move.actions.update, [{ id: 't1', parentRef: 'n2' }]);
+  assert.equal(move.actions.skipped.length, 2);
 });
 
 test('Labo et « Demander » : les 3 derniers échanges répondus servent de mémoire (pas ceux de Telegram)', async () => {

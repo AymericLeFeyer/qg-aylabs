@@ -248,7 +248,7 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
   }
   if (agent.reply.actions === 'projets') {
     const { text: answer, actions } = parseProjetActions(out.text, new Set(projectNames.keys()), projetById);
-    if (!actions.add.length && !actions.update.length) return { text: answer, cost: out.cost };
+    if (!actions.add.length && !actions.update.length && !actions.skipped.length) return { text: answer, cost: out.cost };
     const done = await runProjets(actions, projectNames, projetById);
     return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
   }

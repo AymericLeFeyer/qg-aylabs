@@ -41,7 +41,7 @@ Une demande peut concerner plusieurs agents (« ce soir on mange quoi, et rappel
 Réponds uniquement par un objet JSON, sans texte autour :
 {"agent": "<identifiant ou null si personne ne s'en occupe>", "also": ["<identifiants des agents qui doivent AUSSI s'occuper d'une partie, 0 à 2>"], "why": "<une phrase courte en français, adressée à Aymeric (tu)>", "others": ["<autres identifiants possibles, 0 à 2>"]}`;
   const before = history.length
-    ? `Conversation en cours (du plus ancien au plus récent) :\n${conversation(history)}\n\nSi la nouvelle demande en est la suite (« modifie-la », « et demain ? », « oui vas-y », « plutôt lundi »), garde le même agent, sauf s'il ne sait pas faire ce qui est demandé (ex. le Veilleur signale, le Mécano répare).\n\n`
+    ? `Conversation en cours (du plus ancien au plus récent) :\n${conversation(history)}\n\nSi la nouvelle demande en est la suite (« modifie-la », « et demain ? », « oui vas-y », « plutôt lundi »), garde le même agent, sauf s'il ne sait pas faire ce qui est demandé (ex. le Veilleur signale, le Mécano répare). Une nouvelle question, même sur le même sujet, va à l'agent dont c'est la mission dans l'annuaire, même si un autre a répondu juste avant (ex. après une question d'argent à l'Analyste, « c'est quoi la prochaine vidéo ? » va au Diffuseur, qui tient le calendrier).\n\n`
     : '';
   return { system, prompt: `${before}Demande d'Aymeric :\n${text}` };
 }

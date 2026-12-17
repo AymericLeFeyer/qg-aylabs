@@ -13,8 +13,9 @@ export interface ProjetProject { id: string; name: string; folder: string | null
 
 /** `ref` : le nom provisoire d'une story créée dans le même bloc ; `parentRef` : la tâche va dans cette story. */
 export interface NewItem { projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string; dueDate?: string; ref?: string; parentRef?: string }
-export interface ItemChange { id: string; title?: string; description?: string; status?: ProjetItem['status']; dueDate?: string | null; parentId?: string | null }
-export interface ProjetActions { add: NewItem[]; update: ItemChange[] }
+export interface ItemChange { id: string; title?: string; description?: string; status?: ProjetItem['status']; dueDate?: string | null; parentId?: string | null; parentRef?: string }
+/** `skipped` : ce que l'agent a demandé mais que le moteur n'a pas pu faire (dit sous sa réponse, jamais en silence). */
+export interface ProjetActions { add: NewItem[]; update: ItemChange[]; skipped: string[] }
 
 export const PROJETS_RULES = `## Agir sur Projets
 Tu peux noter des tâches et des stories dans un projet, et modifier celles qui existent : uniquement quand Aymeric le demande
@@ -39,7 +40,7 @@ const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'fait']);
 
 /** Sépare la réponse de son bloc ```projets``` et ne garde que des actions valides (projets et éléments connus). */
 export function parseProjetActions(raw: string, projects: Set<string>, items: Map<string, ProjetItem>): { text: string; actions: ProjetActions } {
-  const actions: ProjetActions = { add: [], update: [] };
+  const actions: ProjetActions = { add: [], update: [], skipped: [] };
   const m = /```projets\s*([\s\S]*?)```/i.exec(raw);
   const text = raw.replace(/```projets\s*[\s\S]*?```/gi, '').trim();
   if (!m) return { text, actions };
@@ -49,7 +50,8 @@ export function parseProjetActions(raw: string, projects: Set<string>, items: Ma
   for (const t of Array.isArray(o.add) ? o.add.slice(0, 20) : []) {
     const x = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>;
     const title = typeof x.title === 'string' ? x.title.trim().slice(0, 300) : '';
-    if (!title || typeof x.projectId !== 'string' || !projects.has(x.projectId)) continue;
+    if (!title) continue;
+    if (typeof x.projectId !== 'string' || !projects.has(x.projectId)) { actions.skipped.push(`« ${title} » : projet inconnu (${String(x.projectId)})`); continue; }
     const n: NewItem = { projectId: x.projectId, title };
     if (typeof x.description === 'string' && x.description.trim()) n.description = x.description.trim().slice(0, 20_000);
     if (x.kind === 'story') n.kind = 'story';
@@ -57,13 +59,14 @@ export function parseProjetActions(raw: string, projects: Set<string>, items: Ma
     const parent = typeof x.parentId === 'string' ? items.get(x.parentId) : undefined;
     if (n.kind !== 'story' && parent?.kind === 'story' && parent.projectId === n.projectId) n.parentId = parent.id;
     else if (n.kind !== 'story' && typeof x.parentId === 'string' && refs.get(x.parentId) === n.projectId) n.parentRef = x.parentId;
+    else if (n.kind !== 'story' && typeof x.parentId === 'string') actions.skipped.push(`« ${title} » notée, mais pas rangée : story introuvable (${x.parentId})`);
     if (n.kind !== 'story' && typeof x.dueDate === 'string' && DATE.test(x.dueDate)) n.dueDate = x.dueDate;
     actions.add.push(n);
   }
   for (const u of Array.isArray(o.update) ? o.update.slice(0, 20) : []) {
     const x = (u && typeof u === 'object' ? u : {}) as Record<string, unknown>;
     const cur = typeof x.id === 'string' ? items.get(x.id) : undefined;
-    if (!cur) continue;
+    if (!cur) { actions.skipped.push(`modification d’un élément introuvable (${String(x.id)})`); continue; }
     const c: ItemChange = { id: cur.id };
     if (typeof x.title === 'string' && x.title.trim()) c.title = x.title.trim().slice(0, 300);
     if (typeof x.description === 'string') c.description = x.description.trim().slice(0, 20_000);
@@ -72,6 +75,9 @@ export function parseProjetActions(raw: string, projects: Set<string>, items: Ma
     if (cur.kind === 'tache' && x.parentId === null) c.parentId = null;
     const parent = typeof x.parentId === 'string' ? items.get(x.parentId) : undefined;
     if (cur.kind === 'tache' && parent?.kind === 'story' && parent.projectId === cur.projectId) c.parentId = parent.id;
+    // ranger une tâche existante dans une story créée par ce même bloc
+    else if (cur.kind === 'tache' && typeof x.parentId === 'string' && refs.get(x.parentId) === cur.projectId) c.parentRef = x.parentId;
+    else if (typeof x.parentId === 'string') actions.skipped.push(`« ${cur.title} » pas rangée : story introuvable ou d’un autre projet (${x.parentId})`);
     if (Object.keys(c).length > 1) actions.update.push(c);
   }
   return { text, actions };
@@ -114,10 +120,12 @@ export async function runProjets(a: ProjetActions, names: Map<string, string>, i
       lines.push(`✓ ${item.kind === 'story' ? 'Story' : 'Tâche'} notée dans ${names.get(n.projectId) ?? n.projectId}${parentRef ? `, dans sa story` : ''} : ${item.title}${item.dueDate ? ` (pour le ${item.dueDate}${item.todoId ? ', aussi dans Todo' : ''})` : ''}`);
     } catch (e) { lines.push(`✗ Pas noté : ${n.title} (${(e as Error).message})`); }
   }
-  for (const c of a.update) {
+  for (const { parentRef, ...c } of a.update) {
+    if (parentRef) { if (!made.has(parentRef)) { lines.push(`✗ ${items.get(c.id)?.title ?? c.id} : pas rangée (sa story n’a pas pu être créée)`); continue; } c.parentId = made.get(parentRef); }
     const { id, ...patch } = c;
     try { await projets('PATCH', `/api/items/${encodeURIComponent(id)}`, patch); lines.push(`✓ ${items.get(id)?.title ?? id} : ${changeLabel(c)}`); } catch (e) { lines.push(`✗ ${items.get(id)?.title ?? id} : pas fait (${(e as Error).message})`); }
   }
+  for (const s of a.skipped) lines.push(`✗ Ignoré : ${s}`);
   return lines.join('\n');
 }
 
