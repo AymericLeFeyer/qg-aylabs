@@ -1,6 +1,6 @@
 // Dessin d'un personnage (repère 100 × 110, pieds en 50,104), réutilisé dans les pastilles et dans le labo.
 // Sa tenue (`look`, dans shared/team.ts) ajoute couvre-chef, lunettes, t-shirt, cravate, chaussures, bague.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Look } from '@shared/types';
 
 export type Mood = 'idle' | 'walk' | 'talk' | 'sleep';
@@ -144,6 +144,8 @@ export function CharacterArt({ color, look = {}, mood, posture = 'stand', uid }:
   const clip = `c${uid}`;
   const antenna = !look.hat || look.hat.kind === 'casque-audio';
   const sleeve = look.shirt?.color;
+  // Chacun cligne à son rythme : durée et décalage tirés au hasard une fois par personnage.
+  const [blink] = useState(() => ({ animationDuration: `${(3.6 + Math.random() * 3).toFixed(2)}s`, animationDelay: `-${(Math.random() * 6).toFixed(2)}s` }));
   return (
     <g className={`chr chr-${mood}${sit ? ' chr-sit' : ''}`}>
       <defs>
@@ -192,7 +194,7 @@ export function CharacterArt({ color, look = {}, mood, posture = 'stand', uid }:
               <path d="M55 47 q5 5 10 0" />
             </g>
           ) : (
-            <g className="chr-eyes" fill="white">
+            <g className="chr-eyes" fill="white" style={blink}>
               <ellipse cx="40" cy="46" rx="5" ry="6.5" />
               <ellipse cx="60" cy="46" rx="5" ry="6.5" />
               <circle cx="41.5" cy="44" r="1.8" fill="#0b1220" />
