@@ -270,7 +270,7 @@ export const AGENTS: AgentDef[] = [
     id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'maison', color: '#f48fb1',
     look: { hat: { kind: 'bonnet', color: '#f4f6fb' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'echarpe', color: '#ef4444' }, shoes: '#1f2937' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Prépare le planning des repas de la semaine et la liste de courses dans Bonap, en tenant compte de tes calories du jour.',
+    mission: 'Te dit ce qu’on mange, repère les repas pas encore prévus et propose des idées tirées de tes recettes Bonap.',
     grants: [
       { tool: 'mealie', access: 'lecture', via: 'api', note: 'planning des repas, recettes (jeton de Bonap, sur le Mac)' },
     ],
