@@ -32,10 +32,12 @@ export function desk(x: number, y: number, w = 1.8, d = 0.9, screen = '#38bdf8')
   }];
 }
 
-/** Chaise de bureau : pied, assise, dossier (derrière la personne assise). */
-export function chair(x: number, y: number, color = CHAIR): Item[] {
+/** Chaise de bureau : pied, assise, dossier (derrière la personne assise).
+ * `face` : vers où regarde la personne assise (« y+ » par défaut, vers nous côté gauche ; « y- » vers le fond). */
+export function chair(x: number, y: number, color = CHAIR, face: 'y+' | 'y-' = 'y+'): Item[] {
+  const back = face === 'y+' ? { y: y - 0.42, depth: at(x, y) - 0.4 } : { y: y + 0.32, depth: at(x, y) + 0.4 };
   return [
-    { key: k('chair-back'), depth: at(x, y) - 0.4, node: boxFaces({ x: x - 0.3, y: y - 0.42, w: 0.6, d: 0.1, h: 0.55, z: 0.5, color }) },
+    { key: k('chair-back'), depth: back.depth, node: boxFaces({ x: x - 0.3, y: back.y, w: 0.6, d: 0.1, h: 0.55, z: 0.5, color }) },
     {
       key: k('chair'), depth: at(x, y) - 0.2,
       node: (
@@ -91,33 +93,41 @@ export function rack(x: number, y: number, i: number): Item[] {
   }];
 }
 
-/** Canapé (assise, dossier contre le mur de gauche, accoudoirs, coussins). */
+/** Canapé (dossier du côté `back`, deux accoudoirs, coussins).
+ * Les pièces ne se chevauchent pas et se dessinent du fond vers l'avant, sinon le volume « éclate ». */
 export function sofa(x: number, y: number, len: number, color: string, back: 'gauche' | 'droite' = 'gauche'): Item[] {
   // le dossier est du côté `back` : un canapé « droite » regarde vers la gauche (x décroissants)
-  const bx = back === 'gauche' ? x : x + 0.8, cx = back === 'gauche' ? x + 0.32 : x + 0.08;
+  const W = 1.1, B = 0.3, A = 0.25;
+  const sx = back === 'gauche' ? x + B : x, sw = W - B; // assise (et accoudoirs) entre les accoudoirs, devant le dossier
+  const backBox = boxFaces({ x: back === 'gauche' ? x : x + sw, y, w: B, d: len, h: 1.05, color: shade(color, -8) });
+  const arm = (ay: number) => boxFaces({ x: sx, y: ay, w: sw, d: A, h: 0.7, color: shade(color, -4) });
+  const cushion = (len - 2 * A - 0.15) / 2;
   return [{
     key: k('sofa'), depth: at(x + 0.5, y + len / 2),
     node: (
       <g>
-        {boxFaces({ x, y, w: 1.1, d: len, h: 0.45, color })}
-        {boxFaces({ x: bx, y, w: 0.3, d: len, h: 1.05, color: shade(color, -8) })}
-        {boxFaces({ x, y, w: 1.1, d: 0.25, h: 0.7, color: shade(color, -4) })}
-        {boxFaces({ x, y: y + len - 0.25, w: 1.1, d: 0.25, h: 0.7, color: shade(color, -4) })}
-        {[0, 1].map((c) => <g key={c}>{boxFaces({ x: cx, y: y + 0.3 + c * (len - 0.6) / 2, w: 0.7, d: (len - 0.7) / 2, h: 0.14, z: 0.45, color: shade(color, 10) })}</g>)}
+        {back === 'gauche' && backBox}
+        {arm(y)}
+        {boxFaces({ x: sx, y: y + A, w: sw, d: len - 2 * A, h: 0.45, color })}
+        {[0, 1].map((c) => <g key={c}>{boxFaces({ x: sx + 0.06, y: y + A + 0.05 + c * (cushion + 0.05), w: sw - 0.12, d: cushion, h: 0.12, z: 0.45, color: shade(color, 10) })}</g>)}
+        {arm(y + len - A)}
+        {back === 'droite' && backBox}
       </g>
     ),
   }];
 }
 
-/** Fauteuil. */
+/** Fauteuil : dossier au fond, deux accoudoirs, l'assise entre eux (pièces dessinées du fond vers l'avant). */
 export function armchair(x: number, y: number, color: string): Item[] {
+  const s = 0.95, B = 0.25, A = 0.2;
   return [{
     key: k('armchair'), depth: at(x + 0.45, y + 0.45) - 0.3,
     node: (
       <g>
-        {boxFaces({ x, y, w: 0.95, d: 0.95, h: 0.42, color })}
-        {boxFaces({ x, y, w: 0.95, d: 0.25, h: 0.95, color: shade(color, -8) })}
-        {boxFaces({ x, y, w: 0.22, d: 0.95, h: 0.65, color: shade(color, -4) })}
+        {boxFaces({ x, y, w: s, d: B, h: 0.95, color: shade(color, -8) })}
+        {boxFaces({ x, y: y + B, w: A, d: s - B, h: 0.65, color: shade(color, -4) })}
+        {boxFaces({ x: x + A, y: y + B, w: s - 2 * A, d: s - B, h: 0.42, color })}
+        {boxFaces({ x: x + s - A, y: y + B, w: A, d: s - B, h: 0.65, color: shade(color, -4) })}
       </g>
     ),
   }];

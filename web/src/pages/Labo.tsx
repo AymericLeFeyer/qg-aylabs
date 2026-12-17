@@ -78,7 +78,10 @@ const POSTS: Record<string, Post> = {
   cuisinier: post(1.7, 18.4, 2.6, 18.4, 'maison'),
   standard: post(31.2, 2.3, 28.4, 2.3, 'accueil'),
 };
-const MEETING: Pt[] = [{ x: 13.4, y: 10.55 }, { x: 14.6, y: 10.55 }, { x: 15.8, y: 10.55 }, { x: 11.8, y: 12.4 }, { x: 17.1, y: 12.4 }];
+// réunion : trois chaises de chaque côté de la table, alignées et tournées vers elle
+const MEETING: Pt[] = [13.4, 14.6, 15.8].flatMap((x) => [{ x, y: 10.55 }, { x, y: 14.05 }]);
+/** Chemin depuis l'allée jusqu'à une chaise de réunion : celles du côté proche se rejoignent en contournant la table. */
+const toMeeting = (s: Pt): Pt[] => (s.y > 12 ? [{ x: 12.1, y: CORRIDOR }, { x: 12.1, y: s.y }, s] : [{ x: s.x, y: CORRIDOR }, s]);
 const CAFE: Pt[] = [{ x: 13.8, y: 18.9 }, { x: 15.1, y: 18.3 }, { x: 12.4, y: 18.2 }, { x: 15.6, y: 20 }];
 
 function decor(): Item[] {
@@ -103,9 +106,9 @@ function decor(): Item[] {
   add(F.chair(31.2, 2.3)); add(F.plant(33.3, 6.8, 1.2)); add(F.armchair(29.3, 6.3, '#398fba')); add(F.armchair(31, 6.3, '#398fba'));
   // business (au fond) : étagère des dossiers, coin fauteuil
   add(F.bookshelf(22.2, 15.2, 2.8)); add(F.armchair(23.3, 20.4, '#e9c46a')); add(F.plant(17.9, 20.9, 1.1)); add(F.floorLamp(24.9, 18.8)); add(F.plant(24.9, 10.2, 0.9));
-  // infra & serveurs : les bureaux devant, l'étagère de l'archiviste, deux rangées de baies au fond
+  // infra & serveurs : les bureaux devant, l'étagère de l'archiviste, une seule baie dans le coin (le Mécano reste visible)
   add(F.bookshelf(31.8, 13.4, 2.1)); add(F.plant(33.5, 10.2, 1));
-  add(F.rack(31.6, 18.4, 0)); add(F.rack(32.8, 18.4, 1)); add(F.rack(31.6, 20.6, 2)); add(F.rack(32.8, 20.6, 3));
+  add(F.rack(32.7, 20.8, 0));
   add(F.plant(25.9, 20.9, 1)); add(F.armchair(26.8, 19.2, '#7bd88f'));
   // maison : salon, cuisine, bureau domotique
   add(F.rug(4.4, 15.8, 4.6, 4.6, '#f6c7d6'));
@@ -113,7 +116,7 @@ function decor(): Item[] {
   add(F.kitchen(0, 15.2, 5.2)); add(F.stool(1.7, 18.4)); add(F.plant(10.2, 10.2, 1.2)); add(F.plant(0.3, 21.3, 1)); add(F.floorLamp(9.8, 15.4));
   // réunion, café
   add(F.meetingTable(12.6, 11.1, 4, 2.4));
-  MEETING.forEach((m) => add(F.chair(m.x, m.y, '#5b4d8a')));
+  MEETING.forEach((m) => add(F.chair(m.x, m.y, '#5b4d8a', m.y > 12 ? 'y-' : 'y+')));
   add(F.coffeeBar(12.1, 16.6, 3)); add(F.highTable(14.3, 18.6)); add(F.plant(16.9, 16.5, 1));
   add(F.plant(15.3, 16.6, 0.8)); // petite plante au bout du comptoir
   add(F.armchair(13.2, 20.4, '#34d399')); add(F.bistroTable(14.7, 20.9));
@@ -309,8 +312,9 @@ function useLab(agents: Agent[], simulate: boolean) {
         if (seats.length < 2) return;
         const [sa, sb] = [seats[0]!, seats[1]!];
         for (const [who, p, s, other] of [[a, pa, sa, b], [b, pb, sb, a]] as const) {
-          rt.current[who.id]!.steps = [...walks([...leave(p), corridor(s.x), s]), { k: 'meet', with: other.id, ms: talk + 2000 },
-            ...walks([corridor(s.x), ...back(p)]), { k: 'sit' }];
+          const path = toMeeting(s);
+          rt.current[who.id]!.steps = [...walks([...leave(p), ...path]), { k: 'meet', with: other.id, ms: talk + 2000 },
+            ...walks([...path.slice(0, -1).reverse(), ...back(p)]), { k: 'sit' }];
         }
         log(`${a.name} et ${b.name} se retrouvent en salle de réunion`);
       }
