@@ -56,7 +56,7 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   comptable: { desk: { x: 18.7, y: 15.2 }, screen: '#e9c46a' },
   analyste: { desk: { x: 18.7, y: 18.6 }, screen: '#93c5fd' },
   'chef-projet': { desk: { x: 22.2, y: 18.6 }, screen: '#7bd88f' }, // à côté du Comptable et de l'Analyste
-  // infra : deux colonnes de bureaux, les baies et l'étagère sur le côté
+  // infra : deux colonnes de bureaux, la baie dans le coin
   veilleur: { desk: { x: 26.4, y: 11.4 }, screen: '#7bd88f' },
   deploiement: { desk: { x: 29.6, y: 11.4 }, screen: '#38bdf8' },
   archiviste: { desk: { x: 26.4, y: 14.8 }, screen: '#c792ea' },
@@ -106,8 +106,8 @@ function decor(): Item[] {
   add(F.chair(31.2, 2.3)); add(F.plant(33.3, 6.8, 1.2)); add(F.armchair(29.3, 6.3, '#398fba')); add(F.armchair(31, 6.3, '#398fba'));
   // business (au fond) : étagère des dossiers, coin fauteuil
   add(F.bookshelf(22.2, 15.2, 2.8)); add(F.armchair(23.3, 20.4, '#e9c46a')); add(F.plant(17.9, 20.9, 1.1)); add(F.floorLamp(24.9, 18.8)); add(F.plant(24.9, 10.2, 0.9));
-  // infra & serveurs : les bureaux devant, l'étagère de l'archiviste, une seule baie dans le coin (le Mécano reste visible)
-  add(F.bookshelf(31.8, 13.4, 2.1)); add(F.plant(33.5, 10.2, 1));
+  // infra & serveurs : les bureaux devant, une seule baie dans le coin (le Mécano reste visible), pas de bibliothèque
+  add(F.plant(33.5, 10.2, 1));
   add(F.rack(32.7, 20.8, 0));
   add(F.plant(25.9, 20.9, 1)); add(F.armchair(26.8, 19.2, '#7bd88f'));
   // maison : salon, cuisine, bureau domotique
