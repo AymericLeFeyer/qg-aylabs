@@ -27,17 +27,34 @@ export function webHistory(except?: string): Turn[] {
   return fresh(turns);
 }
 
+/** Ce que le moteur du Mac voit tourner (processus vivants), avec l'heure de son dernier envoi. */
+let reported: { at: number; list: Working[] } = { at: 0, list: [] };
+export function reportWorking(list: Working[], now = Date.now()): void { reported = { at: now, list }; }
+
 /** Les réponses en train de s'écrire (en mémoire : un redémarrage du serveur les oublie, elles aussi). */
 const inflight = new Map<string, Working>();
-/** Qui travaille en ce moment : les réponses en cours et les longs travaux (Développeur), quelle que soit l'origine. */
+/**
+ * Qui travaille en ce moment, quelle que soit l'origine. Quand le moteur est là (envoi de moins de 45 s), on croit ses
+ * processus vivants : un chantier dont la demande a changé d'état garde sa bulle, un travail tué la perd. Sinon, on se
+ * fie à l'état des demandes. Les réponses que le QG attend lui-même s'ajoutent, sans doublon.
+ */
 export function working(now = Date.now()): Working[] {
+  const fromAsks = workingFromAsks(now);
+  if (now - reported.at > 45_000) return dedupe([...inflight.values(), ...fromAsks]);
+  const stepOf = new Map(fromAsks.map((w) => [`${w.agent}:${w.ask}`, w.step]));
+  const live = reported.list.map((w) => ({ ...w, step: (w.ask && stepOf.get(`${w.agent}:${w.ask}`)) || w.step }));
+  return dedupe([...inflight.values(), ...live]);
+}
+const dedupe = (list: Working[]) => list.filter((w, i) => w.agent && list.findIndex((o) => o.agent === w.agent && (o.ask === w.ask || !o.ask || !w.ask)) === i);
+
+function workingFromAsks(now: number): Working[] {
   const long = recentAsks(30).filter((a) => a.status === 'working' && now - Date.parse(a.at) < 3 * 3600_000).map((a) => {
     const last = a.steps?.at(-1);
     return { agent: a.chosen ?? a.agent ?? '', ask: a.id, text: a.text.slice(0, 160), step: last?.text ?? null, since: a.steps?.[0]?.at ?? a.at, by: last?.agent };
   });
   // l'étape en cours peut être celle d'un autre agent (Déployeur, Chef de projet) : il travaille aussi
   const extra = long.filter((w) => w.by && w.by !== w.agent).map((w) => ({ ...w, agent: w.by! }));
-  return [...inflight.values(), ...long.map(({ by: _, ...w }) => w), ...extra.map(({ by: _, ...w }) => w)].filter((w) => w.agent);
+  return [...long.map(({ by: _, ...w }) => w), ...extra.map(({ by: _, ...w }) => w)].filter((w) => w.agent);
 }
 
 export async function createAsk(text: string, via: Ask['via'], history: Turn[] = []): Promise<Ask> {
@@ -111,7 +128,8 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
   } else if (m === 'launch') {
     if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);
     await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, 30_000);
-    Object.assign(ask, { chosen: agent.id, status: 'launched', error: null });
+    // une session ouverte pendant un chantier ne fait pas oublier le chantier
+    Object.assign(ask, { chosen: agent.id, status: ask.status === 'working' ? 'working' : 'launched', error: null });
   } else if (agent.open) {
     Object.assign(ask, { chosen: agent.id, status: 'opened', error: null });
   } else {
@@ -128,6 +146,7 @@ export function stepAsk(id: string, step: { agent: string; text: string; done?: 
   if (step.done) addUsage(ask.chosen ?? 'developpeur', step.cost, ask.id);
   ask.steps = [...(ask.steps ?? []), { at: new Date().toISOString(), agent: step.agent, text: step.text }].slice(-30);
   if (step.done) Object.assign(ask, { status: 'answered', answer: step.answer ?? ask.answer });
+  else if (ask.status !== 'answered') ask.status = 'working';
   saveAsk(ask);
   return ask;
 }
@@ -191,6 +210,12 @@ export async function moteurRoute(method: string, pathname: string, body: Record
     const { text, history } = fields({ text: TEXT, history: HISTORY }, body);
     const ask = await createAsk(text!, 'telegram', history ?? []);
     return { ask, cards: cards(ask) };
+  }
+  if (method === 'POST' && pathname === '/api/moteur/working') {
+    const W = z.object({ agent: z.string().max(60), ask: z.string().max(64), text: z.string().max(300), step: z.string().max(300).nullable(), since: z.string().max(40) });
+    const { list } = fields({ list: z.array(W).max(50) }, body);
+    reportWorking(list ?? []);
+    return { ok: true };
   }
   const st = /^\/api\/moteur\/asks\/([\w-]{1,64})\/step$/.exec(pathname);
   if (method === 'POST' && st) {

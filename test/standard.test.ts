@@ -344,3 +344,18 @@ test('Choix du dépôt : une réponse illisible est signalée pour être redeman
   assert.equal(parseRepo('Je pense que c’est le QG.', ['qg-aylabs']).unreadable, true);
   assert.deepEqual(parseRepo('{"repo":"qg-aylabs","why":"ok"}', ['qg-aylabs']), { repo: 'qg-aylabs', why: 'ok' });
 });
+
+test('Bulles : les processus vus par le moteur font foi tant qu’il envoie', async () => {
+  const { reportWorking, working } = await import('../server/asks.ts');
+  const now = Date.now();
+  reportWorking([{ agent: 'developpeur', ask: 'x1', text: 'chantier', step: 'code', since: new Date(now).toISOString() },
+    { agent: 'mecano', ask: '', text: 'session ouverte dans Terminal', step: 'en session avec toi', since: new Date(now).toISOString() }], now);
+  assert.deepEqual(working(now + 1000).map((w) => w.agent).sort(), ['developpeur', 'mecano']);
+  // le moteur se tait : on oublie ce qu'il a dit
+  assert.ok(!working(now + 60_000).some((w) => w.agent === 'mecano'));
+});
+
+test('Sessions Terminal : retrouvées par leur titre dans les processus', async () => {
+  const { SESSION_TITLE } = await import('../moteur/actifs.ts');
+  assert.equal(SESSION_TITLE, 'QG AyLabs · ');
+});

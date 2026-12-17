@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
+import { SESSION_TITLE, startBeat, track } from './actifs.ts';
 import { startTelegram } from './telegram.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
@@ -335,7 +336,7 @@ async function launch({ agent: id, name, role, text, history = [] }: { agent: st
   const promptFile = path.join(CACHE, `${stamp}.txt`);
   const script = path.join(CACHE, `${stamp}.command`);
   fs.writeFileSync(promptFile, firstMessage(agent, String(name).slice(0, 40), String(role).slice(0, 80), (history.length ? `Ce qu'on s'est dit juste avant, sur Telegram :\n${conversation(history)}\n\nMaintenant : ` : '') + String(text).slice(0, 4000)), { mode: 0o600 });
-  const title = `QG AyLabs · ${String(name).slice(0, 40)}`;
+  const title = `${SESSION_TITLE}${String(name).slice(0, 40)}`;
   let settingsFile: string | undefined;
   if (agent.launch.guard === 'homelab') {
     settingsFile = path.join(CACHE, `${stamp}.settings.json`);
@@ -389,7 +390,8 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche prête dans Projets pour ${story ? `la story « ${story.title} »` : backlog.project.name}`);
   busyRepos.add(repo);
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
-  const step = (who: string, t: string) => qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4);
+  const actif = track({ agent: agent.id, ask: String(ask), text: String(text), step: `s’y met dans ${repo}` });
+  const step = (who: string, t: string) => { actif.step(t, who); return qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4); };
   void (async () => {
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
     if (backlog) {
@@ -416,12 +418,14 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
     await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });
     if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${out.text}`.slice(0, 7000), agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));
     log(`développeur ${repo} : ${done}`);
-  })().finally(() => busyRepos.delete(repo));
+  })().finally(() => { busyRepos.delete(repo); actif.done(); });
   return { repo, why };
 }
 
 async function handleJob({ id, type, payload }: { id: string; type: string; payload: Record<string, string> }) {
   console.log(`${new Date().toISOString()} travail ${type}${payload?.agent ? ` ${payload.agent}` : ''}`);
+  // une réponse d'agent compte comme du travail tant qu'elle s'écrit (le chantier s'inscrit lui-même, plus longtemps)
+  const actif = type === 'reply' && payload?.agent ? track({ agent: payload.agent, text: payload.text, step: 'répond' }) : null;
   let body: unknown;
   try {
     const run: Record<string, (p: never) => Promise<unknown>> = { think: (p) => think(p), launch, transcribe, reply, notify, develop: startDevelop };
@@ -430,7 +434,7 @@ async function handleJob({ id, type, payload }: { id: string; type: string; payl
     body = { ok: true, data };
   } catch (e) {
     body = { ok: false, error: String((e as Error)?.message || e) };
-  }
+  } finally { actif?.done(); }
   await fetch(`${QG_URL}/api/moteur/jobs/${id}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })
     .catch((e: Error) => console.error(`résultat non remis : ${e.message}`));
 }
@@ -459,6 +463,9 @@ async function connect() {
   }
   throw new Error('flux fermé par le QG');
 }
+
+// Qui travaille vraiment (travaux en cours, sessions Terminal) : envoyé au QG pour les bulles du labo
+startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/moteur/working', { list }));
 
 // Reconnexion sans fin : redéploiement du QG, Mac qui sort de veille, coupure réseau.
 let delay = 1000;
