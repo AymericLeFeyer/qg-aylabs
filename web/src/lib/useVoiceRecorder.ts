@@ -53,6 +53,20 @@ export interface Recording {
   seconds: number;
 }
 
+/** Le micro choisi, retenu d'une visite à l'autre (vide : celui du système). */
+const MIC_KEY = 'qg-aylabs:micro';
+export const savedMic = () => (typeof localStorage === 'undefined' ? '' : localStorage.getItem(MIC_KEY) ?? '');
+export const saveMic = (id: string) => (id ? localStorage.setItem(MIC_KEY, id) : localStorage.removeItem(MIC_KEY));
+
+/** Les micros de la machine ; leurs noms n'apparaissent qu'une fois le micro autorisé. */
+export async function listMics(): Promise<{ id: string; label: string }[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  const all = await navigator.mediaDevices.enumerateDevices();
+  // sans autorisation, le navigateur rend des micros sans identifiant : rien à choisir
+  return all.filter((d) => d.kind === 'audioinput' && d.deviceId && d.label && d.deviceId !== 'default' && d.deviceId !== 'communications')
+    .map((d, i) => ({ id: d.deviceId, label: d.label || `Micro ${i + 1}` }));
+}
+
 export const useVoiceRecorder = (onSegment?: (segment: Recording) => void) => {
   const supported =
     typeof window !== 'undefined' &&
@@ -62,6 +76,8 @@ export const useVoiceRecorder = (onSegment?: (segment: Recording) => void) => {
   const [seconds, setSeconds] = useState(0);
   const [level, setLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** le nom du micro qui enregistre vraiment (pour voir tout de suite si ce n'est pas le bon) */
+  const [mic, setMic] = useState<string | null>(null);
 
   const recorder = useRef<MediaRecorder | null>(null);
   const startedAt = useRef(0);
@@ -86,9 +102,16 @@ export const useVoiceRecorder = (onSegment?: (segment: Recording) => void) => {
     setError(null);
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
+      const id = savedMic();
+      const constraints = { echoCancellation: true, noiseSuppression: true };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: id ? { ...constraints, deviceId: { exact: id } } : constraints });
+      } catch (e) {
+        // micro retenu débranché : on reprend celui du système
+        if (!id || (e as Error).name !== 'OverconstrainedError') throw e;
+        saveMic('');
+        stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+      }
     } catch (e) {
       setError(
         (e as Error).name === 'NotAllowedError'
@@ -97,6 +120,7 @@ export const useVoiceRecorder = (onSegment?: (segment: Recording) => void) => {
       );
       return;
     }
+    setMic(stream.getAudioTracks()[0]?.label || null);
     const mime = pickMime();
     discard.current = false;
     let segmentStart = Date.now();
@@ -222,5 +246,5 @@ export const useVoiceRecorder = (onSegment?: (segment: Recording) => void) => {
     [],
   );
 
-  return { supported, recording, seconds, level, error, start, stop, cancel };
+  return { supported, recording, seconds, level, error, mic, start, stop, cancel };
 };

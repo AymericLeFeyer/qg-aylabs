@@ -165,3 +165,11 @@ test('garde-fou des sessions du Mécano', () => {
   const write = spawnSync('python3', ['moteur/guards/homelab-guard.py'], { input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '/Users/x/.ssh/config' } }) }).status;
   assert.equal(write, 2);
 });
+
+import { withoutGhosts } from '../moteur/voice.ts';
+
+test('dictée : les inventions de Whisper sur du silence ne passent pas', () => {
+  for (const g of ['Thank you.', 'thank you', 'Merci.', "Sous-titres réalisés par la communauté d'Amara.org", 'Thanks for watching!', '[Musique]']) assert.equal(withoutGhosts(g), '', g);
+  assert.equal(withoutGhosts('Merci de me rappeler le garagiste'), 'Merci de me rappeler le garagiste');
+  assert.equal(withoutGhosts('Thank you for the video idea, add it'), 'Thank you for the video idea, add it');
+});

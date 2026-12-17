@@ -24,6 +24,7 @@ import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange }
 import { conversation } from '../shared/routing.ts';
 import type { Turn } from '../shared/types.ts';
 import { HOMELAB_RULES, homelabReport, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
+import { withoutGhosts } from './voice.ts';
 import { expandUrl } from './context.ts';
 import { startVeille } from './veille.ts';
 
@@ -106,8 +107,25 @@ async function transcribe({ audio, mime }: { audio: string; mime: string }): Pro
   return { text: await whisper(Buffer.from(String(audio || ''), 'base64'), mime) };
 }
 
+/** En dessous (dB), l'enregistrement est muet. Une voix normale monte au-dessus de -20 dB. */
+const MUET_DB = -45;
+/** Le son le plus fort de l'enregistrement, en dB (ffmpeg) ; null si on ne sait pas le mesurer. */
+async function loudest(bytes: Buffer): Promise<number | null> {
+  const file = path.join(CACHE, `son-${process.pid}-${Date.now()}`);
+  try {
+    fs.mkdirSync(CACHE, { recursive: true });
+    fs.writeFileSync(file, bytes, { mode: 0o600 });
+    const out = await new Promise<string>((resolve) => execFile('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { timeout: 20_000 }, (_e, _o, err) => resolve(String(err))));
+    const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(out);
+    return m ? (m[1] === '-inf' ? -200 : Number(m[1])) : null;
+  } catch { return null; } finally { fs.rmSync(file, { force: true }); }
+}
+
 async function whisper(bytes: Buffer, mime: string): Promise<string> {
   if (bytes.length === 0) throw new Error('Enregistrement vide');
+  // sur du silence, Whisper invente (« Thank you ») : on vérifie d'abord que le micro a capté quelque chose
+  const peak = await loudest(bytes);
+  if (peak !== null && peak < MUET_DB) throw new Error(`le micro n’a rien capté (son maximal ${peak <= -200 ? 'nul' : `${Math.round(peak)} dB`}) : vérifie le micro choisi`);
   const ext = /ogg/.test(mime) ? 'ogg' : /mp4|m4a|aac/.test(mime) ? 'm4a' : /wav/.test(mime) ? 'wav' : 'webm';
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(bytes)], { type: mime || 'audio/webm' }), `demande.${ext}`);
@@ -119,7 +137,7 @@ async function whisper(bytes: Buffer, mime: string): Promise<string> {
   const res = await fetch(`${WHISPER_URL}/v1/audio/transcriptions`, { method: 'POST', body: form });
   if (!res.ok) throw new Error(`Whisper ${res.status} : ${(await res.text()).slice(0, 300)}`);
   const body = await res.json() as { text?: string };
-  return String(body.text || '').replace(/\s*\n\s*/g, ' ').trim();
+  return withoutGhosts(String(body.text || '').replace(/\s*\n\s*/g, ' ').trim());
 }
 
 // --- Réponse directe : l'agent lit ses pages (adresses de l'annuaire) et répond, sans aucun outil ---

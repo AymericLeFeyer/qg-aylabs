@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Loader2, Mic, Square, X } from 'lucide-react';
 import { cx } from 'vibe-design';
 import { api } from '@/lib/api';
-import { useVoiceRecorder, type Recording } from '@/lib/useVoiceRecorder';
+import { listMics, saveMic, savedMic, useVoiceRecorder, type Recording } from '@/lib/useVoiceRecorder';
 
 const transcribe = (r: Recording) => api<{ text: string }>('/api/transcribe', 'POST', { audio: r.audio, mime: r.mime }).then((x) => x.text.trim());
 
@@ -32,6 +32,17 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
   const [transcribing, setTranscribing] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const first = actions[0]?.id;
+  // le choix du micro : sur un Mac avec webcam et micro USB, celui du système n'est pas forcément le bon
+  const [mics, setMics] = useState<{ id: string; label: string }[]>([]);
+  const [micId, setMicId] = useState(savedMic);
+  const refreshMics = useCallback(() => { void listMics().then(setMics).catch(() => setMics([])); }, []);
+  useEffect(() => {
+    refreshMics();
+    navigator.mediaDevices?.addEventListener?.('devicechange', refreshMics);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', refreshMics);
+  }, [refreshMics]);
+  // une fois le micro autorisé, les noms apparaissent
+  useEffect(() => { if (voice.recording) refreshMics(); }, [voice.recording, refreshMics]);
 
   const toggleMic = useCallback(async () => {
     if (transcribing || busy || !first) return;
@@ -47,7 +58,9 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       const message = [text.trim(), said].filter(Boolean).join(' ');
       setText(message);
-      if (failed) setVoiceError(`Un morceau n’a pas pu être transcrit (${(failed.reason as Error).message}). Le reste est dans la zone de texte.`);
+      const why = failed ? (failed.reason as Error).message : '';
+      if (/rien capté/.test(why) && !said) setVoiceError(`Le micro n’a rien capté${voice.mic ? ` (enregistré avec « ${voice.mic} »)` : ''}. Choisis le bon micro à côté du bouton, puis réessaie.`);
+      else if (failed) setVoiceError(`Un morceau n’a pas pu être transcrit (${why}). Le reste est dans la zone de texte.`);
       else if (!said) setVoiceError('Je n’ai rien entendu dans cet enregistrement.');
       else onSubmit(message, first);
     } finally { setTranscribing(false); setSegmentsDone(0); }
@@ -84,7 +97,7 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
                     style={{ height: `${Math.max(12, Math.min(100, voice.level * 140 * (0.55 + 0.45 * Math.abs(Math.sin(i * 1.7 + voice.seconds)))))}%` }} />
                 ))}
               </span>
-              <span className="text-muted">J’écoute{segmentsDone > 0 && <span className="ml-1.5 text-xs text-faint">· {segmentsDone} morceau{segmentsDone > 1 ? 'x' : ''} déjà transcrit{segmentsDone > 1 ? 's' : ''}</span>}</span>
+              <span className="text-muted">J’écoute{voice.mic && <span className="ml-1.5 text-xs text-faint">· {voice.mic}</span>}{segmentsDone > 0 && <span className="ml-1.5 text-xs text-faint">· {segmentsDone} morceau{segmentsDone > 1 ? 'x' : ''} déjà transcrit{segmentsDone > 1 ? 's' : ''}</span>}</span>
             </>
           )}
         </div>
@@ -109,6 +122,21 @@ export function Composer({ actions, onSubmit, busy, voiceReady, placeholder, row
             </button>
           )}
           {voice.recording && <button type="button" className="btn !px-2" onClick={cancelVoice} title="Annuler (Échap)"><X size={14} /></button>}
+          {voice.supported && !voice.recording && voiceReady && mics.length === 0 && (
+            <button type="button" className="text-xs text-muted underline decoration-dotted hover:text-text"
+              title="Le navigateur ne montre les micros qu’une fois l’accès autorisé"
+              onClick={() => { void navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { s.getTracks().forEach((x) => x.stop()); refreshMics(); }).catch(() => {}); }}>
+              Choisir le micro
+            </button>
+          )}
+          {voice.supported && !voice.recording && mics.length > 1 && (
+            <select aria-label="Micro" title="Le micro qui enregistre" value={micId}
+              onChange={(e) => { saveMic(e.target.value); setMicId(e.target.value); }}
+              className="max-w-[11rem] truncate rounded-md border border-line bg-panel-2 px-1.5 py-1 text-xs text-muted">
+              <option value="">Micro du système</option>
+              {mics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          )}
           <span className="text-xs text-faint">
             {voice.recording ? 'Espace pour envoyer · Échap pour annuler' : voice.supported ? 'Espace pour parler · ⌘ + Entrée pour envoyer' : '⌘ + Entrée pour envoyer'}
           </span>
