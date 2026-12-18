@@ -365,18 +365,18 @@ export const AGENTS: AgentDef[] = [
     id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'perso', color: '#f48fb1',
     look: { hat: { kind: 'bonnet', color: '#f4f6fb' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'echarpe', color: '#ef4444' }, shoes: '#1f2937' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Te dit ce qu’on mange, repère les repas pas encore prévus et propose des idées tirées de tes recettes Bonap.',
+    mission: 'Te dit ce qu’on mange, repère les repas pas encore prévus, propose des idées tirées de tes recettes Bonap et modifie le planning quand tu le demandes (inverser, décaler, ajouter un repas).',
     grants: [
-      { tool: 'mealie', access: 'lecture', via: 'api', note: 'planning des repas, recettes (jeton de Bonap, sur le Mac)' },
+      { tool: 'mealie', access: 'ecriture', via: 'api', note: 'lit le planning et les recettes ; déplace, change ou ajoute un repas planifié ; jamais supprimer (jeton de Bonap, sur le Mac)' },
     ],
     reply: { context: [
       { label: 'Repas prévus cette semaine (Bonap)', url: 'mealie:/api/households/mealplans?start_date={today}&end_date={in:7}&perPage=100',
-        pick: (d: any) => (d.items ?? []).map((i: any) => ({ date: i.date, repas: i.entryType, plat: i.recipe?.name ?? i.title })) },
+        pick: (d: any) => (d.items ?? []).map((i: any) => ({ id: i.id, date: i.date, repas: i.entryType, plat: i.recipe?.name ?? i.title })) },
       { label: 'Tes recettes (Bonap)', url: 'mealie:/api/recipes?perPage=400&orderBy=name',
         pick: (d: any) => (d.items ?? []).map((r: any) => r.name) },
-    ] },
+    ], actions: 'repas' },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : lit ton planning de repas et tes recettes dans Bonap (lecture seule).',
+    today: 'Répond sur Telegram et dans « Demander » : lit ton planning de repas et tes recettes dans Bonap, et le modifie quand tu le demandes (jamais de suppression).',
     with: ['coach'],
   },
   {

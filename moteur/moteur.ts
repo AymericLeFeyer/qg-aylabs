@@ -33,6 +33,7 @@ import { expandUrl } from './context.ts';
 import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
 import { PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
 import { startVeille } from './veille.ts';
+import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
@@ -194,6 +195,17 @@ async function people<T>(method: string, p: string, body?: unknown): Promise<T> 
   return res.json() as Promise<T>;
 }
 
+/** Écriture dans le planning de Bonap (Mealie), avec le jeton du Mac : seulement ce que `moteur/repas.ts` a validé. */
+async function mealie(method: string, p: string, body: unknown): Promise<unknown> {
+  if (!MEALIE_URL || !process.env.MEALIE_TOKEN) throw new Error('MEALIE_URL ou MEALIE_TOKEN manquant sur le Mac');
+  const res = await fetch(`${MEALIE_URL}${p}`, {
+    method, signal: AbortSignal.timeout(15_000),
+    headers: { ...headersFor(`${MEALIE_URL}/`), 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Bonap ${res.status}${res.status === 401 || res.status === 403 ? ' : le jeton n’a pas le droit d’écrire' : ''} ${(await res.text()).slice(0, 120)}`);
+  return res.json().catch(() => ({}));
+}
+
 /** La réponse d'un agent, et le collègue à qui il passe la main s'il le fait (bloc ```relais```). */
 async function reply(p: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ text: string; cost: number | null; relay?: Relay }> {
   const held: { relay?: Relay | null } = {};
@@ -294,7 +306,7 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
   const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
@@ -317,6 +329,21 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     const done = await runProjets(actions, projectNames, projetById).finally(() => chef.done());
     addNoted(NOTED, notedTitles(done));
     return { text: [answer, `Le Chef de projet :\n${done}`].filter(Boolean).join('\n\n'), cost: out.cost };
+  }
+  if (agent.reply.actions === 'repas') {
+    // les repas et recettes lus juste avant (réponses complètes de Mealie) : on n'agit que sur eux
+    const meals = new Map<number, Meal>(), recipes = new Map<string, string>();
+    for (const { c, tasks } of raw) {
+      try {
+        const items = (JSON.parse(tasks) as { items?: Record<string, unknown>[] }).items ?? [];
+        if (c.url.includes('/api/households/mealplans')) for (const m of items) meals.set(Number(m.id), m as unknown as Meal);
+        if (c.url.includes('/api/recipes')) for (const r of items) if (typeof r.name === 'string' && typeof r.id === 'string') recipes.set(r.name.trim().toLowerCase(), r.id);
+      } catch { /* page illisible */ }
+    }
+    const { text: answer, actions } = parseRepas(out.text, meals, recipes);
+    if (!actions.update.length && !actions.add.length) return { text: answer, cost: out.cost };
+    const done = await runRepas(actions, meals, mealie);
+    return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions === 'homelab') {
     const stacks = new Set<string>();
