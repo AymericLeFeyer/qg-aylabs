@@ -79,12 +79,17 @@ function findClaude(): string {
   if (!found) throw new Error('CLI claude introuvable (définir CLAUDE_BIN)');
   return found;
 }
-const CLAUDE = findClaude();
+// l'appli Claude se met à jour seule et supprime l'ancienne version : on recherche le CLI dès que le chemin retenu a disparu
+let claudePath = findClaude();
+function claudeBin(): string {
+  if (!fs.existsSync(claudePath)) claudePath = findClaude();
+  return claudePath;
+}
 
 /** Un appel à Claude sans outils : la consigne, la demande, le texte de la réponse. */
 function think({ model, system, prompt }: { model: string; system: string; prompt: string }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(CLAUDE, ['-p', '--model', model, '--output-format', 'json', '--tools', '', '--system-prompt', system], {
+    const child = spawn(claudeBin(), ['-p', '--model', model, '--output-format', 'json', '--tools', '', '--system-prompt', system], {
       cwd: CACHE, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-moteur' },
     });
     let out = '', err = '';
@@ -529,7 +534,7 @@ ${commitsSince(GIT, yesterday, yesterday)}
 
 ## Tes derniers numéros (ne te répète pas)
 ${previous}`;
-      const out = await runClaude(CLAUDE, CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: DAILY_SYSTEM, prompt, web: true }, 15 * 60_000);
+      const out = await runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: DAILY_SYSTEM, prompt, web: true }, 15 * 60_000);
       const ed: Edition = { date: day, kind: 'daily', theme: null, ...parseEdition(out.text), interviews, cost: (out.cost ?? 0) + interviewCost };
       await publish(ed);
       done.push(`📰 ${ed.title}\n${ed.summary}`);
@@ -567,7 +572,7 @@ async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<strin
   } else if (t.kind === 'maison') {
     mcpFile = appMcpFile();
   }
-  const out = await runClaude(CLAUDE, CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: themeSystem(t), prompt, web, mcpFile }, 25 * 60_000);
+  const out = await runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: themeSystem(t), prompt, web, mcpFile }, 25 * 60_000);
   const ed: Edition = { date: c.day, kind: 'theme', theme: t.id, ...parseEdition(out.text), interviews: [], cost: (out.cost ?? 0) + extra };
   await publish(ed);
   console.log(`${new Date().toISOString()} Journaliste : dossier « ${t.label} » publié`);
@@ -615,7 +620,7 @@ async function launch({ agent: id, name, role, text, history = [] }: { agent: st
     settingsFile = path.join(CACHE, `${stamp}.settings.json`);
     fs.writeFileSync(settingsFile, guardSettings(path.join(ROOT, 'moteur/guards/homelab-guard.py')), { mode: 0o600 });
   }
-  fs.writeFileSync(script, commandScript({ cwd, claude: CLAUDE, promptFile, title, settingsFile, mcpFile: agent.launch.mcp === 'app-claude' ? appMcpFile() : undefined }), { mode: 0o700 });
+  fs.writeFileSync(script, commandScript({ cwd, claude: claudeBin(), promptFile, title, settingsFile, mcpFile: agent.launch.mcp === 'app-claude' ? appMcpFile() : undefined }), { mode: 0o700 });
   await new Promise<void>((resolve, reject) => execFile('open', ['-a', 'Terminal', script], (e) => (e ? reject(e) : resolve())));
   // le script se lit au démarrage de Terminal ; on le range ensuite
   setTimeout(() => fs.rmSync(script, { force: true }), 60_000);
@@ -673,7 +678,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
       await startTasks(backlog.tasks.map((t) => t.id));
       await step('chef-projet', `donne au Développeur ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
     }
-    const out = await develop({ claude: CLAUDE, hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
+    const out = await develop({ claude: claudeBin(), hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
       { name: String(name).slice(0, 40), repo, text: backlog ? `${String(text)}
 
 ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
@@ -719,7 +724,7 @@ async function handleJob({ id, type, payload }: { id: string; type: string; payl
 async function connect() {
   const res = await fetch(`${QG_URL}/api/moteur/connect`, { headers: { ...auth, accept: 'text/event-stream', 'x-moteur-host': os.hostname() } });
   if (!res.ok || !res.body) throw new Error(`connexion refusée (${res.status})`);
-  console.log(`${new Date().toISOString()} connecté à ${QG_URL} (Claude : ${CLAUDE})`);
+  console.log(`${new Date().toISOString()} connecté à ${QG_URL} (Claude : ${claudeBin()})`);
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
   for (;;) {
