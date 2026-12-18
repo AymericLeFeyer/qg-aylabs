@@ -285,6 +285,14 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   const move = parseProjetActions('```projets\n{"add":[{"projectId":"qg-aylabs","kind":"story","ref":"n2","title":"Améliorer le QG"}],"update":[{"id":"t1","parentId":"n2"},{"id":"zz","status":"fait"},{"id":"t1","parentId":"inconnue"}]}\n```', new Set(['qg-aylabs']), items);
   assert.deepEqual(move.actions.update, [{ id: 't1', parentRef: 'n2' }]);
   assert.equal(move.actions.skipped.length, 2);
+  // un projet créé par le bloc, avec sa story et sa tâche ; un ref déjà pris par un projet existant est ignoré
+  const fresh = parseProjetActions('```projets\n{"projects":[{"ref":"p1","name":"Domotique","description":"Idées"},{"ref":"qg-aylabs","name":"Doublon"}],"add":[{"projectId":"p1","kind":"story","ref":"s1n","title":"Notifs"},{"projectId":"p1","title":"Mode concentration sans notif","parentId":"s1n"},{"projectId":"p2","title":"x"}]}\n```', new Set(['qg-aylabs']), items);
+  assert.deepEqual(fresh.actions.projects, [{ ref: 'p1', name: 'Domotique', description: 'Idées' }]);
+  assert.deepEqual(fresh.actions.add, [
+    { projectId: 'p1', title: 'Notifs', kind: 'story', ref: 's1n', newProject: true },
+    { projectId: 'p1', title: 'Mode concentration sans notif', newProject: true, parentRef: 's1n' },
+  ]);
+  assert.equal(fresh.actions.skipped.length, 1, 'projet inconnu (p2) signalé');
 });
 
 test('Labo et « Demander » : les 5 derniers échanges répondus servent de mémoire (pas ceux de Telegram)', async () => {

@@ -11,15 +11,18 @@ export interface ProjetComment { author: string; text: string; at: string }
 export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'a_valider' | 'fait'; dueDate: string | null; comments?: ProjetComment[] }
 export interface ProjetProject { id: string; name: string; folder: string | null; archived: boolean }
 
-/** `ref` : le nom provisoire d'une story créée dans le même bloc ; `parentRef` : la tâche va dans cette story. */
-export interface NewItem { projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string; dueDate?: string; ref?: string; parentRef?: string }
+/** Un projet créé par le bloc : `ref` sert de projectId à ses tâches et stories du même bloc. */
+export interface NewProject { ref: string; name: string; description?: string }
+/** `ref` : le nom provisoire d'une story créée dans le même bloc ; `parentRef` : la tâche va dans cette story.
+ *  `newProject` : projectId est le ref d'un projet créé par ce même bloc. */
+export interface NewItem { newProject?: true; projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string; dueDate?: string; ref?: string; parentRef?: string }
 export interface ItemChange { id: string; title?: string; description?: string; status?: ProjetItem['status']; dueDate?: string | null; parentId?: string | null; parentRef?: string }
 /** `skipped` : ce que l'agent a demandé mais que le moteur n'a pas pu faire (dit sous sa réponse, jamais en silence). */
-export interface ProjetActions { add: NewItem[]; update: ItemChange[]; skipped: string[] }
+export interface ProjetActions { projects: NewProject[]; add: NewItem[]; update: ItemChange[]; skipped: string[] }
 
 export const PROJETS_RULES = `## Agir sur Projets
-Tu peux noter des tâches et des stories dans un projet, et modifier celles qui existent : uniquement quand Aymeric le demande
-(« note », « ajoute », « mets dans les tâches », « passe-la en cours », « c'est fait », « décale », « range-la dans… »). Termine alors ta réponse par :
+Tu peux créer un projet, noter des tâches et des stories dans un projet, et modifier celles qui existent : uniquement quand Aymeric le demande
+(« crée le projet… », « note », « ajoute », « mets dans les tâches », « passe-la en cours », « c'est fait », « décale », « range-la dans… »). Termine alors ta réponse par :
 \`\`\`projets
 {"add": [{"projectId": "qg-aylabs", "title": "Enlever la bibliothèque de la salle des serveurs", "description": "…", "parentId": "<id d'une story>"},
          {"projectId": "qg-aylabs", "kind": "story", "ref": "s1", "title": "Proxmox pour le Veilleur"},
@@ -27,6 +30,8 @@ Tu peux noter des tâches et des stories dans un projet, et modifier celles qui 
  "update": [{"id": "<id d'une tâche>", "status": "fait"}]}
 \`\`\`
 - projectId : l'identifiant d'un projet de la liste ci-dessus (le labo, l'organigramme, les agents = qg-aylabs). Pas de projet évident : demande.
+- Nouveau projet (seulement s'il le demande, et s'il n'existe pas déjà dans la liste) : "projects": [{"ref": "p1", "name": "Domotique", "description": "…"}]
+  dans le même bloc, puis "projectId": "p1" pour ses tâches et stories. Il est créé d'abord, ses tâches y vont ensuite.
 - title : court, à l'infinitif ou nominal. description : le contexte et ce qui compte pour que ce soit fini, avec ses mots ; vide si rien de plus.
 - kind : "story" pour un gros morceau qui regroupera des tâches ; sinon ne le mets pas (tâche).
 - parentId : la story où ranger la tâche, si une story ouverte du même projet colle clairement. Une story que tu crées dans ce même bloc : donne-lui un "ref" court ("s1") et mets ce ref en parentId de ses tâches. Une tâche qui découle d'une story est TOUJOURS rangée dedans.
@@ -42,19 +47,31 @@ const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'a_valider', 'fait'
 
 /** Sépare la réponse de son bloc ```projets``` et ne garde que des actions valides (projets et éléments connus). */
 export function parseProjetActions(raw: string, projects: Set<string>, items: Map<string, ProjetItem>): { text: string; actions: ProjetActions } {
-  const actions: ProjetActions = { add: [], update: [], skipped: [] };
+  const actions: ProjetActions = { projects: [], add: [], update: [], skipped: [] };
   const m = /```projets\s*([\s\S]*?)```/i.exec(raw);
   const text = raw.replace(/```projets\s*[\s\S]*?```/gi, '').trim();
   if (!m) return { text, actions };
-  let o: { add?: unknown; update?: unknown };
+  let o: { projects?: unknown; add?: unknown; update?: unknown };
   try { o = JSON.parse(m[1]!) as typeof o; } catch { return { text, actions }; }
   const refs = new Map<string, string>(); // ref d'une story nouvelle → son projet
+  const newProjects = new Set<string>(); // ref d'un projet nouveau
+  for (const p of Array.isArray(o.projects) ? o.projects.slice(0, 3) : []) {
+    const x = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
+    const name = typeof x.name === 'string' ? x.name.trim().slice(0, 80) : '';
+    const ref = typeof x.ref === 'string' && x.ref.trim() ? x.ref.trim() : name;
+    if (!name || projects.has(ref) || newProjects.has(ref)) continue;
+    const n: NewProject = { ref, name };
+    if (typeof x.description === 'string' && x.description.trim()) n.description = x.description.trim().slice(0, 2000);
+    newProjects.add(ref);
+    actions.projects.push(n);
+  }
   for (const t of Array.isArray(o.add) ? o.add.slice(0, 20) : []) {
     const x = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>;
     const title = typeof x.title === 'string' ? x.title.trim().slice(0, 300) : '';
     if (!title) continue;
-    if (typeof x.projectId !== 'string' || !projects.has(x.projectId)) { actions.skipped.push(`« ${title} » : projet inconnu (${String(x.projectId)})`); continue; }
+    if (typeof x.projectId !== 'string' || (!projects.has(x.projectId) && !newProjects.has(x.projectId))) { actions.skipped.push(`« ${title} » : projet inconnu (${String(x.projectId)})`); continue; }
     const n: NewItem = { projectId: x.projectId, title };
+    if (newProjects.has(x.projectId)) n.newProject = true;
     if (typeof x.description === 'string' && x.description.trim()) n.description = x.description.trim().slice(0, 20_000);
     if (x.kind === 'story') n.kind = 'story';
     if (n.kind === 'story' && typeof x.ref === 'string' && x.ref.trim() && !refs.has(x.ref.trim())) { n.ref = x.ref.trim(); refs.set(n.ref, n.projectId); }
@@ -112,9 +129,21 @@ function changeLabel(c: ItemChange): string {
 export async function runProjets(a: ProjetActions, names: Map<string, string>, items: Map<string, ProjetItem>): Promise<string> {
   const lines: string[] = [];
   const made = new Map<string, string>(); // ref → id de la story créée
+  const madeProjects = new Map<string, string>(); // ref → id du projet créé (ou déjà là sous ce nom)
+  for (const p of a.projects) {
+    const same = [...names].find(([, name]) => name.trim().toLowerCase() === p.name.toLowerCase());
+    if (same) { madeProjects.set(p.ref, same[0]); lines.push(`✓ Projet déjà là : ${same[1]}`); continue; }
+    try {
+      const created = await projets<ProjetProject>('POST', '/api/projects', { name: p.name, ...(p.description ? { description: p.description } : {}) });
+      madeProjects.set(p.ref, created.id);
+      names.set(created.id, created.name);
+      lines.push(`✓ Projet créé : ${created.name}`);
+    } catch (e) { lines.push(`✗ Projet pas créé : ${p.name} (${(e as Error).message})`); }
+  }
   // les stories d'abord : leurs tâches du même bloc s'y rangent
   const adds = [...a.add].sort((x, y) => (x.kind === 'story' ? 0 : 1) - (y.kind === 'story' ? 0 : 1));
-  for (const { ref, parentRef, ...n } of adds) {
+  for (const { ref, parentRef, newProject, ...n } of adds) {
+    if (newProject) { const id = madeProjects.get(n.projectId); if (!id) { lines.push(`✗ Pas noté : ${n.title} (son projet n’a pas pu être créé)`); continue; } n.projectId = id; }
     if (parentRef) { if (!made.has(parentRef)) { lines.push(`✗ Pas noté : ${n.title} (sa story n’a pas pu être créée)`); continue; } n.parentId = made.get(parentRef); }
     try {
       const item = await projets<ProjetItem & { todoId: string | null }>('POST', '/api/items', n);
