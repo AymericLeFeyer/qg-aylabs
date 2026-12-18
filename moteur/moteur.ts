@@ -62,7 +62,8 @@ function newest(dir: string, sub: (d: string) => string): string | null {
 function findClaude(): string {
   if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
   const app = newest(path.join(os.homedir(), 'Library/Application Support/Claude/claude-code'), (v) => {
-    const build = fs.existsSync(v) ? fs.readdirSync(v)[0] : undefined;
+    // l'appli range aussi des fichiers à côté des versions (predownload-version) : seulement les dossiers
+    const build = fs.existsSync(v) && fs.statSync(v).isDirectory() ? fs.readdirSync(v).find((b) => fs.existsSync(path.join(v, b, 'claude.app'))) : undefined;
     return build ? path.join(v, build, 'claude.app/Contents/MacOS/claude') : '';
   });
   const native = newest(path.join(os.homedir(), '.local/share/claude/versions'), (v) => v);
