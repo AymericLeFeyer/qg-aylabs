@@ -374,3 +374,12 @@ test('Améliorateur : les échanges du jour et les 5 derniers, sans les siens', 
   assert.ok(!b.includes('récent b') && !b.includes('vieux') && !b.includes('à lui'));
   assert.deepEqual(notedTitles('✓ Tâche notée dans QG AyLabs : Mieux aiguiller les dates\n✗ Pas noté : x'), ['Mieux aiguiller les dates']);
 });
+
+test('Un lancement qui échoue reste dans la demande', async () => {
+  const { saveAsk, getAsk } = await import('../server/db.ts');
+  const { goAsk } = await import('../server/asks.ts');
+  saveAsk({ id: 'g1', text: 'x', at: new Date().toISOString(), agent: 'developpeur', why: '', others: [], also: [], chosen: null, status: 'routed', via: 'telegram' });
+  await assert.rejects(goAsk('g1', 'developpeur'));
+  assert.equal(getAsk('g1')!.status, 'error');
+  assert.ok(getAsk('g1')!.error);
+});

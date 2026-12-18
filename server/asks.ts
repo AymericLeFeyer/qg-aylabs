@@ -91,6 +91,14 @@ export function cards(ask: Ask): AskCard[] {
  * reprenable depuis le téléphone (Remote Control) ; sinon, pour un agent d'appli, la page de son appli.
  */
 export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launch', history: Turn[] = []): Promise<{ ask: Ask; url: string | null }> {
+  try { return await runGo(id, agentId, mode, history); } catch (e) {
+    // l'échec reste dans la demande (« je n'ai pas compris de quelle appli… ») : l'Améliorateur et le journal le voient
+    const ask = getAsk(id);
+    if (ask && ask.status !== 'answered' && ask.status !== 'working') { Object.assign(ask, { status: 'error', error: (e as Error).message.slice(0, 500), chosen: ask.chosen ?? agentId }); saveAsk(ask); }
+    throw e;
+  }
+}
+async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', history: Turn[] = []): Promise<{ ask: Ask; url: string | null }> {
   const ask = getAsk(id);
   if (!ask) throw notFound();
   const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
