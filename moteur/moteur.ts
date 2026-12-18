@@ -29,6 +29,7 @@ import { HOMELAB_RULES, homelabReport, journal, lastActions, parseHomelab, runHo
 import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
 import { expandUrl } from './context.ts';
+import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
 import { startVeille } from './veille.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
@@ -154,8 +155,10 @@ const MODELS: Record<string, string> = { 'claude-opus': 'claude-opus-5-5', 'clau
 const TODO_URL = (process.env.TODO_URL || 'https://todo.lefeyer.fr').replace(/\/$/, '');
 /** En-têtes pour lire une page : la clé de Todo si elle est dans .env (Todo sait alors que c'est une intégration). */
 const MEALIE_URL = (process.env.MEALIE_URL || '').replace(/\/$/, '');
+const PEOPLE_URL = (process.env.PEOPLE_URL || 'https://people.lefeyer.fr').replace(/\/$/, '');
 const headersFor = (url: string): Record<string, string> => ({
   accept: 'application/json',
+  ...(url.startsWith(PEOPLE_URL + '/') && process.env.PEOPLE_TOKEN ? { authorization: `Bearer ${process.env.PEOPLE_TOKEN}` } : {}),
   ...(url.startsWith(TODO_URL + '/') && process.env.TODO_API_KEY ? { 'x-api-key': process.env.TODO_API_KEY } : {}),
   ...(MEALIE_URL && url.startsWith(MEALIE_URL + '/') && process.env.MEALIE_TOKEN ? { authorization: `Bearer ${process.env.MEALIE_TOKEN}` } : {}),
 });
@@ -175,6 +178,17 @@ async function todo(method: string, p: string, body?: unknown): Promise<{ title?
   });
   if (!res.ok) throw new Error(`Todo ${res.status} ${(await res.text()).slice(0, 120)}`);
   return res.json() as Promise<{ title?: string }>;
+}
+
+/** Appel à People avec le jeton des agents (lecture, ajout et modification de visites ; People refuse le reste). */
+async function people<T>(method: string, p: string, body?: unknown): Promise<T> {
+  if (!process.env.PEOPLE_TOKEN) throw new Error('PEOPLE_TOKEN manquant dans le .env du Mac');
+  const res = await fetch(`${PEOPLE_URL}${p}`, {
+    method, signal: AbortSignal.timeout(15_000),
+    headers: { ...headersFor(`${PEOPLE_URL}/`), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(`People ${res.status} ${(await res.text()).slice(0, 120)}`);
+  return res.json() as Promise<T>;
 }
 
 async function reply({ agent: id, name, role, text, history = [] }: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ text: string; cost: number | null }> {
@@ -243,6 +257,12 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
       try { for (const x of (JSON.parse(tasks) as { tasks?: { id: string; title: string }[] }).tasks ?? []) open.set(x.id, x.title); } catch { /* page sans tâches */ }
     }
   }
+  // les proches de People (id → nom), pour ne noter des visites que sur eux
+  const peopleNames = new Map<number, string>();
+  for (const { c, body } of raw) {
+    if (!c.url.startsWith(PEOPLE_URL + '/api/contacts')) continue;
+    try { for (const x of JSON.parse(body) as { id: number; nom: string }[]) peopleNames.set(x.id, x.nom); } catch { /* page illisible */ }
+  }
   const system = `${rules}
 
 ## Cette fois
@@ -252,7 +272,7 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   if (agent.reply.actions === 'script') {
     const { text: answer, actions } = parseScriptActions(out.text);
@@ -290,7 +310,14 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
   }
   if (agent.reply.actions !== 'todo') return out;
 
-  const { text: answer, actions } = parseActions(out.text, new Set(open.keys()));
+  // d'abord les visites (bloc ```visites```), puis Todo
+  let rest = out.text, visits = '';
+  if (peopleNames.size) {
+    const p = parsePeopleActions(out.text, new Set(peopleNames.keys()));
+    rest = p.text;
+    if (p.actions.add.length || p.actions.update.length) visits = await runPeople(people, p.actions, peopleNames);
+  }
+  const { text: answer, actions } = parseActions(rest, new Set(open.keys()));
   const added: NewTask[] = [], completed: string[] = [], failed: string[] = [];
   for (const t of actions.add) {
     try { await todo('POST', '/api/tasks', t); added.push(t); } catch (e) { failed.push(`${t.title} (${(e as Error).message})`); }
@@ -305,7 +332,7 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     try { await todo('POST', `/api/tasks/${encodeURIComponent(tid)}/complete`); completed.push(open.get(tid) ?? tid); } catch (e) { failed.push(`${open.get(tid) ?? tid} (${(e as Error).message})`); }
   }
   const done = confirmation(added, completed, failed, day.iso, updated);
-  return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
+  return { text: [answer, done, visits].filter(Boolean).join('\n\n'), cost: out.cost };
 }
 
 // --- Telegram ---

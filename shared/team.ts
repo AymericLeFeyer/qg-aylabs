@@ -45,6 +45,20 @@ const AGENDA = {
   },
 };
 
+/** Tes proches dans People (jeton des agents) : qui, quand vous vous êtes vus, anniversaires. Les id servent à noter une visite. */
+const PROCHES = {
+  label: 'Tes proches (People) : id, nom, dernière visite (vus) et dernières nouvelles, jours depuis, en retard sur la fréquence voulue, prochain anniversaire, centres d’intérêt et notes ; cache = masqué dans People',
+  url: 'https://people.lefeyer.fr/api/contacts',
+  pick: (d: any) => d.map((c: any) => ({
+    id: c.id, nom: c.name, surnom: c.nickname ?? undefined,
+    vus: c.last_seen ?? undefined, nouvelles: c.last_news ?? undefined, joursDepuis: c.days_since ?? undefined,
+    enRetard: c.tracked && c.overdue ? `oui (voulu tous les ${c.threshold} j)` : undefined,
+    anniversaire: c.next_birthday ? `${c.next_birthday.date}${c.next_birthday.turning ? ` (${c.next_birthday.turning} ans)` : ''}, dans ${c.next_birthday.days} j` : undefined,
+    interets: c.interests ? String(c.interests).slice(0, 200) : undefined, notes: c.notes ? String(c.notes).slice(0, 200) : undefined,
+    cache: c.hidden ? true : undefined,
+  })),
+};
+
 export const TOOLS: Tool[] = [
   // homelab (stacks Dockhand)
   { id: 'creator-studio', name: 'Creator Studio', what: 'régie de la chaîne : vidéos, planning, stats, sponsos, mails des marques', where: 'homelab', probe: { host: 'homelab', port: 8080 }, url: 'https://aylabs-creator-studio.lefeyer.fr', repo: 'aylabs-creator-studio', mcp: 'oui' },
@@ -364,14 +378,15 @@ export const AGENTS: AgentDef[] = [
     id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'perso', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
-    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), ajoute, modifie et coche tes tâches dans Todo, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo). Point du matin sur Telegram.',
+    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
     grants: [
       { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, modifier, cocher ; jamais supprimer' },
       { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'ton agenda (planning : calendrier, créneaux, tâches) et produits reçus sans vidéo' },
-      { tool: 'people', access: 'lecture', via: 'a-faire', note: 'anniversaires, plus tard' },
+      { tool: 'people', access: 'ecriture', via: 'api', note: 'lit tes proches (visites, anniversaires, notes) ; note et modifie des visites ; jamais supprimer' },
     ],
     reply: { context: [
       AGENDA,
+      PROCHES,
       { label: 'Tes tâches ouvertes (Todo)', url: 'https://todo.lefeyer.fr/api/tasks?status=open&limit=300' },
       { label: 'Produits reçus sans vidéo (Creator Studio), du plus ancien au plus récent', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
         pick: (d: any) => d.filter((p: any) => !p.videoId && p.productionStatus !== 'done')
@@ -380,7 +395,7 @@ export const AGENTS: AgentDef[] = [
     ], actions: 'todo' },
     running: 'demande',
     schedules: [{ label: 'Point du matin', when: 'chaque jour à 9 h sur Telegram : le programme du jour et une chose qui traîne' }],
-    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; point du matin à 9 h.',
+    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
   },
   {
     id: 'veilleur', name: 'Veilleur', role: 'Ronde de l’infra', kind: 'agent', team: 'infra', color: '#7bd88f',
