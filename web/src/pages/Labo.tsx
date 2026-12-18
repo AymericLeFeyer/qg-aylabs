@@ -62,7 +62,6 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   archiviste: { desk: { x: 26.4, y: 14.8 }, screen: '#c792ea' },
   developpeur: { desk: { x: 29.6, y: 14.8 }, screen: '#a5b4fc' }, // en face du Mécano, sous le Déployeur
   mecano: { desk: { x: 29.6, y: 18.2 }, screen: '#ef4444' }, // devant les baies
-  intendant: { desk: { x: 2.2, y: 11.4 }, screen: '#b39ddb' },
   domotique: { desk: { x: 2.2, y: 13.9 }, screen: '#ffd166' },
 };
 const POSTS: Record<string, Post> = {
@@ -77,6 +76,8 @@ const POSTS: Record<string, Post> = {
   videothecaire: post(7.9, 18.2, 9.2, 18.2, 'maison'),
   cuisinier: post(1.7, 18.4, 2.6, 18.4, 'maison'),
   standard: post(31.2, 2.3, 28.4, 2.3, 'accueil'),
+  // l'Intendant, derrière le comptoir à côté du Standardiste : il sort par la droite, sans passer devant lui
+  intendant: post(32.5, 2.3, 33.6, 2.3, 'accueil'),
   // l'Améliorateur, dans le fauteuil de l'accueil, face au Standardiste : il voit passer toutes les demandes
   ameliorateur: post(29.75, 6.6, 28.4, 6.6, 'accueil'),
 };
@@ -105,7 +106,7 @@ function decor(): Item[] {
     key: 'counter', depth: 31 + 3.5,
     node: <g>{boxFaces({ x: 29.2, y: 3, w: 3.8, d: 0.8, h: 1.05, color: '#e9eef5', top: '#ffffff' })}<polygon points={flat(29.2, 3.65, 3.8, 0.15, 1.051)} style={{ fill: '#398fba' }} />{boxFaces({ x: 29.2, y: 3.62, w: 3.8, d: 0.18, h: 0.9, color: '#398fba' })}</g>,
   });
-  add(F.chair(31.2, 2.3)); add(F.plant(33.3, 6.8, 1.2)); add(F.armchair(29.3, 6.3, '#398fba')); add(F.armchair(31, 6.3, '#398fba'));
+  add(F.chair(31.2, 2.3)); add(F.chair(32.5, 2.3)); add(F.plant(33.3, 0.4, 1.2)); add(F.armchair(29.3, 6.3, '#398fba')); add(F.armchair(31, 6.3, '#398fba'));
   // business (au fond) : étagère des dossiers, coin fauteuil
   add(F.bookshelf(22.2, 15.2, 2.8)); add(F.armchair(23.3, 20.4, '#e9c46a')); add(F.plant(17.9, 20.9, 1.1)); add(F.floorLamp(24.9, 18.8)); add(F.plant(24.9, 10.2, 0.9));
   // infra & serveurs : les bureaux devant, une seule baie dans le coin (le Mécano reste visible), pas de bibliothèque
