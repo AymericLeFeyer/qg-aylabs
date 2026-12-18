@@ -1,0 +1,74 @@
+# L'Analyste et Aynalytics : récupérer les chiffres sans ouvrir le VPS
+
+Analyse demandée le 18/12 (tâche « Brancher l'analyste sur Aynalytics »). Contraintes d'Aymeric : Aynalytics reste sur
+le VPS, derrière la protection actuelle ; on **tire** les données (pull) ; **le VPS ne pointe jamais vers le
+homelab**, seulement l'inverse. Rien n'est branché : ce document sert à choisir.
+
+## Ce qui existe (dépôt ~/Git/aynalytics)
+- **Collector** public (`/v1/collect`, `/sdk.js`) : il reçoit les événements des sites. Il ne sert aucune statistique.
+- **Dashboard** (API + interface) : aucun port publié, joignable seulement par une ressource Pangolin **protégée
+  (SSO)**, puis une **basic auth** (un seul compte, qui a tous les droits), puis un anti-CSRF sur les écritures.
+- L'API du dashboard a déjà tout ce que l'Analyste veut lire, en GET : `/api/stats/overview`, `/api/stats/sites`,
+  `/api/stats/timeseries`, `/api/stats/top?dimension=…` (pages, sources, pays…), `/api/stats/engagement`,
+  `/api/stats/activity`, `/api/sites`. Les écritures (`POST/PATCH/DELETE /api/sites…`) sont aussi là, avec le même
+  compte.
+
+Qui appelle qui : c'est le **moteur du Mac** qui lit les données de chaque agent (contexte `reply.context`), jamais le
+site du QG. Le sens « maison → VPS » est donc naturel : le Mac sort sur internet vers le VPS, comme il le fait déjà
+pour les autres pages ; le VPS n'a rien à connaître de la maison.
+
+## Les obstacles
+1. **Le SSO de Pangolin** : il attend un navigateur connecté. Le moteur n'en a pas.
+2. **La basic auth** : le seul compte peut aussi **supprimer** un site et ses événements. Le donner au moteur, c'est lui
+   donner l'écriture.
+
+## Les options
+
+### A. Jeton d'accès Pangolin + jeton en lecture seule dans Aynalytics (recommandé)
+- **Pangolin** : sur la ressource du dashboard, créer un **jeton d'accès** (Pangolin en propose par ressource,
+  utilisable par en-têtes HTTP sans navigateur ; nom exact des en-têtes à vérifier dans ta version). Option en plus :
+  une règle de chemin qui n'accepte ce jeton que sur `/api/stats/*` et `/api/sites`.
+- **Aynalytics** (petite modif dans son dépôt) : une variable `READ_TOKEN` ; une requête `Authorization: Bearer
+  <READ_TOKEN>` est acceptée **seulement en GET** et **seulement** sur `/api/stats/*`, `/api/sites` et `/api/health`.
+  Tout le reste exige toujours la basic auth. Comparaison à temps constant, comme la basic auth. Tests à ajouter.
+- **QG** : un contexte `aynalytics:` dans le moteur (même modèle que `proxmox:`), qui fait 4 ou 5 appels fixes
+  (30 jours : overview, par site, top pages, top sources, engagement ; plus la comparaison avec la période d'avant)
+  et les réduit avant de les donner à l'Analyste. Les deux jetons dans le `.env` du Mac (`AYNALYTICS_URL`,
+  `AYNALYTICS_PANGOLIN_TOKEN…`, `AYNALYTICS_READ_TOKEN`), rien dans le site du QG ni dans l'annuaire.
+- **Sécurité** : deux verrous indépendants (Pangolin puis Aynalytics) ; une fuite des jetons du Mac ne donne que la
+  **lecture des statistiques** ; aucune écriture possible ; le VPS ne connaît pas la maison ; les jetons se révoquent
+  chacun de leur côté.
+- **Coût** : ~1 h dans Aynalytics (jeton + tests + release), ~1 h dans le QG, 5 min dans Pangolin.
+
+### B. Jeton Pangolin seul + basic auth existante
+Comme A sans toucher à Aynalytics : le moteur envoie le jeton Pangolin **et** la basic auth. Plus rapide, mais le Mac
+détient un compte qui peut **supprimer** des sites et leurs données (l'anti-CSRF ne protège que contre un navigateur,
+pas contre un client qui ajoute l'en-tête). À éviter, ou seulement en attendant A.
+
+### C. Tunnel du Mac vers le VPS (WireGuard / Tailscale / SSH)
+Le Mac rejoint le réseau privé du VPS et parle au dashboard sans passer par Pangolin. Le sens est bon (Mac → VPS),
+mais il faut publier le port du dashboard sur l'interface du tunnel, maintenir un client VPN sur le Mac, et la basic
+auth reste le seul verrou côté appli (même problème que B). Plus lourd que A pour moins de garanties.
+
+### D. Le VPS envoie les chiffres (push)
+Le VPS pousserait un résumé vers le QG ou vers Telegram. **Écarté** : c'est le VPS qui pointe vers la maison, ce que tu
+refuses (et le QG devrait accepter des écritures venues d'internet).
+
+### E. Résumé public non sensible
+Un `/api/stats/summary` sans authentification avec seulement des totaux. Écarté : même des totaux de trafic n'ont pas
+à être publics, et le jeton de A coûte à peine plus.
+
+## Recommandation
+**Option A.** Ordre de travail :
+1. **Aynalytics** : `READ_TOKEN` en lecture seule (GET, `/api/stats/*` et `/api/sites`), tests, release, déploiement
+   sur le VPS. C'est un autre dépôt : le Développeur peut le faire, dis-le-lui (« dans Aynalytics, ajoute le jeton
+   en lecture seule de docs/aynalytics.md du QG »).
+2. **Pangolin** (toi) : jeton d'accès sur la ressource du dashboard, si possible limité aux chemins ci-dessus.
+3. **Mac** (toi) : les trois valeurs dans le `.env` du Mac.
+4. **QG** : contexte `aynalytics:` du moteur, l'Analyste passe de « Creator Studio seulement » à « Creator Studio +
+   trafic de tes sites », et l'annuaire montre l'accès en lecture.
+
+## Questions pour toi
+- Quels sites suivis l'intéressent (tous, ou seulement la vitrine / les sites liés à la chaîne) ?
+- Ta version de Pangolin propose-t-elle les jetons d'accès par ressource (menu de la ressource → « Access Tokens » /
+  « Share links ») ? Sinon, on passe par une règle de chemin + l'option C.
