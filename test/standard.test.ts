@@ -445,3 +445,23 @@ test('Veilleur : la ronde voit Proxmox (nœud, VM/LXC, stockage) et dit quand c�
   assert.equal(s.invites.length, 3);
   assert.deepEqual(s.noeuds[0], { nom: 'pve', etat: 'online', cpu: 12, ram: 94, disque: 10, allumeDepuisHeures: null });
 });
+
+import { failedTasks } from '../moteur/proxmox.ts';
+
+test('Mécano : les tâches Proxmox en échec, les plus récentes d’abord, sans les réussites ni les avertissements', () => {
+  const t = failedTasks([
+    { type: 'vzdump', id: '100', node: 'pve', starttime: 1_800_000_000, endtime: 1_800_000_100, status: 'job errors' },
+    { type: 'qmstart', id: '101', node: 'pve', starttime: 1_800_000_500, endtime: 1_800_000_510, status: 'OK' },
+    { type: 'vzdump', node: 'pve', starttime: 1_800_000_600, endtime: 1_800_000_700, status: 'WARNINGS: 1' },
+    { type: 'qmstart', id: '102', node: 'pve', starttime: 1_800_000_900, endtime: 1_800_000_910, status: 'start failed: out of memory' },
+    { type: 'vzdump', id: '103', node: 'pve', starttime: 1_800_001_000 },
+  ]);
+  assert.deepEqual(t.map((x) => x.cible), ['102', '100']);
+  assert.equal(t[0]!.erreur, 'start failed: out of memory');
+});
+
+test('Mécano : il lit Proxmox en plus du homelab', async () => {
+  const { AGENTS } = await import('../shared/team.ts');
+  const m = AGENTS.find((a) => a.id === 'mecano')!;
+  assert.deepEqual(m.reply!.context.map((c) => c.url), ['homelab:', 'proxmox-detail:']);
+});

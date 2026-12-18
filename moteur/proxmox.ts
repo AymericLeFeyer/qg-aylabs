@@ -103,3 +103,39 @@ export async function proxmoxBrief(): Promise<string> {
   if (res instanceof Error) return `Proxmox illisible : ${res.message}`;
   return JSON.stringify(proxmoxSummary(res));
 }
+
+interface PveSnapshot { name: string; snaptime?: number; description?: string }
+interface PveTask { type: string; id?: string; node: string; user?: string; starttime: number; endtime?: number; status?: string }
+const day = (s?: number) => (s ? new Date(s * 1000).toISOString().slice(0, 16).replace('T', ' ') : null);
+
+/** Les tâches Proxmox récentes qui ont échoué (sauvegardes, démarrages…), les plus récentes d'abord. */
+export const failedTasks = (tasks: PveTask[], max = 10) => tasks
+  .filter((t) => t.endtime && t.status && t.status !== 'OK' && !/^WARNINGS?:/i.test(t.status))
+  .sort((a, b) => b.starttime - a.starttime).slice(0, max)
+  .map((t) => ({ quoi: t.type, cible: t.id || null, noeud: t.node, debut: day(t.starttime), erreur: t.status!.slice(0, 200) }));
+
+/** Ce que lit le Mécano : l'état, les snapshots de chaque VM/LXC, et les tâches en échec. Toujours en lecture. */
+export async function proxmoxReport(): Promise<string> {
+  let cfg: ProxmoxConfig | null;
+  try { cfg = proxmoxConfig(); } catch (e) { return `Proxmox mal réglé sur le Mac : ${(e as Error).message}`; }
+  if (!cfg) return 'Proxmox n’est pas encore branché (token en lecture seule à créer : docs/proxmox.md).';
+  const [res, tasks] = await Promise.all([
+    proxmoxGet<PveResource[]>(cfg, '/cluster/resources').catch((e: Error) => e),
+    proxmoxGet<PveTask[]>(cfg, '/cluster/tasks').catch(() => [] as PveTask[]),
+  ]);
+  if (res instanceof Error) return `Proxmox illisible : ${res.message}`;
+  const pve = cfg;
+  const guests = res.filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template && r.node && r.vmid).slice(0, 30);
+  const snaps = await Promise.all(guests.map(async (g) => {
+    const list = await proxmoxGet<PveSnapshot[]>(pve, `/nodes/${encodeURIComponent(g.node!)}/${g.type}/${g.vmid}/snapshot`).catch(() => null);
+    return [g.vmid, list === null ? 'illisible' : list.filter((s) => s.name !== 'current').map((s) => ({ nom: s.name, le: day(s.snaptime), note: s.description?.trim().slice(0, 80) || undefined }))] as const;
+  }));
+  const bySnap = new Map(snaps);
+  const s = proxmoxSummary(res);
+  return JSON.stringify({
+    ...s,
+    invites: s.invites.map((g) => ({ ...g, snapshots: bySnap.get(g.id) ?? undefined })),
+    soucis: [...proxmoxProblems(res, ignoredGuests()).values()],
+    tachesEnEchec: failedTasks(tasks),
+  });
+}

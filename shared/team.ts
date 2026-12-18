@@ -268,8 +268,12 @@ export const AGENTS: AgentDef[] = [
     grants: [
       { tool: 'dockhand', access: 'ecriture', via: 'api', note: 'redémarrer, démarrer, redéployer à ta demande ; jamais arrêter ni supprimer ; stacks vitales interdites' },
       { tool: 'github', access: 'ecriture', via: 'api', note: 'en session : corriger puis ship' },
+      { tool: 'proxmox', access: 'lecture', via: 'api', note: 'nœud, VM/LXC, stockage, snapshots, tâches en échec ; aucune action pour l’instant' },
     ],
-    reply: { context: [{ label: 'Le homelab maintenant (stacks, conteneurs, logs de ce qui va mal)', url: 'homelab:' }], actions: 'homelab' },
+    reply: { context: [
+      { label: 'Le homelab maintenant (stacks, conteneurs, logs de ce qui va mal)', url: 'homelab:' },
+      { label: 'Proxmox maintenant (nœuds, VM, LXC et leurs snapshots, stockage, tâches en échec ; ram/disque/plein en %)', url: 'proxmox-detail:' },
+    ], actions: 'homelab' },
     running: 'demande',
     today: 'Répond sur Telegram et dans « Demander », redémarre ou redéploie une stack ; pour réparer du code, une session d’un bouton.',
     with: ['veilleur', 'deploiement'],

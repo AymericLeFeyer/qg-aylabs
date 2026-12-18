@@ -61,6 +61,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Proxmox (`moteur/proxmox.ts`, `docs/proxmox.md`) : token API en lecture seule (`PROXMOX_URL`, `PROXMOX_TOKEN`,
   `PROXMOX_FINGERPRINT` dans le `.env` du Mac), éteint tant qu'il manque. La ronde du Veilleur y ajoute nœud, VM/LXC
   arrêtées (sauf `PROXMOX_IGNORE`), stockage et RAM/disque à 90 % ; contexte spécial `proxmox:` quand on lui parle.
+  Le Mécano lit `proxmox-detail:` (en plus : snapshots de chaque VM/LXC, tâches Proxmox en échec), sans aucune action.
 - Encore proposés : Vidéothécaire (Plex/Radarr/Sonarr introuvables sur le homelab) et Interprète (pas de synthèse vocale installée).
 
 ## Conversation, modifications, Mécano

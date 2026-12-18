@@ -33,7 +33,7 @@ import { expandUrl } from './context.ts';
 import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
 import { PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
 import { startVeille } from './veille.ts';
-import { proxmoxBrief } from './proxmox.ts';
+import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
@@ -235,6 +235,7 @@ async function replyCore({ agent: id, name, role, text, history = [] }: { agent:
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
+    if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
     if (c.url.startsWith('file:')) {
       const b = fs.readFileSync(expandHome(c.url.slice('file:'.length)), 'utf8');
       return { c, body: b, tasks: '' };
