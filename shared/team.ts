@@ -23,6 +23,28 @@ const PLANNING = {
     }),
 };
 
+/** L'agenda de la semaine tel que le planning de Creator Studio le montre : agenda (Home Assistant), créneaux de travail posés, tâches Todo, lives. */
+const AGENDA = {
+  label: 'Ton agenda des 7 prochains jours (planning de Creator Studio, heures de Paris) : rendez-vous de ton calendrier, créneaux de travail posés sur les vidéos (fait = approuvé), tâches Todo du jour (avec leur heure si elles sont placées), lives, heures de travail',
+  url: 'https://aylabs-creator-studio.lefeyer.fr/api/planning/board?from={today}&to={in:6}&today={today}',
+  pick: (d: any) => {
+    const hm = (m: number | null | undefined) => (m == null ? undefined : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+    return {
+      calendrierConnecte: d.calendarConnected, erreurCalendrier: d.calendarError ?? undefined, todoConnecte: d.todo?.connected,
+      jours: (d.days ?? []).map((j: any) => ({
+        date: j.date,
+        heuresDeTravail: (j.windows ?? []).map((w: any) => `${hm(w.start)}-${hm(w.end)}`),
+        agenda: (j.events ?? []).map((e: any) => (e.allDay ? `toute la journée : ${e.summary}` : `${hm(e.start)}-${hm(e.end)} ${e.summary}`)),
+        creneaux: (j.slots ?? []).map((c: any) => `${c.startTime ?? 'sans heure'}${c.endTime ? `-${c.endTime}` : ''} ${c.stepName ?? c.label} (${c.productionTitle})${c.done ? ' — fait' : ''}`),
+        taches: (j.tasks ?? []).map((t: any) => `${t.placement ? `${t.placement.startTime ?? ''} ` : ''}${t.title}${t.duration ? ` (${t.duration} min)` : ''}${t.overdue ? ' — en retard' : ''}${t.done ? ' — faite' : ''}`),
+        lives: (j.lives ?? []).length ? j.lives.map((l: any) => l.title ?? l.name) : undefined,
+      })),
+      pileDeTravail: (d.items ?? []).filter((i: any) => i.status !== 'done').slice(0, 15)
+        .map((i: any) => `${i.label} (${i.productionTitle}) : ${i.plannedMinutes ?? '?'} min prévues, ${i.scheduledMinutes ?? 0} posées${i.plannedDate ? `, sortie ${i.plannedDate}` : ''}`),
+    };
+  },
+};
+
 export const TOOLS: Tool[] = [
   // homelab (stacks Dockhand)
   { id: 'creator-studio', name: 'Creator Studio', what: 'régie de la chaîne : vidéos, planning, stats, sponsos, mails des marques', where: 'homelab', probe: { host: 'homelab', port: 8080 }, url: 'https://aylabs-creator-studio.lefeyer.fr', repo: 'aylabs-creator-studio', mcp: 'oui' },
@@ -342,13 +364,14 @@ export const AGENTS: AgentDef[] = [
     id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'perso', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
-    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire, ajoute, modifie et coche tes tâches dans Todo, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo). Point du matin sur Telegram.',
+    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), ajoute, modifie et coche tes tâches dans Todo, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo). Point du matin sur Telegram.',
     grants: [
       { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, modifier, cocher ; jamais supprimer' },
-      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'produits reçus sans vidéo' },
+      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'ton agenda (planning : calendrier, créneaux, tâches) et produits reçus sans vidéo' },
       { tool: 'people', access: 'lecture', via: 'a-faire', note: 'anniversaires, plus tard' },
     ],
     reply: { context: [
+      AGENDA,
       { label: 'Tes tâches ouvertes (Todo)', url: 'https://todo.lefeyer.fr/api/tasks?status=open&limit=300' },
       { label: 'Produits reçus sans vidéo (Creator Studio), du plus ancien au plus récent', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
         pick: (d: any) => d.filter((p: any) => !p.videoId && p.productionStatus !== 'done')
@@ -385,7 +408,7 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-sonnet', internet: false,
     mission: 'Tient le calendrier des sorties : la prochaine vidéo, ce qui sort quand, les vidéos en cours et leurs dates prévues, les shorts et les posts programmés. Gère la diffusion (shorts YouTube, Instagram, TikTok, relais Discord, linktree), toujours avec ta confirmation avant de publier.',
     grants: [
-      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'calendrier des vidéos (productions) et brouillons de posts ; la publication reste dans Creator Studio' },
+      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'calendrier des vidéos (productions), planning (créneaux de travail, agenda) et brouillons de posts ; la publication reste dans Creator Studio' },
     ],
     reply: { context: [
       { label: 'Posts prévus et en brouillon (Creator Studio)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/post-drafts',
@@ -393,6 +416,7 @@ export const AGENTS: AgentDef[] = [
           .sort((a: any, b: any) => String(a.plannedDate ?? '9').localeCompare(String(b.plannedDate ?? '9'))).slice(0, 40)
           .map((p: any) => ({ titre: p.title, texte: String(p.description ?? '').slice(0, 300), prevu: p.plannedDate, programme: p.scheduledAt, plateformes: p.platforms, publie: p.publishStartedAt })) },
       PLANNING,
+      AGENDA,
     ] },
     running: 'demande',
     today: 'Répond sur Telegram, dans « Demander » et dans le labo : la prochaine sortie, le calendrier des vidéos et des posts, textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
