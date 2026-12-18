@@ -472,9 +472,9 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-sonnet', internet: false,
     mission: 'Tient l’appli Projets : note tes idées dans le bon projet (« note pour le labo : … », « mets ça dans les tâches »), les range dans une story, les date (elles partent alors dans Todo), change leur statut, et fait le point sur ce qui reste par projet. Pour FAIRE les tâches d’un projet (« dépile les tâches du labo »), c’est le Développeur.',
     grants: [{ tool: 'projets', access: 'ecriture', via: 'api', note: 'noter, ranger, dater, changer le statut ; jamais supprimer' }],
-    reply: { context: [{ label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' }], actions: 'projets' },
+    reply: { context: [{ label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' }], actions: 'projets', relay: ['developpeur'] },
     running: 'demande',
-    today: 'Répond sur Telegram, dans « Demander » et dans le labo : note, range, date et fait le point dans Projets.',
+    today: 'Répond sur Telegram, dans « Demander » et dans le labo : note, range, date et fait le point dans Projets ; passe la main au Développeur quand il faut faire les tâches.',
     with: ['developpeur', 'intendant', 'analyste'],
   },
   {

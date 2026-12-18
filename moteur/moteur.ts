@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { SESSION_TITLE, startBeat, track } from './actifs.ts';
+import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
@@ -192,7 +193,14 @@ async function people<T>(method: string, p: string, body?: unknown): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-async function reply({ agent: id, name, role, text, history = [] }: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ text: string; cost: number | null }> {
+/** La réponse d'un agent, et le collègue à qui il passe la main s'il le fait (bloc ```relais```). */
+async function reply(p: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ text: string; cost: number | null; relay?: Relay }> {
+  const held: { relay?: Relay | null } = {};
+  const r = await replyCore(p, held);
+  return held.relay ? { ...r, relay: held.relay } : r;
+}
+
+async function replyCore({ agent: id, name, role, text, history = [] }: { agent: string; name: string; role: string; text: string; history?: Turn[] }, held: { relay?: Relay | null }): Promise<{ text: string; cost: number | null }> {
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
   // la conversation : les 3 derniers échanges, 5 pour l'Améliorateur (il relit ce qui s'est passé)
@@ -284,7 +292,10 @@ sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
 Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
-  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
+  const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
+  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
+  // un relais vers un collègue : retiré de la réponse, suivi par le QG
+  if (relayTo.length) { const r = parseRelay(out.text, relayTo.map((a) => a.id)); out.text = r.text; held.relay = r.relay; }
   if (agent.reply.actions === 'script') {
     const { text: answer, actions } = parseScriptActions(out.text);
     if (!scriptTarget || (!actions.edits.length && !actions.undo)) return { text: answer, cost: out.cost };

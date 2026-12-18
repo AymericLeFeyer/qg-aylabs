@@ -404,3 +404,11 @@ test('Améliorateur : sa ronde ne relit que les échanges terminés arrivés dep
     ask('err', '2026-12-18T10:05:00Z', 'developpeur', 'error'), ask('encours', '2026-12-18T10:06:00Z', 'developpeur', 'working'), ask('lui', '2026-12-18T10:07:00Z', 'ameliorateur', 'answered')];
   assert.deepEqual(newSince(list, '2026-12-18T09:00:00Z').map((a) => a.id), ['ok', 'err']);
 });
+
+test('Relais : seul un collègue permis est suivi, avec sa demande', async () => {
+  const { parseRelay } = await import('../moteur/relais.ts');
+  const raw = 'C’est le Développeur.\n```relais\n{"agent": "developpeur", "demande": "Dépile les tâches du projet QG AyLabs"}\n```';
+  assert.deepEqual(parseRelay(raw, ['developpeur']), { text: 'C’est le Développeur.', relay: { agent: 'developpeur', demande: 'Dépile les tâches du projet QG AyLabs' } });
+  assert.equal(parseRelay(raw, []).relay, null);
+  assert.equal(parseRelay('```relais\n{"agent": "developpeur", "demande": ""}\n```', ['developpeur']).relay, null);
+});

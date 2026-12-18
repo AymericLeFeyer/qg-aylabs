@@ -114,3 +114,6 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 ## Agenda et planning (Intendant seul)
 - `moteur/planning.ts` : bloc ```planning``` (place, unplace, move, work, **rdv**), seulement pour l'Intendant (le Diffuseur lit le planning sans y écrire).
 - `rdv` : un rendez-vous dans l'agenda via `POST /api/planning/appointments` de Creator Studio (création seulement), agenda « perso » (`calendar.lefeyer_aymeric_gmail_com`) ou « couple » (`calendar.aymeric_emilie`). Un rendez-vous ne va jamais dans Todo.
+
+## Relais entre agents
+- `moteur/relais.ts` : un agent dont la fiche a `reply.relay` (le Chef de projet → `developpeur`) peut finir sa réponse par un bloc ```relais``` `{agent, demande}`. Le moteur le retire de la réponse et le renvoie au QG, qui lance le collègue sur la même demande avec cette consigne (`server/asks.ts`, étapes « passe la main au Développeur » puis « s’y met dans … »).

@@ -123,16 +123,32 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
       const key = `${ask.id}:${a.id}`;
       inflight.set(key, { agent: a.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
       try {
-        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.id === 'ameliorateur' ? 480_000 : 170_000);
+        const out = await call<{ text: string; cost?: number | null; relay?: { agent: string; demande: string } }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.id === 'ameliorateur' ? 480_000 : 170_000);
         addUsage(a.id, out.cost, ask.id);
-        return { agent: a.id, text: out.text };
+        return { agent: a.id, text: out.text, relay: a === agent ? out.relay : undefined };
       } catch (e) {
         if (a === agent) throw e;
         return { agent: a.id, text: `(${a.name} n’a pas pu répondre : ${(e as Error).message})` };
       } finally { inflight.delete(key); }
     }));
     const answer = answers.length > 1 ? answers.map((x) => `${crew.find((a) => a.id === x.agent)!.name} :\n${x.text}`).join('\n\n') : answers[0]!.text;
-    Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer, answers: answers.length > 1 ? answers : null });
+    Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer, answers: answers.length > 1 ? answers.map(({ agent: x, text }) => ({ agent: x, text })) : null });
+    // l'agent passe la main à un collègue (le Chef de projet au Développeur) : le QG le lance sur la même demande
+    const relay = answers.find((x) => x.agent === agent.id)?.relay;
+    const to = relay && team().agents.find((a) => a.id === relay.agent && a.work && agent.reply?.relay?.includes(a.id));
+    if (relay && to) {
+      const at = new Date().toISOString();
+      try {
+        const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: to.id, name: to.name, role: to.role, text: relay.demande, history }, 120_000);
+        Object.assign(ask, {
+          chosen: to.id, status: 'working',
+          steps: [{ at, agent: agent.id, text: `passe la main au ${to.name}` }, { at, agent: to.id, text: `s’y met dans ${out.repo}` }],
+          answer: `${answer}\n\n${to.name} : je m’y mets dans ${out.repo}. Le Déployeur mettra en ligne juste après ; je te fais signe ici et sur Telegram.`,
+        });
+      } catch (e) {
+        ask.answer = `${answer}\n\n(${to.name} n’a pas pu démarrer : ${(e as Error).message})`;
+      }
+    }
   } else if (m === 'launch') {
     if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);
     await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, 30_000);
