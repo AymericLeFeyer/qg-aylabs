@@ -14,6 +14,7 @@ import { Steps, useWorking } from '@/components/Steps';
 import { useMoteur } from '@/pages/Demander';
 import { Avatar } from '@/components/Avatar';
 import { AgentModal } from '@/components/AgentModal';
+import { StateChip } from '@/components/StateChip';
 import { useTeam } from '@/lib/queries';
 import { iconOf } from '@/lib/icons';
 import { P, T, boxFaces, flat, FloorText, wallMatrix, type Item, type Pt } from '@/lib/iso';
@@ -388,6 +389,9 @@ const savedSim = (): boolean => { try { return localStorage.getItem(SIM_KEY) ===
 
 function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const [picked, setPicked] = useState<string | null>(null);
+  // où était l'agent cliqué (la fiche s'ouvre à côté de lui) ; celui que la souris survole (aperçu)
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const [hover, setHover] = useState<{ id: string; el: Element } | null>(null);
   const [simulate, setSimulate] = useState(savedSim);
   const toggleSim = () => setSimulate((v) => { try { localStorage.setItem(SIM_KEY, v ? '0' : '1'); } catch { /* navigation privée */ } return !v; });
   const { rt, events, deliver, note } = useLab(agents, simulate);
@@ -419,7 +423,8 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const people: Item[] = agents.map((a) => {
     const r = rt[a.id]!;
     const at = where(r, now);
-    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id) || !!doing(a.id)} doing={doing(a.id)} onOpen={() => setPicked(a.id)} /> };
+    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id) || !!doing(a.id)} doing={doing(a.id)} onOpen={(el) => { setAnchor(el.getBoundingClientRect()); setPicked(a.id); setHover(null); }}
+      onHover={(el) => setHover(el ? { id: a.id, el } : null)} /> };
   });
   const scene = [...furniture, ...people].sort((p, q) => p.depth - q.depth);
   const busy = agents.filter((a) => rt[a.id]!.steps.length || rt[a.id]!.hostUntil).length;
@@ -456,7 +461,10 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
       </div>
 
       {picked && agents.find((a) => a.id === picked) && (
-        <AgentModal agent={agents.find((a) => a.id === picked)!} team={team} doing={doing(picked)} onClose={() => setPicked(null)} />
+        <AgentModal agent={agents.find((a) => a.id === picked)!} team={team} doing={doing(picked)} anchor={anchor} onClose={() => setPicked(null)} />
+      )}
+      {hover && hover.id !== picked && agents.find((a) => a.id === hover.id) && (
+        <BotTip agent={agents.find((a) => a.id === hover.id)!} el={hover.el} doing={doing(hover.id)} />
       )}
 
       <LabAsk agents={agents} mobile={mobile} onWorking={setWorking} onRouted={deliver} onNote={note} />
@@ -483,7 +491,7 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
 }
 
 /** Un agent dans le labo : son personnage, son étiquette, sa bulle quand il parle. */
-function Bot({ agent, r, at, onOpen, working, doing }: { agent: Agent; r: Runtime; at: Pt; onOpen: () => void; working?: boolean; doing?: Working }): ReactNode {
+function Bot({ agent, r, at, onOpen, onHover, working, doing }: { agent: Agent; r: Runtime; at: Pt; onOpen: (el: Element) => void; onHover: (el: Element | null) => void; working?: boolean; doing?: Working }): ReactNode {
   // il travaille sur ta demande : bulle « … » à son poste
   const mood: Mood = working && r.mood !== 'walk' ? 'talk' : r.mood;
   const [sx, sy] = P(at.x, at.y);
@@ -493,9 +501,9 @@ function Bot({ agent, r, at, onOpen, working, doing }: { agent: Agent; r: Runtim
   const tagW = label.length * 6.1 + 26;
   const head = r.posture === 'sit' ? -36 : -46;
   return (
-    <g className="labo-bot cursor-pointer" onClick={onOpen} role="button" aria-label={`${agent.name}, ${agent.role}`}
+    <g className="labo-bot cursor-pointer" onClick={(e) => onOpen(e.currentTarget)} role="button" aria-label={`${agent.name}, ${agent.role}`}
+      onPointerEnter={(e) => { if (e.pointerType !== 'touch') onHover(e.currentTarget); }} onPointerLeave={() => onHover(null)}
       transform={`translate(${sx.toFixed(2)} ${sy.toFixed(2)})`}>
-      {doing && <title>{`${agent.name} travaille depuis ${since(doing.since)}${doing.step ? ` : ${doing.step}` : ''}\n« ${doing.text} »`}</title>}
       <g transform={`translate(${-50 * scale * (r.flip ? -1 : 1)} ${-104 * scale}) scale(${r.flip ? -scale : scale} ${scale})`}>
         <CharacterArt color={agent.color} look={agent.look} mood={mood} posture={r.posture} uid={agent.id} />
       </g>
@@ -516,6 +524,55 @@ function Bot({ agent, r, at, onOpen, working, doing }: { agent: Agent; r: Runtim
         </g>
       )}
     </g>
+  );
+}
+
+/** L'aperçu au survol d'un agent : nom, métier, état, et ce qu'il fait s'il travaille. Il suit l'agent qui marche. */
+function BotTip({ agent, el, doing }: { agent: Agent; el: Element; doing?: Working }): ReactNode {
+  const tip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const follow = () => {
+      const r = el.getBoundingClientRect(), t = tip.current;
+      if (t) {
+        const w = t.offsetWidth, h = t.offsetHeight;
+        const below = r.top - h - 10 < 8; // pas la place au-dessus : en dessous
+        const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+        t.style.left = `${left}px`;
+        t.style.top = `${below ? r.bottom + 10 : r.top - h - 10}px`;
+        t.dataset.below = below ? '1' : '';
+        t.style.setProperty('--tip-x', `${r.left + r.width / 2 - left}px`);
+      }
+      raf = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(raf);
+  }, [el]);
+  const Icon = iconOf(agent.id);
+  return (
+    <div ref={tip} role="tooltip" className="bot-tip pointer-events-none fixed z-40 w-64 rounded-xl border border-line bg-panel/95 p-3 shadow-xl backdrop-blur"
+      style={{ left: -9999, top: 0, borderTopColor: agent.color, borderTopWidth: 3 }}>
+      <div className="flex items-center gap-2">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full" style={{ background: agent.color }}><Icon size={15} color="#0b1220" strokeWidth={2.4} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold text-text">{agent.name}</div>
+          <div className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted">{agent.role}</div>
+        </div>
+        <StateChip state={agent.state} />
+      </div>
+      {doing ? (
+        <div className="mt-2 rounded-lg bg-panel-2 px-2.5 py-1.5 text-xs text-text">
+          <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: agent.color }}>
+            <span className="bot-tip-pulse h-1.5 w-1.5 rounded-full" style={{ background: agent.color }} /> Au travail depuis {since(doing.since)}
+          </span>
+          {doing.step && <span className="block text-muted">{doing.step}</span>}
+          <span className="mt-0.5 block line-clamp-2 text-faint">« {doing.text} »</span>
+        </div>
+      ) : agent.phrase ? <p className="mt-2 line-clamp-2 text-xs italic text-muted">« {agent.phrase} »</p>
+        : <p className="mt-2 line-clamp-2 text-xs text-muted">{agent.mission}</p>}
+      <div className="mt-2 text-[10px] uppercase tracking-wide text-faint">Clic pour sa fiche</div>
+      <span className="bot-tip-arrow" style={{ background: agent.color }} />
+    </div>
   );
 }
 

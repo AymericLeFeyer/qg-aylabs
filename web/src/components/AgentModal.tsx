@@ -1,5 +1,7 @@
-// Modale d'un agent (clic sur un personnage du labo) : l'essentiel de sa fiche, et le bouton pour l'ouvrir en détail.
-import { useEffect, useRef } from 'react';
+// Fiche rapide d'un agent (clic sur un personnage du labo) : l'essentiel de sa fiche, et le bouton pour l'ouvrir en détail.
+// Elle s'ouvre à côté de l'agent, sans voile ni flou : le labo reste visible et vivant derrière. Échap ou un clic
+// ailleurs la ferme. Sur téléphone, elle monte du bas de l'écran.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowRight, ExternalLink, Globe } from 'lucide-react';
 import { HudPop } from 'vibe-design';
@@ -9,21 +11,44 @@ import { Avatar } from './Avatar';
 import { StateChip } from './StateChip';
 import { LlmChip, llmOf } from './LlmChip';
 
-export function AgentModal({ agent, team, doing, onClose }: { agent: Agent; team?: Team; doing?: Working; onClose: () => void }) {
+/** Où poser le panneau : à droite de l'agent s'il y a la place, sinon à gauche ; centré sur lui en hauteur, dans l'écran. */
+export function besideOf(anchor: { left: number; right: number; top: number; bottom: number }, size: { w: number; h: number }, view: { w: number; h: number }, gap = 14, margin = 12) {
+  const right = anchor.right + gap;
+  const left = right + size.w <= view.w - margin ? right : Math.max(margin, anchor.left - gap - size.w);
+  const mid = (anchor.top + anchor.bottom) / 2;
+  const top = Math.min(Math.max(margin, mid - size.h / 2), Math.max(margin, view.h - size.h - margin));
+  return { left, top, side: left === right ? 'right' as const : 'left' as const };
+}
+
+const WIDTH = 384;
+
+export function AgentModal({ agent, team, doing, anchor, onClose }: { agent: Agent; team?: Team; doing?: Working; anchor?: DOMRect | null; onClose: () => void }) {
   const navigate = useNavigate();
   const close = useRef(onClose);
   close.current = onClose;
+  const panel = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+    // un clic ailleurs (la scène, un autre agent) la ferme ; le labo reste cliquable
+    const away = (e: PointerEvent) => { if (panel.current && !panel.current.contains(e.target as Node)) close.current(); };
     document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
+    document.addEventListener('pointerdown', away);
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', away); };
   }, []);
+  const docked = !!anchor && window.innerWidth >= 640;
+  useLayoutEffect(() => {
+    if (!docked || !anchor || !panel.current) return setPos(null);
+    const h = panel.current.offsetHeight;
+    setPos(besideOf(anchor, { w: Math.min(WIDTH, window.innerWidth - 24), h }, { w: window.innerWidth, h: window.innerHeight }));
+  }, [docked, anchor, agent.id, !!doing]);
   const tools = agent.grants.map((g) => team?.tools.find((t) => t.id === g.tool)?.name ?? g.tool);
   const colleagues = (agent.with ?? []).map((id) => team?.agents.find((a) => a.id === id)?.name).filter(Boolean);
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} aria-modal="true" className="w-full max-w-md">
-        <HudPop title={agent.role} color={agent.color} icon={iconOf(agent.id)} onClose={onClose} className="w-full max-h-[85vh] overflow-y-auto">
+    <div ref={panel} role="dialog" aria-label={agent.name}
+      className={docked ? 'agent-pop fixed z-50' : 'agent-pop fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md'}
+      style={docked ? { width: Math.min(WIDTH, window.innerWidth - 24), left: pos?.left ?? -9999, top: pos?.top ?? 0, visibility: pos ? 'visible' : 'hidden' } : undefined}>
+        <HudPop title={agent.role} color={agent.color} icon={iconOf(agent.id)} onClose={onClose} className="w-full max-h-[80vh] overflow-y-auto shadow-2xl">
           <div className="flex items-start gap-3">
             <Avatar agent={agent} size={64} />
             <div className="min-w-0 flex-1">
@@ -53,7 +78,6 @@ export function AgentModal({ agent, team, doing, onClose }: { agent: Agent; team
             <button type="button" className="btn btn-primary" onClick={() => navigate(`/agents/${agent.id}`)} autoFocus>Voir la fiche complète <ArrowRight size={14} /></button>
           </div>
         </HudPop>
-      </div>
     </div>
   );
 }

@@ -51,6 +51,14 @@
 .chr-sit.chr-talk .chr-arm-r { transform-origin: 84px 58px; transform-box: view-box; animation: chr-wave 0.42s ease-in-out infinite alternate; }
 .labo-bot:hover .labo-tag { filter: brightness(1.12); }
 .labo-bot:focus-visible { outline: none; }
+/* aperçu au survol d'un agent, et sa fiche ouverte à côté de lui */
+.bot-tip { animation: bot-tip-in .14s ease-out; }
+.bot-tip-arrow { position: absolute; left: calc(var(--tip-x, 50%) - 5px); bottom: -5px; width: 10px; height: 10px; transform: rotate(45deg); border-radius: 2px; }
+.bot-tip[data-below='1'] .bot-tip-arrow { bottom: auto; top: -6px; }
+.bot-tip-pulse { animation: labo-dot 1s infinite; }
+.agent-pop { animation: bot-tip-in .16s ease-out; }
+@keyframes bot-tip-in { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bot-tip, .agent-pop { animation: none; } }
 .labo-dot { animation: labo-dot 1s infinite; transform-box: fill-box; transform-origin: center; }
 .labo-zzz { animation: labo-zzz 2.6s ease-in-out infinite; }
 .labo-screen { animation: labo-screen 4s ease-in-out infinite; }
