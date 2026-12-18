@@ -633,6 +633,8 @@ async function qgSure(p: string, body: unknown, tries = 40): Promise<void> {
   }
 }
 const busyRepos = new Set<string>();
+const commitExists = (dir: string, sha: string) => new Promise<boolean>((resolve) =>
+  execFile('git', ['-C', dir, 'merge-base', '--is-ancestor', sha, 'HEAD'], { timeout: 10_000 }, (e) => resolve(!e)));
 
 async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask: string; agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ repo: string; why: string }> {
   const agent = AGENTS.find((a) => a.id === id);
@@ -680,6 +682,8 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
       const report = readReport(out.text, new Set(backlog.tasks.map((t) => t.id)));
       if (!out.commits.length) report.done = [];
+      // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
+      for (const a of report.already) if (await commitExists(path.join(GIT, repo), a.commit) && !report.done.includes(a.id)) report.done.push(a.id);
       const { done: ticked, check } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name));
       out.text = stripReport(out.text);
       if (ticked.length) out.text += `\n\nÀ valider dans Projets (regarde, puis passe-les en fait) : ${ticked.join(' · ')}.`;

@@ -214,13 +214,15 @@ S'il te manque une information pour finir une tâche (un choix, un accès, une p
 À la toute fin de ton compte rendu, une ligne par tâche prise, exactement sous l'une de ces formes :
 TACHE_FAITE: <id>
 TACHE_A_VERIFIER: <id> | <ce qui reste et tes questions pour Aymeric, en une ou deux phrases>
-(id = celui entre crochets ci-dessus). Une tâche que tu n'as pas touchée : pas de ligne.`;
+TACHE_DEJA_FAITE: <id> | <hash du commit déjà sur main qui la fait>
+(id = celui entre crochets ci-dessus). Une tâche déjà faite par un commit précédent : vérifie-le dans le code, puis la ligne
+TACHE_DEJA_FAITE avec ce commit (elle passe à valider sans nouveau commit). Une tâche que tu n'as pas touchée : pas de ligne.`;
 }
 
-export interface Report { done: string[]; check: { id: string; text: string }[] }
+export interface Report { done: string[]; check: { id: string; text: string }[]; already: { id: string; commit: string }[] }
 /** Ce que le Développeur dit avoir fait, parmi les tâches qu'on lui a données. */
 export function readReport(report: string, given: Set<string>): Report {
-  const out: Report = { done: [], check: [] };
+  const out: Report = { done: [], check: [], already: [] };
   const clean = (s: string) => s.trim().replace(/^\[|\]$/g, '');
   for (const m of report.matchAll(/^\s*TACHE_FAITE\s*:\s*(.+)$/gim)) {
     const id = clean(m[1]!);
@@ -230,10 +232,15 @@ export function readReport(report: string, given: Set<string>): Report {
     const id = clean(m[1]!), text = m[2]!.trim();
     if (given.has(id) && text && !out.done.includes(id) && !out.check.some((c) => c.id === id)) out.check.push({ id, text: text.slice(0, 4000) });
   }
+  const taken = (id: string) => out.done.includes(id) || out.check.some((c) => c.id === id) || out.already.some((a) => a.id === id);
+  for (const m of report.matchAll(/^\s*TACHE_DEJA_FAITE\s*:\s*([^|\n]+)\|\s*`?([0-9a-f]{7,40})`?/gim)) {
+    const id = clean(m[1]!);
+    if (given.has(id) && !taken(id)) out.already.push({ id, commit: m[2]!.toLowerCase() });
+  }
   return out;
 }
 /** Le compte rendu, sans ces lignes. */
-export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER)\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER|DEJA_FAITE)\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 
 const patch = (id: string, body: unknown) => projets<ProjetItem>('PATCH', `/api/items/${encodeURIComponent(id)}`, body);
 /** Le Développeur les prend : « en cours ». */

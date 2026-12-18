@@ -272,8 +272,10 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   assert.deepEqual(actions.update, [{ id: 't1', status: 'fait' }]);
   assert.ok(actions.skipped.length >= 2, 'projet inconnu et élément introuvable signalés');
   const r = readReport('Fait.\nTACHE_FAITE: [t1]\nTACHE_FAITE: t9\nTACHE_A_VERIFIER: t2 | Quelle couleur ?\nTACHE_A_VERIFIER: t1 | doublon', new Set(['t1', 't2']));
-  assert.deepEqual(r, { done: ['t1'], check: [{ id: 't2', text: 'Quelle couleur ?' }] });
-  assert.equal(stripReport('Fait.\n\nTACHE_FAITE: t1\nTACHE_A_VERIFIER: t2 | x'), 'Fait.');
+  assert.deepEqual(r, { done: ['t1'], check: [{ id: 't2', text: 'Quelle couleur ?' }], already: [] });
+  const old = readReport('Déjà là.\nTACHE_DEJA_FAITE: t1 | `2D5E387`\nTACHE_DEJA_FAITE: t2 | aucun\nTACHE_DEJA_FAITE: t9 | abcdef1', new Set(['t1', 't2']));
+  assert.deepEqual(old.already, [{ id: 't1', commit: '2d5e387' }], 'un vrai hash, une tâche donnée');
+  assert.equal(stripReport('Fait.\n\nTACHE_FAITE: t1\nTACHE_A_VERIFIER: t2 | x\nTACHE_DEJA_FAITE: t3 | abc1234'), 'Fait.');
   // une story et ses tâches dans le même bloc : rangées par ref
   const two = parseProjetActions('```projets\n{"add":[{"projectId":"qg-aylabs","title":"Tâche A","parentId":"s9"},{"projectId":"qg-aylabs","kind":"story","ref":"s9","title":"Proxmox"},{"projectId":"todo","title":"Ailleurs","parentId":"s9"}]}\n```', new Set(['qg-aylabs', 'todo']), items);
   assert.equal(two.actions.add[1]!.ref, 's9');
