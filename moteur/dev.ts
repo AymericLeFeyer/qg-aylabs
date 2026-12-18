@@ -162,7 +162,9 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
     });
   });
 
-  const commits = (await git(cwd, 'log', '--format=%h %s', `${start}..HEAD`).catch(() => '')).split('\n').filter(Boolean);
+  let commits = (await git(cwd, 'log', '--format=%h %s', `${start}..HEAD`).catch(() => '')).split('\n').filter(Boolean);
+  // un travail précédent coupé entre son commit et ship (moteur redémarré) : ses commits attendent sur le Mac, on les met en ligne
+  if (!commits.length) commits = (await git(cwd, 'log', '--format=%h %s', '@{u}..HEAD').catch(() => '')).split('\n').filter(Boolean);
   if (!commits.length) {
     d.log(`développeur ${o.repo} : aucun commit`);
     return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost };
