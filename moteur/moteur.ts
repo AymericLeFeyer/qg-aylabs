@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { SESSION_TITLE, startBeat, track } from './actifs.ts';
-import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, notedTitles, readNoted } from './ameliorateur.ts';
+import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
@@ -268,7 +268,8 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
   let planning: PlanningKnown | null = null;
   if (agent.reply.actions === 'todo') {
     for (const { c, tasks } of raw) {
-      if (!c.url.includes('/api/planning/board')) continue;
+      // seul l'Intendant organise le planning et pose les rendez-vous ; les autres (Diffuseur) le lisent seulement
+      if (!c.url.includes('/api/planning/board') || agent.id !== 'intendant') continue;
       try { planning = knownFrom(JSON.parse(tasks)); } catch { /* page illisible */ }
     }
   }
@@ -331,7 +332,7 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     const p = parsePlanningActions(rest, planning);
     rest = p.text;
     const a = p.actions;
-    if (a.place.length || a.unplace.length || a.move.length || a.work.length) moved = await runPlanning(studioCall, a, planning);
+    if (a.place.length || a.unplace.length || a.move.length || a.work.length || a.rdv.length) moved = await runPlanning(studioCall, a, planning);
   }
   const { text: answer, actions } = parseActions(rest, new Set(open.keys()));
   const added: NewTask[] = [], completed: string[] = [], failed: string[] = [];
@@ -401,6 +402,35 @@ if (telegram && /^\d{2}:\d{2}$/.test(SOIR)) {
       .catch((e: Error) => console.log(`${new Date().toISOString()} récap de l’Améliorateur : ${e.message}`))
       .finally(() => actif.done());
   }, 60_000);
+}
+// la ronde de l'Améliorateur : toutes les heures de 8 h à 22 h, s'il y a eu de nouveaux échanges, il les relit et
+// propose ses améliorations dans Projets (Telegram seulement s'il a fait noter quelque chose)
+if (process.env.AMELIORATEUR_RONDE !== 'off') {
+  const seenFile = path.join(CACHE, 'ameliorateur-vu.txt');
+  let busy = false;
+  setInterval(async () => {
+    const hour = +new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).slice(11, 13);
+    if (busy || hour < 8 || hour >= 22) return;
+    const since = fs.existsSync(seenFile) ? fs.readFileSync(seenFile, 'utf8').trim() : new Date(Date.now() - 3600_000).toISOString();
+    if (Date.now() - Date.parse(since) < 55 * 60_000) return;
+    busy = true;
+    try {
+      const res = await fetch(`${QG_URL}/api/asks`, { headers: { ...auth, accept: 'application/json' } });
+      if (!res.ok) return;
+      const fresh = newSince(await res.json() as Ask[], since);
+      fs.mkdirSync(CACHE, { recursive: true });
+      fs.writeFileSync(seenFile, new Date().toISOString());
+      if (!fresh.length) return;
+      const a = AGENTS.find((x) => x.id === AMELIORATEUR)!;
+      const actif = track({ agent: a.id, text: 'ronde', step: `relit ${fresh.length} échange${fresh.length > 1 ? 's' : ''}` });
+      const r = await reply({ agent: a.id, name: a.name, role: a.role, text: roundAsk(since, fresh.length) }).finally(() => actif.done());
+      const noted = notedTitles(r.text);
+      console.log(`${new Date().toISOString()} ronde de l’Améliorateur : ${fresh.length} échanges, ${noted.length} suggestions`);
+      if (noted.length && telegram) await telegram.notify(`Suggestions d’amélioration (dans Projets) :\n${r.text}`.slice(0, 3500), a.id);
+    } catch (e) {
+      console.log(`${new Date().toISOString()} ronde de l’Améliorateur : ${(e as Error).message}`);
+    } finally { busy = false; }
+  }, 5 * 60_000).unref();
 }
 if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(`${text}\n\nDis « répare » et le Mécano s’en occupe.`, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 async function notify({ text }: { text: string }) {

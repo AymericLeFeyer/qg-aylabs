@@ -7,7 +7,11 @@ import { STUDIO } from './script.ts';
 export interface PlaceTask { todoId: string; date: string; startTime: string; minutes: number }
 export interface MoveSlot { slotId: string; date: string; startTime: string; endTime: string }
 export interface PlaceItem { itemId: string; date: string; startTime: string; minutes?: number }
-export interface PlanningActions { place: PlaceTask[]; unplace: string[]; move: MoveSlot[]; work: PlaceItem[] }
+/** Un rendez-vous à poser dans l'agenda : « perso » (ton agenda Google), « couple » (Aymeric & Émilie). */
+export interface Appointment { summary: string; date: string; startTime: string; endTime: string; calendar: 'perso' | 'couple'; description?: string }
+export interface PlanningActions { place: PlaceTask[]; unplace: string[]; move: MoveSlot[]; work: PlaceItem[]; rdv: Appointment[] }
+/** Les agendas où un rendez-vous peut aller (Creator Studio refuse les autres). */
+export const AGENDAS: Record<Appointment['calendar'], string> = { perso: 'calendar.lefeyer_aymeric_gmail_com', couple: 'calendar.aymeric_emilie' };
 
 /** Ce que le planning lu juste avant contient : seulement ces id sont acceptés. */
 export interface PlanningKnown {
@@ -24,12 +28,17 @@ Tu peux organiser la journée d'Aymeric dans le planning de Creator Studio, uniq
 - unplace : retirer l'heure d'une tâche (elle reste sous son jour).
 - move : déplacer un créneau de travail pas encore fait (son id) : date, startTime et endTime.
 - work : poser un créneau sur une ligne de la pile de travail (son id) : date, startTime, minutes.
+- rdv : poser un RENDEZ-VOUS dans son agenda (resto, appel, rendez-vous médical, sortie : à une heure fixe, avec
+  quelqu'un ou ailleurs) : summary, date, startTime, endTime (1 h si rien n'est dit), calendar « perso » (par défaut)
+  ou « couple » (ce qu'il fait avec Émilie), description facultative. Un rendez-vous va dans l'agenda, PAS dans Todo :
+  Todo, c'est pour les choses à faire. Un rendez-vous posé ne se retire qu'à la main : vérifie la date et l'heure.
 Respecte les rendez-vous de l'agenda et les heures de travail ; ne fais pas se chevaucher les blocs. Termine ta réponse par :
 \`\`\`planning
 {"place": [{"todoId": "<id>", "date": "2026-12-18", "startTime": "15:00", "minutes": 60}],
  "unplace": ["<id>"],
  "move": [{"slotId": "<id>", "date": "2026-12-18", "startTime": "14:00", "endTime": "16:00"}],
- "work": [{"itemId": "<id>", "date": "2026-12-18", "startTime": "14:00", "minutes": 180}]}
+ "work": [{"itemId": "<id>", "date": "2026-12-18", "startTime": "14:00", "minutes": 180}],
+ "rdv": [{"summary": "Resto avec Tristan et Jérôme", "date": "2026-12-18", "startTime": "19:30", "endTime": "21:30", "calendar": "perso"}]}
 \`\`\`
 Heures au format HH:MM, heure de Paris. Ne supprime jamais rien. N'annonce jamais toi-même le résultat :
 le QG confirme sous ta réponse ce que Creator Studio a vraiment accepté. Dis seulement ce que tu proposes.`;
@@ -53,7 +62,7 @@ export function knownFrom(board: unknown): PlanningKnown {
 
 /** Sépare la réponse de son bloc de planning, et ne garde que des actions valides sur des id lus juste avant. */
 export function parsePlanningActions(raw: string, known: PlanningKnown): { text: string; actions: PlanningActions } {
-  const actions: PlanningActions = { place: [], unplace: [], move: [], work: [] };
+  const actions: PlanningActions = { place: [], unplace: [], move: [], work: [], rdv: [] };
   const m = /```planning\s*([\s\S]*?)```/i.exec(raw);
   const text = raw.replace(/```planning\s*[\s\S]*?```/gi, '').trim();
   if (!m) return { text, actions };
@@ -81,6 +90,13 @@ export function parsePlanningActions(raw: string, known: PlanningKnown): { text:
     const n = mins(x.minutes, 5, 720);
     if (n) p.minutes = n;
     actions.work.push(p);
+  }
+  for (const x of list(o.rdv).slice(0, 5)) {
+    const summary = typeof x.summary === 'string' ? x.summary.trim().slice(0, 200) : '';
+    const cal = x.calendar === 'couple' ? 'couple' : 'perso';
+    if (!summary || typeof x.date !== 'string' || !DATE.test(x.date)) continue;
+    if (typeof x.startTime !== 'string' || !TIME.test(x.startTime) || typeof x.endTime !== 'string' || !TIME.test(x.endTime) || toMin(x.endTime) <= toMin(x.startTime)) continue;
+    actions.rdv.push({ summary, date: x.date, startTime: x.startTime, endTime: x.endTime, calendar: cal, ...(typeof x.description === 'string' && x.description.trim() ? { description: x.description.trim().slice(0, 1000) } : {}) });
   }
   return { text, actions };
 }
@@ -127,6 +143,10 @@ export async function runPlanning(call: StudioCall, a: PlanningActions, known: P
     const label = known.items.get(w.itemId)!;
     await attempt(`Planning : ${label}, le ${w.date} à ${w.startTime}${w.minutes ? ` (${w.minutes} min)` : ''}`, label,
       () => call('POST', '/api/planning/slots', { itemId: w.itemId, date: w.date, startTime: w.startTime, ...(w.minutes ? { minutes: w.minutes } : {}) }));
+  }
+  for (const r of a.rdv) {
+    await attempt(`Agenda ${r.calendar === 'couple' ? 'Aymeric & Émilie' : 'perso'} : ${r.summary}, le ${r.date} de ${r.startTime} à ${r.endTime}`, r.summary,
+      () => call('POST', '/api/planning/appointments', { summary: r.summary, date: r.date, startTime: r.startTime, endTime: r.endTime, calendarId: AGENDAS[r.calendar], ...(r.description ? { description: r.description } : {}) }));
   }
   return lines.join('\n');
 }

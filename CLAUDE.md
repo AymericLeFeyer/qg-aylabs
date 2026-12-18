@@ -103,9 +103,14 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 ## L'Améliorateur (tes retours sur l'équipe)
 - `ameliorateur` (infra, Opus) répond avec le contexte spécial `echanges:` (`moteur/ameliorateur.ts` : tous les échanges du jour lus à `/api/asks`, et au moins les 5 derniers presque entiers, sans les siens) plus `projets:`. Il lit les 5 derniers échanges de la conversation (les autres agents : 3 ; la mémoire de Telegram et du labo en garde 5).
 - Ses actions `projets` passent par le Chef de projet : bulle `chef-projet` pendant l'écriture, compte rendu « Le Chef de projet : … », titres notés gardés dans `~/Library/Caches/qg-aylabs/ameliorateur-taches.json`.
+- Ronde de lui-même (`AMELIORATEUR_RONDE`, `off` pour couper) : toutes les heures de 8 h à 22 h, s'il y a eu de nouveaux échanges terminés depuis la dernière (`ameliorateur-vu.txt` dans le cache), il les relit et fait noter ses suggestions ; Telegram seulement s'il a fait noter quelque chose.
 - Récap du soir à `AMELIORATEUR_SOIR` (22:00 par défaut, `off` pour couper) sur Telegram : ce qu'il a fait noter, l'analyse de la journée, ses idées dans la story « Suggestions d'amélioration » (projet QG AyLabs).
 
 ## Le Chef de projet (appli Projets) et « dépile les tâches »
 - `chef-projet` (business, Sonnet) répond avec le contexte spécial `projets:` (projets + stories + tâches ouvertes de https://projects.lefeyer.fr, `PROJETS_URL`) et les actions `projets` (`moteur/projets.ts` : bloc ```projets``` add / update, validé, jamais de suppression ; une tâche datée part dans Todo, c'est l'appli Projets qui s'en charge).
 - Dépiler : une demande au Développeur qui parle de tâches (`WANTS_TASKS`) reçoit les tâches ouvertes du projet du dépôt (projet dont `folder` = `~/Git/<repo>`). Il termine par `TACHES_FAITES: <id>, …` ; s'il y a eu un commit, le moteur passe ces tâches « fait » dans Projets (étapes « Chef de projet » dans le labo et le journal).
 - Bureau : salle business, à côté du Comptable et de l'Analyste.
+
+## Agenda et planning (Intendant seul)
+- `moteur/planning.ts` : bloc ```planning``` (place, unplace, move, work, **rdv**), seulement pour l'Intendant (le Diffuseur lit le planning sans y écrire).
+- `rdv` : un rendez-vous dans l'agenda via `POST /api/planning/appointments` de Creator Studio (création seulement), agenda « perso » (`calendar.lefeyer_aymeric_gmail_com`) ou « couple » (`calendar.aymeric_emilie`). Un rendez-vous ne va jamais dans Todo.

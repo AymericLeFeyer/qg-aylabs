@@ -35,7 +35,7 @@ test('les appels partent vers les bonnes routes et la confirmation dit ce qui a 
   };
   const out = await runPlanning(call, {
     place: [{ todoId: 't1', date: '2026-12-18', startTime: '12:00', minutes: 30 }], unplace: ['t2'],
-    move: [{ slotId: 's1', date: '2026-12-18', startTime: '14:00', endTime: '16:00' }], work: [{ itemId: 'i1', date: '2026-12-18', startTime: '14:00', minutes: 180 }],
+    move: [{ slotId: 's1', date: '2026-12-18', startTime: '14:00', endTime: '16:00' }], work: [{ itemId: 'i1', date: '2026-12-18', startTime: '14:00', minutes: 180 }], rdv: [],
   }, known);
   assert.deepEqual(calls.map(([m, p]) => `${m} ${p}`), [
     'PUT /api/planning/todo-tasks/t1/placement', 'DELETE /api/planning/todo-tasks/t2/placement',

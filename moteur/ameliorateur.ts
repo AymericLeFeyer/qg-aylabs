@@ -58,6 +58,19 @@ export function addNoted(file: string, titles: string[], now = new Date()): void
 export const notedTitles = (report: string): string[] =>
   [...report.matchAll(/^✓ (?:Tâche|Story) notée[^:]*: (.+?)(?: \(pour le .*\))?$/gm)].map((m) => m[1]!.trim());
 
+/** Les échanges arrivés depuis sa dernière ronde (pas les siens, seulement ceux qui sont terminés). */
+export function newSince(asks: Ask[], since: string): Ask[] {
+  return asks.filter((a) => a.at > since && (a.chosen ?? a.agent) !== AMELIORATEUR && (a.status === 'answered' || a.status === 'error'));
+}
+
+/** La demande de sa ronde de la journée : relire ce qui vient de se passer et proposer, sans qu'on le lui demande. */
+export function roundAsk(since: string, count: number): string {
+  return `Ta ronde, sans que je le demande : relis les ${count} échange${count > 1 ? 's' : ''} arrivé${count > 1 ? 's' : ''} depuis ${paris(since).slice(11, 16)} (dans « Les échanges »), en gardant en tête tout ce qui s'est passé aujourd'hui.
+Cherche ce qui freine ou fait perdre du temps à Aymeric : mauvais agent, réponse à côté ou trop longue, action pas faite ou faite au mauvais endroit, accès qui manque, aller-retour inutile, erreur, consigne pas suivie, et aussi ce qui pourrait aller plus vite ou plus loin (un agent qui pourrait faire plus, une étape à automatiser).
+Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par le Chef de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (description : le constat avec l'heure de l'échange, ce qui aurait été mieux, la correction proposée). Pas de doublon avec une tâche déjà ouverte : s'il y en a une, n'en crée pas.
+Ta réponse part sur Telegram seulement si tu fais noter quelque chose : alors une ligne par suggestion, très court. Si rien ne vaut le coup, réponds seulement « RAS ».`;
+}
+
 /** La demande du récap du soir, avec ce qu'il a fait noter aujourd'hui. */
 export function eveningAsk(noted: Noted[], now = new Date()): string {
   const day = paris(now.toISOString()).slice(0, 10);

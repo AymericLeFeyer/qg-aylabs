@@ -378,7 +378,7 @@ export const AGENTS: AgentDef[] = [
     id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'perso', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
-    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), organise ce planning (place tes tâches Todo à une heure, déplace ou pose des créneaux de travail), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
+    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), pose tes rendez-vous dans ton agenda (resto, appel, médecin), organise ton planning (place tes tâches Todo à une heure, déplace ou pose des créneaux de travail), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
     grants: [
       { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, modifier, cocher ; jamais supprimer' },
       { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'ton agenda ; organise le planning (heure des tâches Todo, créneaux de travail ; jamais supprimer) ; produits reçus sans vidéo' },
@@ -395,7 +395,7 @@ export const AGENTS: AgentDef[] = [
     ], actions: 'todo' },
     running: 'demande',
     schedules: [{ label: 'Point du matin', when: 'chaque jour à 9 h sur Telegram : le programme du jour et une chose qui traîne' }],
-    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; organise ton planning dans Creator Studio ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
+    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; pose tes rendez-vous dans ton agenda et organise ton planning dans Creator Studio ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
   },
   {
     id: 'veilleur', name: 'Veilleur', role: 'Ronde de l’infra', kind: 'agent', team: 'infra', color: '#7bd88f',
@@ -497,7 +497,7 @@ export const AGENTS: AgentDef[] = [
     id: 'ameliorateur', name: 'Améliorateur', role: 'Tes retours sur l’équipe', kind: 'agent', team: 'infra', color: '#38bdf8',
     look: { glasses: { kind: 'rondes', color: '#0f172a' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#7dd3fc' }, neck: { kind: 'echarpe', color: '#f59e0b' }, shoes: '#1f2937' },
     llm: 'claude-opus', internet: false,
-    mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par le Chef de projet. Chaque soir, il fait le récap de ce qu’il a fait noter, analyse toute la journée et propose ses idées dans la story « Suggestions d’amélioration ».',
+    mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par le Chef de projet. De lui-même, toutes les heures, il relit les nouveaux échanges, repère les freins et te propose des améliorations dans la story « Suggestions d’amélioration » ; chaque soir, récap et analyse de toute la journée.',
     grants: [
       { tool: 'qg-aylabs', access: 'lecture', via: 'api', note: 'tous les échanges avec les agents, les 5 derniers en entier' },
       { tool: 'projets', access: 'ecriture', via: 'api', note: 'par le Chef de projet : ajoute des tâches au QG ; jamais de suppression' },
@@ -507,7 +507,10 @@ export const AGENTS: AgentDef[] = [
       { label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' },
     ], actions: 'projets' },
     running: 'demande',
-    schedules: [{ label: 'Récap du soir', when: 'chaque jour à 22 h sur Telegram : ce qu’il a fait noter, l’analyse de la journée, ses suggestions' }],
+    schedules: [
+      { label: 'Ronde', when: 'toutes les heures de 8 h à 22 h, s’il y a eu des échanges : suggestions dans Projets, un mot sur Telegram s’il en a fait noter' },
+      { label: 'Récap du soir', when: 'chaque jour à 22 h sur Telegram : ce qu’il a fait noter, l’analyse de la journée, ses suggestions' },
+    ],
     today: 'Répond sur Telegram, dans « Demander » et dans le labo à tes retours sur les agents ; fait noter les corrections par le Chef de projet ; récap et analyse chaque soir à 22 h.',
     with: ['chef-projet', 'standard', 'developpeur'],
   },

@@ -383,3 +383,24 @@ test('Un lancement qui échoue reste dans la demande', async () => {
   assert.equal(getAsk('g1')!.status, 'error');
   assert.ok(getAsk('g1')!.error);
 });
+
+test('Planning : un rendez-vous valide part dans l’agenda perso ou couple, jamais ailleurs', async () => {
+  const { parsePlanningActions, runPlanning, AGENDAS } = await import('../moteur/planning.ts');
+  const known = { tasks: new Map(), slots: new Map(), items: new Map() };
+  const raw = 'Je le pose.\n```planning\n{"rdv": [{"summary": "Resto", "date": "2026-12-18", "startTime": "19:30", "endTime": "21:30"}, {"summary": "Ciné", "date": "2026-12-19", "startTime": "21:00", "endTime": "20:00", "calendar": "couple"}, {"summary": "Dîner", "date": "2026-12-19", "startTime": "20:00", "endTime": "22:00", "calendar": "couple"}]}\n```';
+  const { text, actions } = parsePlanningActions(raw, known);
+  assert.equal(text, 'Je le pose.');
+  assert.deepEqual(actions.rdv.map((r) => [r.summary, r.calendar]), [['Resto', 'perso'], ['Dîner', 'couple']]);
+  const calls: unknown[] = [];
+  const out = await runPlanning(async (m, p, b) => { calls.push([m, p, (b as { calendarId: string }).calendarId]); return {}; }, actions, known);
+  assert.deepEqual(calls[0], ['POST', '/api/planning/appointments', AGENDAS.perso]);
+  assert.match(out, /Agenda perso : Resto, le 2026-12-18 de 19:30 à 21:30/);
+});
+
+test('Améliorateur : sa ronde ne relit que les échanges terminés arrivés depuis, pas les siens', async () => {
+  const { newSince } = await import('../moteur/ameliorateur.ts');
+  const ask = (id: string, at: string, agent: string, status: 'answered' | 'error' | 'working') => ({ id, at, text: id, agent, chosen: agent, why: '', others: [], also: [], status, via: 'qg' as const });
+  const list = [ask('vieux', '2026-12-18T08:00:00Z', 'intendant', 'answered'), ask('ok', '2026-12-18T10:00:00Z', 'intendant', 'answered'),
+    ask('err', '2026-12-18T10:05:00Z', 'developpeur', 'error'), ask('encours', '2026-12-18T10:06:00Z', 'developpeur', 'working'), ask('lui', '2026-12-18T10:07:00Z', 'ameliorateur', 'answered')];
+  assert.deepEqual(newSince(list, '2026-12-18T09:00:00Z').map((a) => a.id), ['ok', 'err']);
+});

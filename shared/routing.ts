@@ -36,6 +36,8 @@ ${directory}${learned}
 
 Modifier une appli d'Aymeric (son code, son interface, une page, un bouton, un texte, le labo et ses meubles, l'annuaire, le QG lui-même) : c'est le developpeur, même si l'appli appartient au domaine d'un autre agent (« dans la salle des serveurs du labo il y a une bibliothèque, enlève-la », « ajoute un bouton export dans Health », « corrige la faute sur la page d'accueil de Todo »). Une panne ou un service du homelab à redémarrer : le mecano. Une question sur des données (tâches, recettes, chiffres) : l'agent du domaine.
 
+Ton agenda, tes rendez-vous (resto, appel, médecin) et l'organisation de ta journée ou de ton planning vont à l'Intendant SEUL : n'ajoute pas le Diffuseur, qui ne s'occupe que des sorties de la chaîne (vidéos, shorts, posts).
+Dans "why", ne promets que ce que l'agent sait vraiment faire d'après sa fiche ; n'invente pas d'accès qu'il n'a pas.
 Une demande peut concerner plusieurs agents (« ce soir on mange quoi, et rappelle-moi d'acheter du pain » : le Cuisinier et l'Intendant) : "agent" prend la partie principale, "also" les autres, chacun pour sa partie (2 au plus). Si un seul agent suffit, "also" est vide : n'en ajoute pas pour rien.
 
 Réponds uniquement par un objet JSON, sans texte autour :
