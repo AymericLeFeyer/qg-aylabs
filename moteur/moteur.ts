@@ -30,6 +30,7 @@ import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
 import { expandUrl } from './context.ts';
 import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
+import { PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
 import { startVeille } from './veille.ts';
 import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
@@ -263,6 +264,14 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
     if (!c.url.startsWith(PEOPLE_URL + '/api/contacts')) continue;
     try { for (const x of JSON.parse(body) as { id: number; nom: string }[]) peopleNames.set(x.id, x.nom); } catch { /* page illisible */ }
   }
+  // le planning de Creator Studio lu juste avant (id des tâches, créneaux, lignes de la pile), pour l'organiser
+  let planning: PlanningKnown | null = null;
+  if (agent.reply.actions === 'todo') {
+    for (const { c, tasks } of raw) {
+      if (!c.url.includes('/api/planning/board')) continue;
+      try { planning = knownFrom(JSON.parse(tasks)); } catch { /* page illisible */ }
+    }
+  }
   const system = `${rules}
 
 ## Cette fois
@@ -272,7 +281,7 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   if (agent.reply.actions === 'script') {
     const { text: answer, actions } = parseScriptActions(out.text);
@@ -317,6 +326,13 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     rest = p.text;
     if (p.actions.add.length || p.actions.update.length) visits = await runPeople(people, p.actions, peopleNames);
   }
+  let moved = '';
+  if (planning) {
+    const p = parsePlanningActions(rest, planning);
+    rest = p.text;
+    const a = p.actions;
+    if (a.place.length || a.unplace.length || a.move.length || a.work.length) moved = await runPlanning(studioCall, a, planning);
+  }
   const { text: answer, actions } = parseActions(rest, new Set(open.keys()));
   const added: NewTask[] = [], completed: string[] = [], failed: string[] = [];
   for (const t of actions.add) {
@@ -332,7 +348,7 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     try { await todo('POST', `/api/tasks/${encodeURIComponent(tid)}/complete`); completed.push(open.get(tid) ?? tid); } catch (e) { failed.push(`${open.get(tid) ?? tid} (${(e as Error).message})`); }
   }
   const done = confirmation(added, completed, failed, day.iso, updated);
-  return { text: [answer, done, visits].filter(Boolean).join('\n\n'), cost: out.cost };
+  return { text: [answer, done, visits, moved].filter(Boolean).join('\n\n'), cost: out.cost };
 }
 
 // --- Telegram ---

@@ -25,7 +25,7 @@ const PLANNING = {
 
 /** L'agenda de la semaine tel que le planning de Creator Studio le montre : agenda (Home Assistant), créneaux de travail posés, tâches Todo, lives. */
 const AGENDA = {
-  label: 'Ton agenda des 7 prochains jours (planning de Creator Studio, heures de Paris) : rendez-vous de ton calendrier, créneaux de travail posés sur les vidéos (fait = approuvé), tâches Todo du jour (avec leur heure si elles sont placées), lives, heures de travail',
+  label: 'Ton agenda des 7 prochains jours (planning de Creator Studio, heures de Paris) : rendez-vous de ton calendrier, créneaux de travail posés sur les vidéos (fait = approuvé), tâches Todo du jour (avec leur heure si elles sont placées), lives, heures de travail, pile de travail des vidéos ; les id servent à modifier le planning',
   url: 'https://aylabs-creator-studio.lefeyer.fr/api/planning/board?from={today}&to={in:6}&today={today}',
   pick: (d: any) => {
     const hm = (m: number | null | undefined) => (m == null ? undefined : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
@@ -35,12 +35,12 @@ const AGENDA = {
         date: j.date,
         heuresDeTravail: (j.windows ?? []).map((w: any) => `${hm(w.start)}-${hm(w.end)}`),
         agenda: (j.events ?? []).map((e: any) => (e.allDay ? `toute la journée : ${e.summary}` : `${hm(e.start)}-${hm(e.end)} ${e.summary}`)),
-        creneaux: (j.slots ?? []).map((c: any) => `${c.startTime ?? 'sans heure'}${c.endTime ? `-${c.endTime}` : ''} ${c.stepName ?? c.label} (${c.productionTitle})${c.done ? ' — fait' : ''}`),
-        taches: (j.tasks ?? []).map((t: any) => `${t.placement ? `${t.placement.startTime ?? ''} ` : ''}${t.title}${t.duration ? ` (${t.duration} min)` : ''}${t.overdue ? ' — en retard' : ''}${t.done ? ' — faite' : ''}`),
+        creneaux: (j.slots ?? []).map((c: any) => ({ id: c.id, quand: `${c.startTime ?? 'sans heure'}${c.endTime ? `-${c.endTime}` : ''}`, quoi: `${c.stepName ?? c.label} (${c.productionTitle})`, fait: c.done || undefined })),
+        taches: (j.tasks ?? []).map((t: any) => ({ id: t.id, titre: t.title, heure: t.placement ? `${t.placement.startTime} (${t.placement.minutes} min)` : 'pas encore placée', duree: t.duration ?? undefined, echeance: t.dueDate, enRetard: t.overdue || undefined, faite: t.done || undefined })),
         lives: (j.lives ?? []).length ? j.lives.map((l: any) => l.title ?? l.name) : undefined,
       })),
       pileDeTravail: (d.items ?? []).filter((i: any) => i.status !== 'done').slice(0, 15)
-        .map((i: any) => `${i.label} (${i.productionTitle}) : ${i.plannedMinutes ?? '?'} min prévues, ${i.scheduledMinutes ?? 0} posées${i.plannedDate ? `, sortie ${i.plannedDate}` : ''}`),
+        .map((i: any) => ({ id: i.id, quoi: `${i.label} (${i.productionTitle})`, minutesPrevues: i.plannedMinutes, minutesPosees: i.scheduledMinutes ?? 0, sortie: i.plannedDate ?? undefined })),
     };
   },
 };
@@ -378,10 +378,10 @@ export const AGENTS: AgentDef[] = [
     id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'perso', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
-    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
+    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), organise ce planning (place tes tâches Todo à une heure, déplace ou pose des créneaux de travail), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
     grants: [
       { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, modifier, cocher ; jamais supprimer' },
-      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'ton agenda (planning : calendrier, créneaux, tâches) et produits reçus sans vidéo' },
+      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'ton agenda ; organise le planning (heure des tâches Todo, créneaux de travail ; jamais supprimer) ; produits reçus sans vidéo' },
       { tool: 'people', access: 'ecriture', via: 'api', note: 'lit tes proches (visites, anniversaires, notes) ; note et modifie des visites ; jamais supprimer' },
     ],
     reply: { context: [
@@ -395,7 +395,7 @@ export const AGENTS: AgentDef[] = [
     ], actions: 'todo' },
     running: 'demande',
     schedules: [{ label: 'Point du matin', when: 'chaque jour à 9 h sur Telegram : le programme du jour et une chose qui traîne' }],
-    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
+    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; organise ton planning dans Creator Studio ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
   },
   {
     id: 'veilleur', name: 'Veilleur', role: 'Ronde de l’infra', kind: 'agent', team: 'infra', color: '#7bd88f',
