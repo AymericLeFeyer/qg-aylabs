@@ -95,6 +95,7 @@ export const TOOLS: Tool[] = [
   { id: 'plex', name: 'Plex', what: 'films et séries de la maison (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
   { id: 'radarr', name: 'Radarr', what: 'films à venir et téléchargements (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
   { id: 'sonarr', name: 'Sonarr', what: 'séries, épisodes à venir et téléchargements (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
+  { id: 'proxmox', name: 'Proxmox', what: 'hyperviseur du homelab : nœud, VM, LXC, stockage (token en lecture seule, docs/proxmox.md)', where: 'ailleurs', mcp: 'non' },
   { id: 'github', name: 'GitHub', what: 'dépôts et pipelines de release', where: 'cloud', mcp: 'non' },
   { id: 'qg-aylabs', name: 'QG AyLabs', what: 'cette page : l’annuaire de l’équipe', where: 'homelab', repo: 'qg-aylabs', mcp: 'prevu' },
 ];

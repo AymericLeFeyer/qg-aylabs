@@ -412,3 +412,14 @@ test('Relais : seul un collègue permis est suivi, avec sa demande', async () =>
   assert.equal(parseRelay(raw, []).relay, null);
   assert.equal(parseRelay('```relais\n{"agent": "developpeur", "demande": ""}\n```', ['developpeur']).relay, null);
 });
+
+import { proxmoxConfig } from '../moteur/proxmox.ts';
+
+test('Proxmox : éteint sans token, token et empreinte vérifiés', () => {
+  assert.equal(proxmoxConfig({}), null);
+  assert.equal(proxmoxConfig({ PROXMOX_URL: 'https://pve:8006' }), null);
+  const cfg = proxmoxConfig({ PROXMOX_URL: 'https://pve:8006/api2/json/', PROXMOX_TOKEN: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666', PROXMOX_FINGERPRINT: 'ab:cd:ef:01' });
+  assert.deepEqual(cfg, { url: 'https://pve:8006', token: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666', fingerprint: 'AB:CD:EF:01' });
+  assert.throws(() => proxmoxConfig({ PROXMOX_URL: 'http://pve:8006', PROXMOX_TOKEN: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666' }), /https/);
+  assert.throws(() => proxmoxConfig({ PROXMOX_URL: 'https://pve:8006', PROXMOX_TOKEN: 'root:motdepasse' }), /PROXMOX_TOKEN/);
+});
