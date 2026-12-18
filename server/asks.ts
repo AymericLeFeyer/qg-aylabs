@@ -13,7 +13,7 @@ import type { Ask, AskCard, Turn, Working } from '../shared/types.ts';
 const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
 const HISTORY = z.array(z.object({
   text: z.string().max(4000), answer: z.string().max(8000), agent: z.string().max(60).nullable(), at: z.string().max(40),
-})).max(3).optional();
+})).max(5).optional();
 const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).optional(), history: HISTORY };
 
 /** La conversation du labo et de « Demander » (Telegram garde la sienne) : les 3 derniers échanges répondus, 12 h au plus. */
