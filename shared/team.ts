@@ -406,13 +406,15 @@ export const AGENTS: AgentDef[] = [
     grants: [
       { tool: 'dockhand', access: 'lecture', via: 'api' },
       { tool: 'mac-admin', access: 'lecture', via: 'api' },
+      { tool: 'proxmox', access: 'lecture', via: 'api', note: 'token en lecture seule ; éteint tant qu’il n’est pas réglé sur le Mac' },
     ],
-    schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante ou si un service du Mac s’arrête' }],
+    schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante, si un service du Mac s’arrête, ou si Proxmox va mal (nœud, VM/LXC arrêtée, stockage ou RAM pleins)' }],
     reply: { context: [
       { label: 'Conteneurs du homelab (Dockhand)', url: 'http://192.168.68.87:3000/api/containers?env=1',
         pick: (d: any) => d.map((c: any) => ({ nom: c.name, etat: c.state, statut: c.status, sante: c.health, redemarrages: c.restartCount })) },
       { label: 'Services du Mac (Mac admin)', url: 'http://127.0.0.1:8090/api/services',
         pick: (d: any) => d.map((s: any) => ({ nom: s.name, etat: s.status, repond: s.health?.ok ?? null })) },
+      { label: 'Proxmox (nœuds, VM, LXC, stockage ; ram/disque/plein en %)', url: 'proxmox:' },
     ] },
     running: 'autonome',
     today: 'Fait sa ronde toutes les 10 min (moteur du Mac) et t’écrit sur Telegram si quelque chose tombe ; répond aussi à « tout va bien ? ».',

@@ -423,3 +423,25 @@ test('Proxmox : éteint sans token, token et empreinte vérifiés', () => {
   assert.throws(() => proxmoxConfig({ PROXMOX_URL: 'http://pve:8006', PROXMOX_TOKEN: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666' }), /https/);
   assert.throws(() => proxmoxConfig({ PROXMOX_URL: 'https://pve:8006', PROXMOX_TOKEN: 'root:motdepasse' }), /PROXMOX_TOKEN/);
 });
+
+import { proxmoxProblems, proxmoxSummary, type PveResource } from '../moteur/proxmox.ts';
+
+test('Veilleur : la ronde voit Proxmox (nœud, VM/LXC, stockage) et dit quand c’est rétabli', () => {
+  const G = 1024 ** 3;
+  const res: PveResource[] = [
+    { id: 'node/pve', type: 'node', node: 'pve', status: 'online', mem: 15 * G, maxmem: 16 * G, disk: 10 * G, maxdisk: 100 * G, cpu: 0.12 },
+    { id: 'qemu/100', type: 'qemu', vmid: 100, name: 'web', node: 'pve', status: 'running' },
+    { id: 'lxc/101', type: 'lxc', vmid: 101, name: 'test', node: 'pve', status: 'stopped' },
+    { id: 'lxc/102', type: 'lxc', vmid: 102, name: 'jouet', node: 'pve', status: 'stopped' },
+    { id: 'qemu/9000', type: 'qemu', vmid: 9000, name: 'modele', node: 'pve', status: 'stopped', template: 1 },
+    { id: 'storage/pve/local-lvm', type: 'storage', storage: 'local-lvm', node: 'pve', status: 'available', disk: 95, maxdisk: 100 },
+  ];
+  const p = proxmoxProblems(res, new Set(['jouet']));
+  assert.deepEqual([...p.keys()], ['pve:node/pve:ram', 'pve:lxc/101', 'pve:storage/pve/local-lvm:full']);
+  assert.equal(p.get('pve:lxc/101'), 'LXC 101 (test) est arrêtée (stopped)');
+  assert.ok(proxmoxProblems(null).has('pve'));
+  assert.match(message(Object.fromEntries(p), new Map()) ?? '', /Rétabli :\n• Proxmox pve : mémoire presque pleine\n• LXC 101 \(test\)\n• Stockage Proxmox local-lvm sur pve : presque plein$/);
+  const s = proxmoxSummary(res);
+  assert.equal(s.invites.length, 3);
+  assert.deepEqual(s.noeuds[0], { nom: 'pve', etat: 'online', cpu: 12, ram: 94, disque: 10, allumeDepuisHeures: null });
+});

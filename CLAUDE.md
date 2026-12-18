@@ -58,6 +58,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - `reply.context[].url` accepte `{today}`, `{in:N}`, `{ago:N}`, `{yearStart}` et `mealie:/api/…` (Mealie de Bonap, `MEALIE_URL` / `MEALIE_TOKEN` dans le `.env` du Mac) ; `pick` réduit la réponse avant de la donner au modèle (exécuté sur le Mac).
 - Tous en lecture seule. Le Diffuseur ne publie jamais : la publication reste dans Creator Studio.
 - Ronde du Veilleur (`moteur/veille.ts`) : toutes les 10 min, Dockhand + Mac admin ; un message Telegram seulement quand un souci apparaît ou se règle (état gardé dans `~/Library/Caches/qg-aylabs/veille.json`). `VEILLE=off` pour la couper.
+- Proxmox (`moteur/proxmox.ts`, `docs/proxmox.md`) : token API en lecture seule (`PROXMOX_URL`, `PROXMOX_TOKEN`,
+  `PROXMOX_FINGERPRINT` dans le `.env` du Mac), éteint tant qu'il manque. La ronde du Veilleur y ajoute nœud, VM/LXC
+  arrêtées (sauf `PROXMOX_IGNORE`), stockage et RAM/disque à 90 % ; contexte spécial `proxmox:` quand on lui parle.
 - Encore proposés : Vidéothécaire (Plex/Radarr/Sonarr introuvables sur le homelab) et Interprète (pas de synthèse vocale installée).
 
 ## Conversation, modifications, Mécano

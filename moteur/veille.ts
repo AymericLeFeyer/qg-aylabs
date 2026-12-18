@@ -1,8 +1,9 @@
-// La ronde du Veilleur : toutes les 10 minutes, regarde le homelab (Dockhand) et le Mac (Mac admin),
+// La ronde du Veilleur : toutes les 10 minutes, regarde le homelab (Dockhand, et Proxmox s'il est branché) et le Mac (Mac admin),
 // et écrit sur Telegram seulement quand quelque chose tombe ou se rétablit.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { ignoredGuests, proxmoxConfig, proxmoxGet, proxmoxProblems, type ProxmoxConfig, type PveResource } from './proxmox.ts';
 
 export interface Container { name: string; state: string; health?: string | null; restartCount?: number }
 export interface Service { id: string; name: string; status: string; health?: { ok?: boolean } | null }
@@ -27,7 +28,7 @@ export function problems(containers: Container[] | null, services: Service[] | n
 /** Le message à envoyer quand l'état change, ou null s'il n'y a rien de neuf. */
 export function message(before: Record<string, string>, now: Map<string, string>): string | null {
   const fresh = [...now].filter(([k]) => !(k in before)).map(([, v]) => `• ${v}`);
-  const healed = Object.entries(before).filter(([k]) => !now.has(k)).map(([, v]) => `• ${v.replace(/ (est arrêté|redémarre en boucle|tourne mais ne va pas bien|ne répond (plus|pas)).*$/, '')}`);
+  const healed = Object.entries(before).filter(([k]) => !now.has(k)).map(([, v]) => `• ${v.replace(/ (est arrêté|redémarre en boucle|tourne mais ne va pas bien|ne répond (plus|pas)|indisponible|\(\d+ %\)).*$/, '')}`);
   if (!fresh.length && !healed.length) return null;
   return [
     ...(fresh.length ? ['⚠️ Ça ne va pas :', ...fresh] : []),
@@ -49,8 +50,12 @@ async function json<T>(url: string): Promise<T | null> {
 export function startVeille(send: (text: string) => Promise<unknown>, log: (s: string) => void, everyMs = 10 * 60_000) {
   let before: Record<string, string> = {};
   try { before = JSON.parse(readFileSync(STATE, 'utf8')); } catch { /* première ronde */ }
+  // Proxmox, si son token en lecture seule est réglé sur le Mac (docs/proxmox.md) ; sinon la ronde fait sans
+  let pve: ProxmoxConfig | null = null;
+  try { pve = proxmoxConfig(); } catch (e) { log(`veille : Proxmox ignoré (${(e as Error).message})`); }
   const round = async () => {
     const now = problems(await json<Container[]>(DOCKHAND), await json<Service[]>(MAC_ADMIN));
+    if (pve) for (const [k, v] of proxmoxProblems(await proxmoxGet<PveResource[]>(pve, '/cluster/resources').catch(() => null), ignoredGuests())) now.set(k, v);
     const text = message(before, now);
     if (!text) return;
     try {

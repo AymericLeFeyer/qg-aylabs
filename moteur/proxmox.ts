@@ -48,3 +48,58 @@ export function proxmoxGet<T>(cfg: ProxmoxConfig, path: string, timeoutMs = 15_0
     req.end();
   });
 }
+
+/** Une ligne de `/cluster/resources` (nœuds, VM, LXC, stockages). */
+export interface PveResource {
+  id: string; type: string; node?: string; name?: string; vmid?: number; status?: string; template?: number;
+  storage?: string; cpu?: number; maxcpu?: number; mem?: number; maxmem?: number; disk?: number; maxdisk?: number; uptime?: number;
+}
+
+const pct = (a?: number, b?: number) => (b ? Math.round(((a ?? 0) / b) * 100) : null);
+const FULL = 90;
+const guestName = (r: PveResource) => `${r.type === 'lxc' ? 'LXC' : 'VM'} ${r.vmid}${r.name ? ` (${r.name})` : ''}`;
+/** PROXMOX_IGNORE : VM ou LXC arrêtées exprès (numéros ou noms, séparés par des virgules), que le Veilleur ne signale pas. */
+export const ignoredGuests = (env: Record<string, string | undefined> = process.env) =>
+  new Set((env.PROXMOX_IGNORE || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+
+/** Ce qui ne va pas sur Proxmox, une ligne par souci, clés stables (même forme que la ronde du Veilleur). null = injoignable. */
+export function proxmoxProblems(res: PveResource[] | null, ignore: Set<string> = new Set()): Map<string, string> {
+  const out = new Map<string, string>();
+  if (res === null) { out.set('pve', 'Proxmox ne répond pas'); return out; }
+  for (const r of res) {
+    if (r.type === 'node') {
+      const n = r.node ?? r.id;
+      if (r.status !== 'online') { out.set(`pve:${r.id}`, `Proxmox ${n} ne répond plus (${r.status ?? 'inconnu'})`); continue; }
+      const ram = pct(r.mem, r.maxmem), disk = pct(r.disk, r.maxdisk);
+      if (ram !== null && ram >= FULL) out.set(`pve:${r.id}:ram`, `Proxmox ${n} : mémoire presque pleine (${ram} %)`);
+      if (disk !== null && disk >= FULL) out.set(`pve:${r.id}:disk`, `Proxmox ${n} : disque système presque plein (${disk} %)`);
+    } else if (r.type === 'storage') {
+      const s = `${r.storage ?? r.id} sur ${r.node ?? '?'}`;
+      if (r.status !== 'available') out.set(`pve:${r.id}`, `Stockage Proxmox ${s} indisponible (${r.status ?? 'inconnu'})`);
+      else { const used = pct(r.disk, r.maxdisk); if (used !== null && used >= FULL) out.set(`pve:${r.id}:full`, `Stockage Proxmox ${s} : presque plein (${used} %)`); }
+    } else if ((r.type === 'qemu' || r.type === 'lxc') && !r.template) {
+      if (ignore.has(String(r.vmid)) || (r.name && ignore.has(r.name.toLowerCase()))) continue;
+      if (r.status !== 'running') out.set(`pve:${r.id}`, `${guestName(r)} est arrêtée (${r.status ?? 'inconnu'})`);
+    }
+  }
+  return out;
+}
+
+/** L'état de Proxmox, réduit pour être lu par un agent. */
+export function proxmoxSummary(res: PveResource[]) {
+  return {
+    noeuds: res.filter((r) => r.type === 'node').map((r) => ({ nom: r.node ?? r.id, etat: r.status, cpu: r.cpu !== undefined ? Math.round(r.cpu * 100) : null, ram: pct(r.mem, r.maxmem), disque: pct(r.disk, r.maxdisk), allumeDepuisHeures: r.uptime ? Math.round(r.uptime / 3600) : null })),
+    invites: res.filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template).map((r) => ({ id: r.vmid, type: r.type === 'lxc' ? 'LXC' : 'VM', nom: r.name ?? null, noeud: r.node, etat: r.status, cpu: r.cpu !== undefined ? Math.round(r.cpu * 100) : null, ram: pct(r.mem, r.maxmem), disque: pct(r.disk, r.maxdisk) })),
+    stockage: res.filter((r) => r.type === 'storage').map((r) => ({ nom: r.storage ?? r.id, noeud: r.node, etat: r.status, plein: pct(r.disk, r.maxdisk) })),
+  };
+}
+
+/** Ce que lit le Veilleur quand on lui parle. */
+export async function proxmoxBrief(): Promise<string> {
+  let cfg: ProxmoxConfig | null;
+  try { cfg = proxmoxConfig(); } catch (e) { return `Proxmox mal réglé sur le Mac : ${(e as Error).message}`; }
+  if (!cfg) return 'Proxmox n’est pas encore branché (token en lecture seule à créer : docs/proxmox.md).';
+  const res = await proxmoxGet<PveResource[]>(cfg, '/cluster/resources').catch((e: Error) => e);
+  if (res instanceof Error) return `Proxmox illisible : ${res.message}`;
+  return JSON.stringify(proxmoxSummary(res));
+}
