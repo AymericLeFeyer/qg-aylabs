@@ -8,7 +8,7 @@ import { addUsage, choices, getAsk, recentAsks, saveAsk, usageSince } from './db
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
 import { ROUTER_MODEL, fresh, parseRouting, routingPrompt } from '../shared/routing.ts';
-import type { Ask, AskCard, Turn, Working } from '../shared/types.ts';
+import type { Ask, AskCard, Chantier, Turn, Working } from '../shared/types.ts';
 
 const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
 const HISTORY = z.array(z.object({
@@ -29,6 +29,12 @@ export function webHistory(except?: string): Turn[] {
 
 /** Ce que le moteur du Mac voit tourner (processus vivants), avec l'heure de son dernier envoi. */
 let reported: { at: number; list: Working[] } = { at: 0, list: [] };
+/** Les sessions Claude Code actives dans ~/Git, envoyées par le moteur toutes les 20 s (oubliées après 90 s). */
+let chantiersRecus: { at: number; list: Chantier[] } = { at: 0, list: [] };
+export function chantiersEnCours(now = Date.now()): { moteur: boolean; list: Chantier[] } {
+  const frais = now - chantiersRecus.at < 90_000;
+  return { moteur: frais, list: frais ? chantiersRecus.list : [] };
+}
 export function reportWorking(list: Working[], now = Date.now()): void { reported = { at: now, list }; }
 
 /** Les réponses en train de s'écrire (en mémoire : un redémarrage du serveur les oublie, elles aussi). */
@@ -190,6 +196,7 @@ export const notify = (text: string) => call<{ sent: boolean }>('notify', { text
 route('GET', '/api/moteur', () => status());
 route('GET', '/api/asks', () => recentAsks());
 route('GET', '/api/working', () => working());
+route('GET', '/api/chantiers', () => chantiersEnCours());
 
 /** Ce qu'a consommé chaque agent : ce mois-ci et le mois dernier (estimation en dollars, équivalent API). */
 route('GET', '/api/usage', () => {
@@ -239,6 +246,12 @@ export async function moteurRoute(method: string, pathname: string, body: Record
     const W = z.object({ agent: z.string().max(60), ask: z.string().max(64), text: z.string().max(300), step: z.string().max(300).nullable(), since: z.string().max(40) });
     const { list } = fields({ list: z.array(W).max(50) }, body);
     reportWorking(list ?? []);
+    return { ok: true };
+  }
+  if (method === 'POST' && pathname === '/api/moteur/chantiers') {
+    const C = z.object({ dossier: z.string().max(300), depot: z.string().max(120), session: z.string().max(64), depuis: z.number().min(0).max(86400), quoi: z.string().max(200) });
+    const { list } = fields({ list: z.array(C).max(30) }, body);
+    chantiersRecus = { at: Date.now(), list: list ?? [] };
     return { ok: true };
   }
   const st = /^\/api\/moteur\/asks\/([\w-]{1,64})\/step$/.exec(pathname);

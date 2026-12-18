@@ -40,10 +40,29 @@ export function sessions(agents: { id: string; name: string }[]): Promise<Actif[
   }));
 }
 
-/** Tout ce qui tourne : les travaux inscrits (et l'agent qui a pris le relais), puis les sessions. */
+/**
+ * Les travaux des applis du Mac (Montage Studio…) : chacune envoie sa liste complète sur le serveur local du moteur
+ * (`moteur/local.ts`) tant qu'un agent y travaille ; une liste non renouvelée depuis 60 s est oubliée (appli fermée).
+ */
+const externes = new Map<string, { at: number; list: Actif[] }>();
+export interface ActifExterne { agent: string; ask?: string; text?: string; step?: string | null; since?: string }
+export function reportExterne(source: string, list: ActifExterne[], now = Date.now()): void {
+  const prev = externes.get(source)?.list ?? [];
+  const at = new Date(now).toISOString();
+  externes.set(source, { at: now, list: list.map((a) => ({
+    agent: a.agent, ask: a.ask ?? '', text: (a.text ?? '').slice(0, 160), step: a.step ? a.step.slice(0, 200) : null,
+    since: a.since ?? prev.find((p) => p.agent === a.agent)?.since ?? at,
+  })) });
+}
+function externesVivants(now = Date.now()): Actif[] {
+  for (const [k, v] of externes) if (now - v.at > 60_000) externes.delete(k);
+  return [...externes.values()].flatMap((v) => v.list);
+}
+
+/** Tout ce qui tourne : les travaux inscrits (et l'agent qui a pris le relais), les applis du Mac, puis les sessions. */
 export async function snapshot(agents: { id: string; name: string }[]): Promise<Actif[]> {
   const jobs = [...live.values()].flatMap(({ by, ...a }) => (by ? [a, { ...a, agent: by }] : [a]));
-  return [...jobs, ...(await sessions(agents))];
+  return [...jobs, ...externesVivants(), ...(await sessions(agents))];
 }
 
 /** Envoie la liste au QG dès qu'elle change, et au moins toutes les 20 s (le QG l'oublie au bout de 45 s). */

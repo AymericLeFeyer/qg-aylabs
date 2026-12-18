@@ -121,3 +121,12 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 
 ## Relais entre agents
 - `moteur/relais.ts` : un agent dont la fiche a `reply.relay` (le Chef de projet → `developpeur`) peut finir sa réponse par un bloc ```relais``` `{agent, demande}`. Le moteur le retire de la réponse et le renvoie au QG, qui lance le collègue sur la même demande avec cette consigne (`server/asks.ts`, étapes « passe la main au Développeur » puis « s’y met dans … »).
+
+## Qui travaille, et les applis du Mac
+- `moteur/chantiers.ts` : les sessions Claude Code actives dans ~/Git (journal `~/.claude/projects/*/*.jsonl` modifié il y a
+  moins de 3 min, dossier lu dans le journal). Le moteur l'envoie toutes les 20 s (`POST /api/moteur/chantiers`) ; le labo
+  l'affiche (bouton marteau, « En ce moment », `GET /api/chantiers`). En ligne de commande : `~/.claude/bin/qui-travaille
+  ~/Git/qg-aylabs` (sort en 1 si quelqu'un y travaille) : **à lancer avant de modifier le QG ou de redémarrer le moteur**.
+- `moteur/local.ts` : serveur du moteur sur **127.0.0.1:3290** (`MOTEUR_LOCAL_PORT`), jamais exposé. Les applis du Mac
+  (Montage Studio) y envoient `POST /actifs {source, list}` (bulles du labo, liste oubliée après 60 s sans nouvelle) et
+  `POST /notify {text, from}` (Telegram, avec la tête de l'agent).

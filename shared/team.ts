@@ -154,7 +154,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'nas', access: 'lecture', via: 'fichiers' },
       { tool: 'creator-studio', access: 'lecture', via: 'mcp' },
     ],
-    memory: REMOTION, today: 'Sessions Claude Code dans aylabs-remotion (Montage Studio).', running: 'session',
+    memory: REMOTION, today: 'Montage Studio (workflow guidé, ~/Git/aylabs-remotion/montage) : il prépare, dérushe et habille la timeline DaVinci, puis passe la main à l’Animateur. Sa bulle s’allume quand il y travaille.', running: 'session',
     with: ['animations'],
   },
   {
@@ -167,7 +167,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'remotion', access: 'ecriture', via: 'fichiers' },
       { tool: 'nas', access: 'lecture', via: 'fichiers' },
     ],
-    memory: REMOTION, today: 'Sessions Claude Code dans aylabs-remotion.', running: 'session',
+    memory: REMOTION, today: 'Montage Studio, après le dérush validé : propose les animations, tu coches, il les fabrique en preset Tech.', running: 'session',
     with: ['montage'],
   },
   // ─── Vidéo, dans Creator Studio ───

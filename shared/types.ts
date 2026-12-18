@@ -183,6 +183,9 @@ export interface ReplyContext {
 
 /** Un échange récent sur Telegram : la conversation suit d'un message à l'autre (3 derniers). */
 /** Un agent au travail en ce moment, d'où que vienne la demande (labo, « Demander », fiche, Telegram). */
+/** Une session Claude Code active dans un dépôt de ~/Git (lue par le moteur du Mac). */
+export interface Chantier { dossier: string; depot: string; session: string; depuis: number; quoi: string }
+
 export interface Working { agent: string; ask: string; text: string; step: string | null; since: string }
 
 export interface Turn { text: string; answer: string; agent: string | null; at: string }

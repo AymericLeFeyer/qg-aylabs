@@ -20,6 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { SESSION_TITLE, startBeat, track } from './actifs.ts';
+import { startLocal } from './local.ts';
+import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
@@ -619,6 +621,10 @@ async function connect() {
 
 // Qui travaille vraiment (travaux en cours, sessions Terminal) : envoyé au QG pour les bulles du labo
 startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/moteur/working', { list }));
+// les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
+startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+// qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
+setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
 
 // Reconnexion sans fin : redéploiement du QG, Mac qui sort de veille, coupure réseau.
 let delay = 1000;

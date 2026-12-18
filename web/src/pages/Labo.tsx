@@ -5,9 +5,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2, Maximize2, MessageSquareText, Minimize2, Pause, Play, ScrollText, Send, X } from 'lucide-react';
+import { Hammer, Loader2, Maximize2, MessageSquareText, Minimize2, Pause, Play, ScrollText, Send, X } from 'lucide-react';
 import { Notice, Empty, cx, useMedia } from 'vibe-design';
-import { exists, type Agent, type Ask, type Team, type Working } from '@shared/types';
+import { exists, type Agent, type Ask, type Chantier, type Team, type Working } from '@shared/types';
 import { api } from '@/lib/api';
 import { Composer } from '@/components/Composer';
 import { Steps, useWorking } from '@/components/Steps';
@@ -404,6 +404,14 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [journal, setJournal] = useState(false);
+  // les sessions Claude Code actives dans ~/Git (toi en session, le Développeur, Montage Studio…), lues par le moteur
+  const [chantiersOuvert, setChantiersOuvert] = useState(false);
+  const { data: enCours } = useQuery({ queryKey: ['chantiers'], queryFn: () => api<{ moteur: boolean; list: Chantier[] }>('/api/chantiers'), refetchInterval: 15000 });
+  const parDepot = useMemo(() => {
+    const m = new Map<string, Chantier[]>();
+    for (const c of enCours?.list ?? []) m.set(c.depot, [...(m.get(c.depot) ?? []), c]);
+    return [...m.entries()];
+  }, [enCours]);
   const mobile = useMedia(MOBILE);
   const scroller = useRef<HTMLDivElement>(null);
   // sur téléphone : on arrive au milieu du labo (l'allée, la salle de réunion)
@@ -455,6 +463,9 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
             className={cx('btn gap-1.5 !px-2.5', simulate && 'btn-primary')} title="Les agents se lèvent, se parlent, vont au café (simulé)">
             {simulate ? <Pause size={14} /> : <Play size={14} />} Simulation
           </button>
+          <button type="button" className={cx('btn gap-1.5 !px-2', chantiersOuvert && 'btn-primary')} onClick={() => setChantiersOuvert((o) => !o)} title="Qui travaille en ce moment, et dans quel dépôt">
+            <Hammer size={15} />{parDepot.length > 0 && <span className="num text-xs">{parDepot.length}</span>}
+          </button>
           <button type="button" className={cx('btn !px-2', journal && 'btn-primary')} onClick={() => setJournal((j) => !j)} title="Journal du labo"><ScrollText size={15} /></button>
           <button type="button" className="btn !px-2" onClick={toggleFull} title={full ? 'Quitter le plein écran' : 'Plein écran'}>{full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
         </div>
@@ -468,6 +479,26 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
       )}
 
       <LabAsk agents={agents} mobile={mobile} onWorking={setWorking} onRouted={deliver} onNote={note} />
+
+      {chantiersOuvert && (
+        <aside className={cx('absolute right-4 top-20 w-80 max-w-[calc(100%-2rem)] rounded-xl bg-panel/90 p-3 shadow-lg backdrop-blur')}>
+          <div className="mb-2 flex items-center justify-between"><span className="label">En ce moment</span>
+            <button type="button" className="text-muted hover:text-text" onClick={() => setChantiersOuvert(false)} aria-label="Fermer"><X size={14} /></button></div>
+          {!enCours?.moteur ? <p className="text-sm text-muted">Le moteur du Mac ne répond pas : impossible de savoir.</p>
+            : parDepot.length === 0 ? <p className="text-sm text-muted">Personne ne travaille dans tes dépôts.</p> : (
+            <ul className="flex flex-col gap-2 text-sm">
+              {parDepot.map(([depot, list]) => (
+                <li key={depot}>
+                  <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-good" /><span className="font-semibold text-text">{depot}</span>
+                    <span className="ml-auto text-xs text-muted">{list.length > 1 ? `${list.length} sessions` : '1 session'}</span></div>
+                  {list.map((c) => c.quoi && <p key={c.session} className="ml-4 line-clamp-1 text-xs text-muted">« {c.quoi} »</p>)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-[11px] text-faint">Sessions Claude Code actives ces 3 dernières minutes (Terminal, appli Claude, Développeur, Montage Studio).</p>
+        </aside>
+      )}
 
       {journal && (
         <aside className={cx('absolute right-4 w-72 max-w-[calc(100%-2rem)] rounded-xl bg-panel/90 p-3 shadow-lg backdrop-blur', mobile ? 'bottom-24' : 'bottom-4')}>
