@@ -1,6 +1,7 @@
 // L'Améliorateur : il relit tous les échanges d'Aymeric avec les agents (labo, « Demander », Telegram), prend ses
 // retours (« j'aurais préféré que… ») et les fait noter en tâches par le Chef de projet. Chaque soir, il fait le récap
 // de ce qu'il a fait noter et analyse la journée ; ses idées vont dans la story « Suggestions d'amélioration ».
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ask } from '../shared/types.ts';
@@ -41,6 +42,24 @@ export function exchangesBrief(asks: Ask[], names: Map<string, string>, now = ne
   let size = 0;
   for (const b of blocks.reverse()) { if (size + b.length > budget) break; out.unshift(b); size += b.length; }
   return `${out.length < blocks.length ? `(${blocks.length - out.length} échanges plus anciens omis)\n\n` : ''}${out.join('\n\n')}`;
+}
+
+/**
+ * Ce qui a changé ces 2 derniers jours dans les applis (les commits de ~/Git) : pour ne pas proposer ce qui vient
+ * d'être fait, et juger si un souci d'avant est déjà corrigé.
+ */
+export function recentChanges(root: string, days = 2): string {
+  const out: string[] = [];
+  for (const d of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!d.isDirectory() || d.name.startsWith('.') || !fs.existsSync(path.join(root, d.name, '.git'))) continue;
+    try {
+      const log = execFileSync('git', ['log', `--since=${days} days ago`, '--format=%ad %s', '--date=format:%d/%m %H:%M'], { cwd: path.join(root, d.name), encoding: 'utf8', timeout: 5000 }).trim();
+      // les mises à jour automatiques de données (aylabs-fetcher…) ne disent rien du flow
+      const lines = log.split('\n').filter((l) => !/\bdata\(|update data|chore\(deps\)/i.test(l));
+      if (lines.length) out.push(`## ${d.name}\n${lines.slice(0, 30).map((l) => `- ${l.slice(0, 220)}`).join('\n')}`);
+    } catch { /* dépôt illisible */ }
+  }
+  return out.join('\n\n') || 'Aucun changement ces 2 derniers jours.';
 }
 
 /** Les tâches qu'il a fait noter, pour son récap du soir. */

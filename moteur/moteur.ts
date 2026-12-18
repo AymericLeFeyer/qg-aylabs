@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { SESSION_TITLE, startBeat, track } from './actifs.ts';
-import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, roundAsk } from './ameliorateur.ts';
+import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
@@ -223,6 +223,7 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
       const b = exchangesBrief(await res.json() as Ask[], new Map(AGENTS.map((a) => [a.id, a.name])));
       return { c, body: b, tasks: '' };
     }
+    if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
     if (c.url.startsWith('file:')) {
       const b = fs.readFileSync(expandHome(c.url.slice('file:'.length)), 'utf8');

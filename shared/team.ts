@@ -505,6 +505,7 @@ export const AGENTS: AgentDef[] = [
     reply: { context: [
       { label: 'Les échanges d’Aymeric avec les agents : tous ceux du jour, et au moins les 5 derniers en entier (heure de Paris)', url: 'echanges:' },
       { label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' },
+      { label: 'Ce qui a changé dans les applis ces 2 derniers jours (commits) : ne propose pas ce qui vient d’être fait', url: 'changements:' },
     ], actions: 'projets' },
     running: 'demande',
     schedules: [
