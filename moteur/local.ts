@@ -3,13 +3,14 @@
 //   POST /actifs  {source, list:[{agent, text, step}]}  la liste complète de cette appli (vide = plus personne)
 //   POST /notify  {text, from?}                          un message Telegram (from = id de l'agent qui parle)
 //   GET  /chantiers                                      les sessions Claude Code actives dans ~/Git (moteur/chantiers.ts)
+//   POST /journal  {daily?, theme?}                      le Journaliste écrit l'édition maintenant (réponse tout de suite, Telegram à la fin)
 import http from 'node:http';
 import { reportExterne, type ActifExterne } from './actifs.ts';
 import { chantiers } from './chantiers.ts';
 
 export const LOCAL_PORT = Number(process.env.MOTEUR_LOCAL_PORT || 3290);
 
-export function startLocal(opts: { notify: ((text: string, from?: string) => Promise<unknown>) | null; log: (m: string) => void }): void {
+export function startLocal(opts: { notify: ((text: string, from?: string) => Promise<unknown>) | null; journal?: (o: { daily?: boolean; theme?: string | null }) => Promise<string>; log: (m: string) => void }): void {
   const server = http.createServer((req, res) => {
     const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
     let raw = '';
@@ -31,6 +32,14 @@ export function startLocal(opts: { notify: ((text: string, from?: string) => Pro
           if (!opts.notify) return send(503, { error: 'Telegram n’est pas réglé sur le moteur' });
           await opts.notify(text, typeof body.from === 'string' ? body.from : undefined);
           return send(200, { sent: true });
+        }
+        if (req.method === 'POST' && req.url === '/journal' && opts.journal) {
+          const o: { daily?: boolean; theme?: string | null } = {};
+          if (typeof body.daily === 'boolean') o.daily = body.daily;
+          if (typeof body.theme === 'string' && /^[a-z0-9-]{1,40}$/.test(body.theme)) o.theme = body.theme;
+          if (body.theme === null) o.theme = null;
+          void opts.journal(o).then((t) => opts.log(`Journaliste (à la main) : ${t.split('\n')[0]}`), (e: Error) => opts.log(`Journaliste (à la main) : ${e.message}`));
+          return send(202, { started: true });
         }
         send(404, { error: 'inconnu' });
       } catch (e) { send(500, { error: (e as Error).message }); }

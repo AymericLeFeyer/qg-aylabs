@@ -72,6 +72,7 @@ export const TOOLS: Tool[] = [
   { id: 'health', name: 'Health', what: 'bague, sorties, sommeil, alimentation, poids', where: 'homelab', probe: { host: 'homelab', port: 3230 }, url: 'https://health.lefeyer.fr', repo: 'move', mcp: 'non' },
   { id: 'screen-time', name: 'Screen Time', what: 'temps d’écran Mac, iPhone, iPad, PS5, Plex', where: 'homelab', probe: { host: 'homelab', port: 3250 }, url: 'https://screentime.lefeyer.fr', repo: 'screen-time', mcp: 'non' },
   { id: 'people', name: 'People', what: 'proches, anniversaires, Noël', where: 'homelab', probe: { host: 'homelab', port: 3141 }, repo: 'people', mcp: 'non' },
+  { id: 'news', name: 'News', what: 'la newsletter du QG : récap du matin et dossier du jour, écrits par le Journaliste', where: 'homelab', probe: { host: 'homelab', port: 3300 }, url: 'https://news.lefeyer.fr', repo: 'news', mcp: 'non' },
   { id: 'projets', name: 'Projets', what: 'projets, stories et tâches à dépiler ; une tâche datée part dans Todo', where: 'homelab', probe: { host: 'homelab', port: 3290 }, repo: 'projets', mcp: 'non' },
   { id: 'todo', name: 'Todo', what: 'tâches du quotidien et de la chaîne (API REST par tags)', where: 'homelab', probe: { host: 'homelab', port: 3333 }, repo: 'todo', mcp: 'non' },
   { id: 'awtrix', name: 'AWTRIX Manager', what: 'afficheurs AWTRIX par MQTT', where: 'homelab', probe: { host: 'homelab', port: 4444 }, repo: 'awtrix-manager', mcp: 'non' },
@@ -521,5 +522,26 @@ export const AGENTS: AgentDef[] = [
     ],
     today: 'Répond sur Telegram, dans « Demander » et dans le labo à tes retours sur les agents ; fait noter les corrections par le Chef de projet ; récap et analyse chaque soir à 22 h.',
     with: ['chef-projet', 'standard', 'developpeur'],
+  },
+  {
+    id: 'journaliste', name: 'Journaliste', role: 'La newsletter du QG', kind: 'agent', team: 'business', color: '#f5b14c',
+    look: { hat: { kind: 'chapeau', color: '#3f2a14' }, glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#f4f6fb', motif: 'eclair', motifColor: '#f5b14c' }, neck: { kind: 'noeud-pap', color: '#b91c1c' }, shoes: '#3f2a14' },
+    llm: 'claude-opus', internet: true,
+    mission: 'Chaque matin, il passe voir chaque agent (sa journée d’hier, ses chiffres, ce qui mérite d’être relevé), relit tes échanges et les commits de la veille, fait un peu de veille, et publie dans News un récap bref. Selon le jour (réglages de News), il ajoute un dossier : bilan de la semaine, rapport approfondi du Coach, veille impression 3D, homelab ou domotique, grand bilan de la maison.',
+    grants: [
+      { tool: 'news', access: 'ecriture', via: 'api', note: 'publie les éditions (/api/agent/*, jeton NEWS_TOKEN) ; lit les réglages (quel sujet quel jour)' },
+      { tool: 'qg-aylabs', access: 'lecture', via: 'api', note: 'les échanges de la veille et de la semaine' },
+      { tool: 'home-assistant', access: 'lecture', via: 'mcp', note: 'grand bilan de la maison : outils ha-mcp de lecture seulement (les autres refusés)' },
+    ],
+    reply: { context: [
+      { label: 'Tes derniers numéros de News (quotidiens et dossiers)', url: 'news:' },
+    ] },
+    running: 'demande',
+    schedules: [
+      { label: 'Édition du matin', when: 'chaque jour à l’heure réglée dans News (7 h par défaut) : interviews des agents, récap de la veille, petite veille ; un mot sur Telegram avec le lien' },
+      { label: 'Dossier du jour', when: 'le jour choisi dans les réglages de News : semaine (lundi), Coach (mardi), impression 3D (mercredi), homelab (jeudi), domotique (vendredi), maison (dimanche)' },
+    ],
+    today: 'Publie l’édition du matin dans News et le dossier du jour ; répond sur Telegram et dans « Demander » sur ce qu’il a publié.',
+    with: ['coach', 'veilleur', 'analyste', 'ameliorateur'],
   },
 ];

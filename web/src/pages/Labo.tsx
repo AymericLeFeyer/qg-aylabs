@@ -51,6 +51,7 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   montage: { desk: { x: 8.4, y: 5.9 }, screen: '#38bdf8' },
   animations: { desk: { x: 13.1, y: 5.9 }, screen: '#7bd88f' },
   diffuseur: { desk: { x: 17.8, y: 5.9 }, screen: '#f0782f' },
+  journaliste: { desk: { x: 22.5, y: 5.9 }, screen: '#f5b14c' }, // le dernier bureau libre de la salle vidéo, à côté du Diffuseur
   // business (au fond), deux colonnes bien aérées
   contrats: { desk: { x: 18.7, y: 11.8 }, screen: '#f4f6fb' },
   secretaire: { desk: { x: 22.2, y: 11.8 }, screen: '#5fd4ff' },

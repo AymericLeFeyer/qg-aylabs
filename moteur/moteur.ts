@@ -25,6 +25,7 @@ import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
+import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, PAS_INTERVIEW, commitsSince, daysBefore, deepAsk, exchangesBetween, interviewAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, publish, runClaude, themeSystem, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import type { Ask, Turn } from '../shared/types.ts';
@@ -209,13 +210,13 @@ async function mealie(method: string, p: string, body: unknown): Promise<unknown
 }
 
 /** La réponse d'un agent, et le collègue à qui il passe la main s'il le fait (bloc ```relais```). */
-async function reply(p: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ text: string; cost: number | null; relay?: Relay }> {
+async function reply(p: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean }): Promise<{ text: string; cost: number | null; relay?: Relay }> {
   const held: { relay?: Relay | null } = {};
   const r = await replyCore(p, held);
   return held.relay ? { ...r, relay: held.relay } : r;
 }
 
-async function replyCore({ agent: id, name, role, text, history = [] }: { agent: string; name: string; role: string; text: string; history?: Turn[] }, held: { relay?: Relay | null }): Promise<{ text: string; cost: number | null }> {
+async function replyCore({ agent: id, name, role, text, history = [], dry = false }: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean }, held: { relay?: Relay | null }): Promise<{ text: string; cost: number | null }> {
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
   // la conversation : les 3 derniers échanges, 5 pour l'Améliorateur (il relit ce qui s'est passé)
@@ -247,6 +248,7 @@ async function replyCore({ agent: id, name, role, text, history = [] }: { agent:
       return { c, body: b, tasks: '' };
     }
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
+    if (c.url === 'news:') return { c, body: await lastEditions(7), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
     if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
@@ -313,6 +315,8 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
   const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
   if (relayTo.length) { const r = parseRelay(out.text, relayTo.map((a) => a.id)); out.text = r.text; held.relay = r.relay; }
+  // une interview du Journaliste : l'agent ne fait rien, même si sa réponse contient un bloc d'action
+  if (dry) { held.relay = null; return { text: withoutBlocks(out.text), cost: out.cost }; }
   if (agent.reply.actions === 'script') {
     const { text: answer, actions } = parseScriptActions(out.text);
     if (!scriptTarget || (!actions.edits.length && !actions.undo)) return { text: answer, cost: out.cost };
@@ -476,6 +480,120 @@ if (process.env.AMELIORATEUR_RONDE !== 'off') {
     } finally { busy = false; }
   }, 5 * 60_000).unref();
 }
+// --- Le Journaliste : l'édition du matin dans News (moteur/journaliste.ts) ---
+// Chaque jour à l'heure réglée dans News (07:00 par défaut ; JOURNALISTE=off pour le couper) : interviews des agents,
+// récap de la veille, petite veille, puis le dossier du jour s'il y en a un ce jour-là. À la main :
+// `curl -X POST 127.0.0.1:3290/journal -d '{"theme":"homelab"}'` (theme seul, daily seul, ou les deux par défaut).
+let journalBusy = false;
+async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Promise<string> {
+  if (journalBusy) throw new Error('le Journaliste est déjà en train d’écrire');
+  journalBusy = true;
+  const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
+  const actif = track({ agent: JOURNALISTE, text: 'édition du jour', step: 'prépare l’édition' });
+  const log = (m: string) => console.log(`${new Date().toISOString()} Journaliste : ${m}`);
+  try {
+    const settings = await newsSettings();
+    const day = today().iso, yesterday = daysBefore(day, 1);
+    const names = new Map(AGENTS.map((a) => [a.id, a.name]));
+    const res = await fetch(`${QG_URL}/api/asks`, { headers: { ...auth, accept: 'application/json' } });
+    const asks = res.ok ? await res.json() as Ask[] : [];
+    const previous = await lastEditions(5).catch(() => 'Aucune.');
+    const done: string[] = [];
+    let interviews: Interview[] = [];
+    const doDaily = o.daily ?? !o.theme;
+    if (doDaily) {
+      // 1. les interviews : il passe à chaque bureau, l'agent répond sans rien faire
+      const who = AGENTS.filter((a) => a.reply && a.running && !PAS_INTERVIEW.has(a.id));
+      actif.step(`interroge ${who.length} agents`);
+      interviews = (await pool(who, 3, async (a) => {
+        const b = track({ agent: a.id, text: 'interview du Journaliste', step: 'répond au Journaliste' });
+        try {
+          const r = await reply({ agent: a.id, name: a.name, role: a.role, text: interviewAsk(yesterday), dry: true });
+          return { agent: a.id, name: a.name, text: r.text.slice(0, 2500), cost: r.cost ?? 0 };
+        } catch (e) { log(`interview de ${a.name} : ${(e as Error).message}`); return null; } finally { b.done(); }
+      })).filter((x): x is Interview & { cost: number } => !!x);
+      const interviewCost = interviews.reduce((s, i) => s + ((i as { cost?: number }).cost ?? 0), 0);
+      interviews = interviews.map(({ agent, name, text }) => ({ agent, name, text }));
+      // 2. l'édition quotidienne
+      actif.step('écrit le récap et fait sa veille');
+      const prompt = `Nous sommes le ${today().long} (${day}). Hier : ${yesterday}.
+
+## Les interviews des agents (ce matin)
+${interviews.map((i) => `### ${i.name}\n${i.text}`).join('\n\n') || 'Personne n’a répondu.'}
+
+## Les échanges d'Aymeric avec les agents hier
+${exchangesBetween(asks, names, yesterday, yesterday)}
+
+## Les commits des applis hier (~/Git)
+${commitsSince(GIT, yesterday, yesterday)}
+
+## Tes derniers numéros (ne te répète pas)
+${previous}`;
+      const out = await runClaude(CLAUDE, CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: DAILY_SYSTEM, prompt, web: true }, 15 * 60_000);
+      const ed: Edition = { date: day, kind: 'daily', theme: null, ...parseEdition(out.text), interviews, cost: (out.cost ?? 0) + interviewCost };
+      await publish(ed);
+      done.push(`📰 ${ed.title}\n${ed.summary}`);
+      log(`édition du ${day} publiée`);
+    }
+    // 3. le dossier du jour
+    const themeId = o.theme !== undefined ? o.theme : settings.schedule[jourDe(day)] ?? null;
+    const theme = themeId ? settings.themes.find((t) => t.id === themeId) : undefined;
+    if (themeId && !theme) throw new Error(`sujet inconnu dans News : ${themeId}`);
+    if (theme) done.push(await dossier(theme, { day, asks, names, interviews, previous, actif }));
+    const text = `${done.join('\n\n')}\n\n${NEWS_URL}`;
+    if (telegram && done.length) await telegram.notify(text, JOURNALISTE);
+    return text;
+  } finally { actif.done(); journalBusy = false; }
+}
+
+/** Le dossier du jour, selon son type. */
+async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<string, string>; interviews: Interview[]; previous: string; actif: ReturnType<typeof track> }): Promise<string> {
+  const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
+  const from = daysBefore(c.day, 7), to = daysBefore(c.day, 1);
+  let prompt = `Nous sommes le ${today().long} (${c.day}). La semaine couverte : du ${from} au ${to}.\n\n## Tes derniers numéros (ne te répète pas)\n${c.previous}`;
+  let extra = 0, web = false, mcpFile: string | undefined;
+  c.actif.step(`écrit le dossier « ${t.label} »`);
+  if (t.kind === 'qg') {
+    prompt += `\n\n## Les échanges d'Aymeric avec les agents cette semaine\n${exchangesBetween(c.asks, c.names, from, to, 300)}\n\n## Les commits des applis cette semaine\n${commitsSince(GIT, from, to)}${c.interviews.length ? `\n\n## Les interviews de ce matin\n${c.interviews.map((i) => `### ${i.name}\n${i.text}`).join('\n\n')}` : ''}`;
+  } else if (t.kind === 'agent') {
+    const a = AGENTS.find((x) => x.id === t.agent && x.reply);
+    if (!a) throw new Error(`dossier « ${t.label} » : agent sans réponse directe (${t.agent})`);
+    const b = track({ agent: a.id, text: 'dossier du Journaliste', step: 'rédige son rapport de la semaine' });
+    const r = await reply({ agent: a.id, name: a.name, role: a.role, text: deepAsk(t, from, to), dry: true }).finally(() => b.done());
+    extra = r.cost ?? 0;
+    prompt += `\n\n## Le rapport de ${a.name} (${a.role})\n${r.text}`;
+  } else if (t.kind === 'veille') {
+    web = true;
+  } else if (t.kind === 'maison') {
+    mcpFile = appMcpFile();
+  }
+  const out = await runClaude(CLAUDE, CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: themeSystem(t), prompt, web, mcpFile }, 25 * 60_000);
+  const ed: Edition = { date: c.day, kind: 'theme', theme: t.id, ...parseEdition(out.text), interviews: [], cost: (out.cost ?? 0) + extra };
+  await publish(ed);
+  console.log(`${new Date().toISOString()} Journaliste : dossier « ${t.label} » publié`);
+  return `🗞️ Dossier du jour · ${t.label}\n${ed.title}\n${ed.summary}`;
+}
+
+if (process.env.JOURNALISTE !== 'off') {
+  const flag = path.join(CACHE, 'journaliste-matin.txt');
+  let hour = process.env.JOURNALISTE_HEURE || '07:00';
+  const [today0, time0] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+  // démarré après l'heure : l'édition de ce jour est peut-être déjà faite, on attend demain
+  if (time0!.slice(0, 5) >= hour && !fs.existsSync(flag)) fs.writeFileSync(flag, today0!);
+  setInterval(() => {
+    // l'heure de parution se règle dans News (relue tant qu'on n'a pas publié)
+    const [day, time] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+    if (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day) return;
+    void newsSettings().then((s) => { if (/^\d{2}:\d{2}$/.test(s.hour)) hour = s.hour; }).catch(() => {}).finally(() => {
+      if (time!.slice(0, 5) < hour || journalBusy || (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day)) return;
+      fs.writeFileSync(flag, day!);
+      void writeNews().catch((e: Error) => {
+        console.log(`${new Date().toISOString()} Journaliste : ${e.message}`);
+        if (telegram) void telegram.notify(`L’édition du jour n’a pas pu sortir : ${e.message}`, JOURNALISTE);
+      });
+    });
+  }, 60_000).unref();
+}
 if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(`${text}\n\nDis « répare » et le Mécano s’en occupe.`, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
@@ -622,7 +740,7 @@ async function connect() {
 // Qui travaille vraiment (travaux en cours, sessions Terminal) : envoyé au QG pour les bulles du labo
 startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/moteur/working', { list }));
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
-startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
 setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
 

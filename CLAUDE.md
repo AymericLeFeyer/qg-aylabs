@@ -130,3 +130,10 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - `moteur/local.ts` : serveur du moteur sur **127.0.0.1:3290** (`MOTEUR_LOCAL_PORT`), jamais exposé. Les applis du Mac
   (Montage Studio) y envoient `POST /actifs {source, list}` (bulles du labo, liste oubliée après 60 s sans nouvelle) et
   `POST /notify {text, from}` (Telegram, avec la tête de l'agent).
+
+## Le Journaliste (News)
+- `journaliste` (business, Opus, internet) écrit News (`~/Git/news`, stack `news` :3300, https://news.lefeyer.fr) : `moteur/journaliste.ts` + `writeNews()` dans `moteur/moteur.ts`.
+- Chaque jour à l'heure des réglages de News (07:00 par défaut, `JOURNALISTE=off` pour couper, drapeau `journaliste-matin.txt` dans le cache) : interviews de chaque agent qui a `reply` (sauf `PAS_INTERVIEW`), en `dry` (réponse sans aucune action, blocs retirés), échanges et commits de la veille, petite veille web (`claude -p --tools WebSearch,WebFetch`), puis `POST /api/agent/editions` ; dossier du jour selon `schedule[jour]` : `qg`, `agent` (rapport approfondi d'un agent, ex. Coach), `veille` (web), `maison` (MCP ha-mcp, liste blanche `HA_LECTURE`, refus `HA_INTERDITS`). Un mot sur Telegram avec le lien.
+- News est joint par Pangolin : `/api/agent/*` doit passer sans la connexion Pangolin ; jeton `NEWS_TOKEN` dans le `.env` du Mac et dans l'env de la stack `news`.
+- À la main : `curl -X POST 127.0.0.1:3290/journal -d '{"theme":"homelab"}'` (`{"daily":true,"theme":null}` = récap seul).
+- Quand on lui parle : contexte spécial `news:` (ses 7 derniers numéros).
