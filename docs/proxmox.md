@@ -50,3 +50,28 @@ Puis redémarrer le moteur (seulement quand aucun travail n'est « en cours » d
 
 Le port 8006 doit être joignable depuis le Mac (d'autres ports du homelab ne le sont pas toujours : vérifier avec
 `curl -k https://<ip-du-nœud>:8006/api2/json/version`, qui doit répondre 401).
+
+## 3. Ce que le Mécano peut faire sur Proxmox (proposition, à valider par Aymeric)
+
+**Aujourd'hui : rien.** Il lit (état, snapshots, tâches en échec) et dit précisément quoi faire ; Aymeric le fait. Ses
+consignes (`agents/mecano/CLAUDE.md`) le disent, et son token est en lecture seule : Proxmox lui-même refuserait.
+
+Proposition pour la suite, une fois validée :
+
+| Niveau | Actions | Comment |
+| --- | --- | --- |
+| Permis quand tu le demandes (« redémarre la VM web », « répare ») | démarrer une VM/LXC arrêtée ; la redémarrer proprement (reboot, pas d'arrêt forcé) ; prendre un snapshot avant une intervention (`qg-AAAAMMJJ-HHMM`) | mêmes règles que les stacks : seulement si la demande le dit, 2 actions au plus, pas deux fois la même VM en 15 min, journal `~/Library/Logs/qg-aylabs-mecano.log` |
+| Seulement après ton « oui » explicite à sa proposition | arrêter proprement (shutdown) une VM/LXC ; revenir à un snapshot (on perd ce qui a changé depuis) ; supprimer un snapshot **qu'il a pris lui-même** | il propose, attend ton « oui » dans le message suivant, puis agit |
+| Jamais | arrêt forcé (stop), suppression d'une VM/LXC ou d'un disque, le nœud lui-même (redémarrage, mises à jour), stockage, réseau, migration, redimensionnement, les VM/LXC **vitales** (celle qui porte Dockhand, Pangolin et le QG) | refusé dans le code (comme `VITALES` pour les stacks) **et** par Proxmox |
+
+Pour que Proxmox l'impose lui-même, un second token, séparé de celui du Veilleur :
+
+```sh
+pveum role add QGMecano --privs "VM.Audit VM.PowerMgmt VM.Snapshot"
+pveum user token add qg@pve mecano --privsep 1 --comment "Mécano : démarrer, redémarrer, snapshot"
+# seulement sur les VM/LXC permises, une ligne par VM (les vitales n'en ont pas) :
+pveum acl modify /vms/<id> --tokens 'qg@pve!mecano' --roles QGMecano
+```
+
+`VM.PowerMgmt` permet aussi l'arrêt forcé : c'est le code du moteur qui ne le proposera jamais, l'ACL limite les dégâts
+aux VM non vitales.
