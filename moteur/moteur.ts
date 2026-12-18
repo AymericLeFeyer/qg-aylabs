@@ -20,10 +20,11 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { SESSION_TITLE, startBeat, track } from './actifs.ts';
+import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, notedTitles, readNoted } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
-import type { Turn } from '../shared/types.ts';
+import type { Ask, Turn } from '../shared/types.ts';
 import { HOMELAB_RULES, homelabReport, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
 import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
@@ -45,6 +46,8 @@ const TOKEN = process.env.MOTEUR_TOKEN || '';
 if (TOKEN.length < 24) { console.error('MOTEUR_TOKEN manquant ou trop court dans .env'); process.exit(1); }
 const auth = { Authorization: `Bearer ${TOKEN}` };
 const CACHE = path.join(os.homedir(), 'Library/Caches/qg-aylabs');
+/** Les tâches que l'Améliorateur a fait noter (pour son récap du soir). */
+const NOTED = path.join(CACHE, 'ameliorateur-taches.json');
 fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 });
 
 // --- Claude Code : le CLI de l'app Claude, sinon l'installation native ---
@@ -176,6 +179,8 @@ async function todo(method: string, p: string, body?: unknown): Promise<{ title?
 async function reply({ agent: id, name, role, text, history = [] }: { agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ text: string; cost: number | null }> {
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
+  // la conversation : les 3 derniers échanges, 5 pour l'Améliorateur (il relit ce qui s'est passé)
+  history = history.slice(id === AMELIORATEUR ? -RECENT : -3);
   // ses consignes : agents/<id>/CLAUDE.md, ou le CLAUDE.md du dossier de sa session
   const persona = [path.join(ROOT, 'agents', agent.id, 'CLAUDE.md'), agent.launch ? path.join(expandHome(agent.launch.cwd), 'CLAUDE.md') : ''].find((f) => f && fs.existsSync(f));
   const rules = persona ? fs.readFileSync(persona, 'utf8') : `Tu es ${name} (${role}) : ${agent.mission}`;
@@ -193,6 +198,13 @@ async function reply({ agent: id, name, role, text, history = [] }: { agent: str
         taches: items.filter((i) => i.projectId === p.id && i.kind === 'tache').map((t) => ({ id: t.id, titre: t.title, statut: t.status, date: t.dueDate, story: t.parentId, description: t.description ? t.description.slice(0, 300) : undefined,
           echanges: t.comments?.length ? t.comments.slice(-3).map((c) => `${c.author} : ${c.text.slice(0, 300)}`) : undefined })),
       })));
+      return { c, body: b, tasks: '' };
+    }
+    if (c.url === 'echanges:') {
+      // tous les échanges d'Aymeric avec les agents (labo, « Demander », Telegram), lus au QG
+      const res = await fetch(`${QG_URL}/api/asks`, { headers: { ...auth, accept: 'application/json' } });
+      if (!res.ok) throw new Error(`QG ${res.status} pour les échanges`);
+      const b = exchangesBrief(await res.json() as Ask[], new Map(AGENTS.map((a) => [a.id, a.name])));
       return { c, body: b, tasks: '' };
     }
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
@@ -240,7 +252,7 @@ sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
 Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
-  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' ? 400_000 : 160_000);
+  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   if (agent.reply.actions === 'script') {
     const { text: answer, actions } = parseScriptActions(out.text);
     if (!scriptTarget || (!actions.edits.length && !actions.undo)) return { text: answer, cost: out.cost };
@@ -250,8 +262,15 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
   if (agent.reply.actions === 'projets') {
     const { text: answer, actions } = parseProjetActions(out.text, new Set(projectNames.keys()), projetById);
     if (!actions.add.length && !actions.update.length && !actions.skipped.length) return { text: answer, cost: out.cost };
-    const done = await runProjets(actions, projectNames, projetById);
-    return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
+    if (agent.id !== AMELIORATEUR) {
+      const done = await runProjets(actions, projectNames, projetById);
+      return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
+    }
+    // l'Améliorateur ne touche pas à Projets lui-même : il passe ses tâches au Chef de projet, qui les note
+    const chef = track({ agent: 'chef-projet', text: 'tâches de l’Améliorateur', step: 'note les tâches de l’Améliorateur' });
+    const done = await runProjets(actions, projectNames, projetById).finally(() => chef.done());
+    addNoted(NOTED, notedTitles(done));
+    return { text: [answer, `Le Chef de projet :\n${done}`].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions === 'homelab') {
     const stacks = new Set<string>();
@@ -319,6 +338,24 @@ if (telegram && /^\d{2}:\d{2}$/.test(MATIN)) {
     void reply({ agent: a.id, name: a.name, role: a.role, text: 'Le point du matin, sans que je le demande : ce que j’ai aujourd’hui (retards compris), puis UNE chose importante qui traîne depuis trop longtemps (tâche ou produit sans vidéo) avec une petite étape pour avancer. Court. N’ajoute ni ne modifie rien.' })
       .then((r) => telegram.notify(r.text, 'intendant'))
       .catch((e: Error) => console.log(`${new Date().toISOString()} point du matin : ${e.message}`));
+  }, 60_000);
+}
+// le récap du soir de l'Améliorateur : chaque jour à AMELIORATEUR_SOIR (22 h par défaut, « off » pour le couper)
+const SOIR = process.env.AMELIORATEUR_SOIR ?? '22:00';
+if (telegram && /^\d{2}:\d{2}$/.test(SOIR)) {
+  const flag = path.join(CACHE, 'ameliorateur-soir.txt');
+  const [today0, time0] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+  if (time0!.slice(0, 5) >= SOIR && !fs.existsSync(flag)) { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(flag, today0!); }
+  setInterval(() => {
+    const [day, time] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+    if (time!.slice(0, 5) < SOIR || (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day)) return;
+    fs.writeFileSync(flag, day!);
+    const a = AGENTS.find((x) => x.id === AMELIORATEUR)!;
+    const actif = track({ agent: a.id, text: 'récap du soir', step: 'analyse les échanges du jour' });
+    void reply({ agent: a.id, name: a.name, role: a.role, text: eveningAsk(readNoted(NOTED)) })
+      .then((r) => telegram.notify(r.text, a.id))
+      .catch((e: Error) => console.log(`${new Date().toISOString()} récap de l’Améliorateur : ${e.message}`))
+      .finally(() => actif.done());
   }, 60_000);
 }
 if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(`${text}\n\nDis « répare » et le Mécano s’en occupe.`, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`));

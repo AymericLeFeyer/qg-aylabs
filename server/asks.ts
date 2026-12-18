@@ -19,7 +19,7 @@ const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).option
 /** La conversation du labo et de « Demander » (Telegram garde la sienne) : les 3 derniers échanges répondus, 12 h au plus. */
 export function webHistory(except?: string): Turn[] {
   const turns = recentAsks(12).filter((a) => a.via === 'qg' && a.id !== except && a.status === 'answered' && (a.answer || a.answers?.length))
-    .slice(0, 3).reverse()
+    .slice(0, 5).reverse()
     .map((a) => ({
       text: a.text.slice(0, 4000), agent: a.chosen ?? a.agent, at: a.at,
       answer: (a.answers?.length ? a.answers.map((x) => `${x.agent} : ${x.text}`).join('\n\n') : a.answer ?? '').slice(0, 8000),
@@ -62,7 +62,7 @@ export async function createAsk(text: string, via: Ask['via'], history: Turn[] =
   const agents = team().agents;
   const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], also: [], chosen: null, status: 'routed', via };
   try {
-    const { system, prompt } = routingPrompt(agents, choices(), ask.text, history);
+    const { system, prompt } = routingPrompt(agents, choices(), ask.text, history.slice(-3));
     inflight.set(`${ask.id}:standard`, { agent: 'standard', ask: ask.id, text: ask.text.slice(0, 160), step: 'aiguille la demande', since: ask.at });
     const out = await call<{ text: string; cost?: number | null }>('think', { model: ROUTER_MODEL, system, prompt })
       .finally(() => inflight.delete(`${ask.id}:standard`));
@@ -115,7 +115,7 @@ export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launc
       const key = `${ask.id}:${a.id}`;
       inflight.set(key, { agent: a.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
       try {
-        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
+        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.id === 'ameliorateur' ? 480_000 : 170_000);
         addUsage(a.id, out.cost, ask.id);
         return { agent: a.id, text: out.text };
       } catch (e) {

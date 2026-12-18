@@ -1,0 +1,70 @@
+// L'Améliorateur : il relit tous les échanges d'Aymeric avec les agents (labo, « Demander », Telegram), prend ses
+// retours (« j'aurais préféré que… ») et les fait noter en tâches par le Chef de projet. Chaque soir, il fait le récap
+// de ce qu'il a fait noter et analyse la journée ; ses idées vont dans la story « Suggestions d'amélioration ».
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Ask } from '../shared/types.ts';
+
+export const AMELIORATEUR = 'ameliorateur';
+/** Les derniers échanges qu'il lit en entier (les autres agents n'en voient que 3). */
+export const RECENT = 5;
+
+const paris = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }); // « 2026-12-18 09:00:12 »
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}… (coupé)` : s);
+
+/**
+ * Les échanges à lui montrer : tous ceux du jour (heure de Paris) et au moins les 5 derniers, du plus ancien au plus
+ * récent. Les 5 derniers sont presque entiers ; les autres, résumés. Les siens n'y sont pas.
+ */
+export function exchangesBrief(asks: Ask[], names: Map<string, string>, now = new Date(), budget = 150_000): string {
+  const day = paris(now.toISOString()).slice(0, 10);
+  const all = asks.filter((a) => (a.chosen ?? a.agent) !== AMELIORATEUR).sort((a, b) => a.at.localeCompare(b.at));
+  const recent = new Set(all.slice(-RECENT).map((a) => a.id));
+  const shown = all.filter((a) => recent.has(a.id) || paris(a.at).slice(0, 10) === day);
+  if (!shown.length) return 'Aucun échange récent.';
+  const who = (id: string | null | undefined) => (id ? names.get(id) ?? id : 'personne');
+  const blocks = shown.map((a) => {
+    const full = recent.has(a.id);
+    const routed = a.agent && a.chosen && a.agent !== a.chosen ? `${who(a.agent)} proposé, ${who(a.chosen)} lancé` : who(a.chosen ?? a.agent);
+    const answer = a.answers?.length ? a.answers.map((x) => `${who(x.agent)} : ${x.text}`).join('\n\n') : a.answer ?? '';
+    return [
+      `### ${paris(a.at).slice(0, 16)} · ${a.via === 'telegram' ? 'Telegram' : 'QG'} · ${routed} · ${a.status}`,
+      `Aymeric : ${clip(a.text, full ? 4000 : 800)}`,
+      a.why ? `Aiguillage du Standardiste : ${clip(a.why, 300)}` : '',
+      a.steps?.length ? `Étapes : ${a.steps.map((s) => `${paris(s.at).slice(11, 16)} ${who(s.agent)} ${s.text}`).join(' → ')}` : '',
+      a.error ? `Erreur : ${clip(a.error, 500)}` : '',
+      answer ? `Réponse : ${clip(answer, full ? 6000 : 1200)}` : '(pas de réponse)',
+    ].filter(Boolean).join('\n');
+  });
+  // trop long : on garde les plus récents
+  const out: string[] = [];
+  let size = 0;
+  for (const b of blocks.reverse()) { if (size + b.length > budget) break; out.unshift(b); size += b.length; }
+  return `${out.length < blocks.length ? `(${blocks.length - out.length} échanges plus anciens omis)\n\n` : ''}${out.join('\n\n')}`;
+}
+
+/** Les tâches qu'il a fait noter, pour son récap du soir. */
+export interface Noted { at: string; title: string }
+export function readNoted(file: string): Noted[] {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Noted[]; } catch { return []; }
+}
+export function addNoted(file: string, titles: string[], now = new Date()): void {
+  if (!titles.length) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const list = [...readNoted(file), ...titles.map((title) => ({ at: now.toISOString(), title }))].slice(-300);
+  fs.writeFileSync(file, JSON.stringify(list), { mode: 0o600 });
+}
+/** Les lignes « ✓ Tâche notée … : <titre> » du compte rendu de Projets. */
+export const notedTitles = (report: string): string[] =>
+  [...report.matchAll(/^✓ (?:Tâche|Story) notée[^:]*: (.+?)(?: \(pour le .*\))?$/gm)].map((m) => m[1]!.trim());
+
+/** La demande du récap du soir, avec ce qu'il a fait noter aujourd'hui. */
+export function eveningAsk(noted: Noted[], now = new Date()): string {
+  const day = paris(now.toISOString()).slice(0, 10);
+  const today = noted.filter((n) => paris(n.at).slice(0, 10) === day).map((n) => `- ${n.title}`);
+  return `Le récap du soir, sans que je le demande.
+1. Ce que tu as fait noter aujourd'hui : ${today.length ? `\n${today.join('\n')}` : 'rien.'}
+2. Ton analyse de TOUS les échanges d'aujourd'hui (dans « Les échanges ») : ce qui a bien marché, puis ce qui a coincé (mauvais agent, réponse à côté ou trop longue, erreur, lenteur, action pas faite, consigne pas suivie), avec à chaque fois l'échange précis et ce qui aurait été mieux.
+3. Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par le Chef de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (titre clair, description : le constat, l'exemple, la correction proposée). Pas de doublon avec une tâche déjà ouverte.
+S'il n'y a eu aucun échange aujourd'hui, dis-le en une ligne et ne fais rien noter.`;
+}

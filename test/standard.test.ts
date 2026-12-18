@@ -126,15 +126,15 @@ test('Intendant : modifier une tâche ouverte, seulement les champs valides', ()
   assert.equal(changeLabel(actions.update[1]!, '2026-12-17'), 'sans date');
 });
 
-test('Telegram garde les 3 derniers échanges, oubliés après 12 h', () => {
+test('Telegram garde les 5 derniers échanges, oubliés après 12 h', () => {
   const t = (n: number, at: string): Turn => ({ text: `q${n}`, answer: `r${n}`, agent: 'intendant', at });
   const now = Date.parse('2026-12-17T18:00:00Z');
-  let h = [t(1, '2026-12-17T17:00:00Z'), t(2, '2026-12-17T17:10:00Z'), t(3, '2026-12-17T17:20:00Z')];
-  h = remember(h, t(4, '2026-12-17T17:59:00Z'), now);
-  assert.deepEqual(h.map((x) => x.text), ['q2', 'q3', 'q4']);
+  let h = [1, 2, 3, 4, 5].map((n) => t(n, `2026-12-17T17:${n}0:00Z`));
+  h = remember(h, t(6, '2026-12-17T17:59:00Z'), now);
+  assert.deepEqual(h.map((x) => x.text), ['q2', 'q3', 'q4', 'q5', 'q6']);
   assert.deepEqual(fresh(h, Date.parse('2026-12-18T07:00:00Z')), []);
   const { prompt } = routing([], [], 'modifie-la', h);
-  assert.match(prompt, /q4[\s\S]*intendant : r4[\s\S]*garde le même agent[\s\S]*modifie-la$/);
+  assert.match(prompt, /q6[\s\S]*intendant : r6[\s\S]*garde le même agent[\s\S]*modifie-la$/);
 });
 
 test('Mécano : seulement redémarrer, démarrer, redéployer des stacks connues', () => {
@@ -287,7 +287,7 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   assert.equal(move.actions.skipped.length, 2);
 });
 
-test('Labo et « Demander » : les 3 derniers échanges répondus servent de mémoire (pas ceux de Telegram)', async () => {
+test('Labo et « Demander » : les 5 derniers échanges répondus servent de mémoire (pas ceux de Telegram)', async () => {
   const { saveAsk } = await import('../server/db.ts');
   const { webHistory } = await import('../server/asks.ts');
   const base = { why: '', others: [], also: [], agent: 'mecano', chosen: 'mecano', status: 'answered' as const };
@@ -299,7 +299,7 @@ test('Labo et « Demander » : les 3 derniers échanges répondus servent de mé
   saveAsk({ ...base, id: 'h5', text: 'Pourquoi le disque est plein ?', at: at(10), via: 'qg', answer: 'Les sauvegardes Plex.' });
   saveAsk({ ...base, id: 'h6', text: 'en cours', at: at(1), via: 'qg', status: 'routed', chosen: null });
   const h = webHistory('h6');
-  assert.deepEqual(h.map((t) => t.text), ['deux', 'trois', 'Pourquoi le disque est plein ?']);
+  assert.deepEqual(h.map((t) => t.text), ['vieux', 'deux', 'trois', 'Pourquoi le disque est plein ?']);
   assert.equal(h.at(-1)!.answer, 'Les sauvegardes Plex.');
   assert.equal(h.at(-1)!.agent, 'mecano');
 });
@@ -358,4 +358,19 @@ test('Bulles : les processus vus par le moteur font foi tant qu’il envoie', as
 test('Sessions Terminal : retrouvées par leur titre dans les processus', async () => {
   const { SESSION_TITLE } = await import('../moteur/actifs.ts');
   assert.equal(SESSION_TITLE, 'QG AyLabs · ');
+});
+
+test('Améliorateur : les échanges du jour et les 5 derniers, sans les siens', async () => {
+  const { exchangesBrief, notedTitles } = await import('../moteur/ameliorateur.ts');
+  const ask = (id: string, at: string, agent: string, text: string) => ({ id, at, text, agent, chosen: agent, why: '', others: [], also: [], status: 'answered' as const, via: 'qg' as const, answer: `réponse ${id}` });
+  const asks = [
+    ask('a', '2026-12-10T10:00:00Z', 'intendant', 'vieux'),
+    ...['b', 'c', 'd', 'e', 'f'].map((id, i) => ask(id, `2026-12-15T1${i}:00:00Z`, 'diffuseur', `récent ${id}`)),
+    ask('g', '2026-12-18T08:00:00Z', 'mecano', 'du jour'),
+    ask('h', '2026-12-18T09:00:00Z', 'ameliorateur', 'à lui'),
+  ];
+  const b = exchangesBrief(asks, new Map([['mecano', 'Mécano']]), new Date('2026-12-18T10:00:00Z'));
+  assert.ok(b.includes('du jour') && b.includes('Mécano') && b.includes('récent c'));
+  assert.ok(!b.includes('récent b') && !b.includes('vieux') && !b.includes('à lui'));
+  assert.deepEqual(notedTitles('✓ Tâche notée dans QG AyLabs : Mieux aiguiller les dates\n✗ Pas noté : x'), ['Mieux aiguiller les dates']);
 });

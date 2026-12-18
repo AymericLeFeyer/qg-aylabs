@@ -100,6 +100,11 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   Dockhand, ssh, sudo, launchctl ; rien hors du dépôt (cd, rm -r, redirections, Write/Edit) ; pas de `.env` ni de clés.
 - Bureau dans le labo : salle Infra, en face du Mécano (`DESKS.developpeur`).
 
+## L'Améliorateur (tes retours sur l'équipe)
+- `ameliorateur` (infra, Opus) répond avec le contexte spécial `echanges:` (`moteur/ameliorateur.ts` : tous les échanges du jour lus à `/api/asks`, et au moins les 5 derniers presque entiers, sans les siens) plus `projets:`. Il lit les 5 derniers échanges de la conversation (les autres agents : 3 ; la mémoire de Telegram et du labo en garde 5).
+- Ses actions `projets` passent par le Chef de projet : bulle `chef-projet` pendant l'écriture, compte rendu « Le Chef de projet : … », titres notés gardés dans `~/Library/Caches/qg-aylabs/ameliorateur-taches.json`.
+- Récap du soir à `AMELIORATEUR_SOIR` (22:00 par défaut, `off` pour couper) sur Telegram : ce qu'il a fait noter, l'analyse de la journée, ses idées dans la story « Suggestions d'amélioration » (projet QG AyLabs).
+
 ## Le Chef de projet (appli Projets) et « dépile les tâches »
 - `chef-projet` (business, Sonnet) répond avec le contexte spécial `projets:` (projets + stories + tâches ouvertes de https://projects.lefeyer.fr, `PROJETS_URL`) et les actions `projets` (`moteur/projets.ts` : bloc ```projets``` add / update, validé, jamais de suppression ; une tâche datée part dans Todo, c'est l'appli Projets qui s'en charge).
 - Dépiler : une demande au Développeur qui parle de tâches (`WANTS_TASKS`) reçoit les tâches ouvertes du projet du dépôt (projet dont `folder` = `~/Git/<repo>`). Il termine par `TACHES_FAITES: <id>, …` ; s'il y a eu un commit, le moteur passe ces tâches « fait » dans Projets (étapes « Chef de projet » dans le labo et le journal).

@@ -454,4 +454,22 @@ export const AGENTS: AgentDef[] = [
     today: 'Répond sur Telegram et dans « Demander » à partir des revenus, dépenses et sponsos de Creator Studio (lecture seule).',
     with: ['secretaire', 'contrats'],
   },
+  {
+    id: 'ameliorateur', name: 'Améliorateur', role: 'Tes retours sur l’équipe', kind: 'agent', team: 'infra', color: '#38bdf8',
+    look: { glasses: { kind: 'rondes', color: '#0f172a' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#7dd3fc' }, neck: { kind: 'echarpe', color: '#f59e0b' }, shoes: '#1f2937' },
+    llm: 'claude-opus', internet: false,
+    mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par le Chef de projet. Chaque soir, il fait le récap de ce qu’il a fait noter, analyse toute la journée et propose ses idées dans la story « Suggestions d’amélioration ».',
+    grants: [
+      { tool: 'qg-aylabs', access: 'lecture', via: 'api', note: 'tous les échanges avec les agents, les 5 derniers en entier' },
+      { tool: 'projets', access: 'ecriture', via: 'api', note: 'par le Chef de projet : ajoute des tâches au QG ; jamais de suppression' },
+    ],
+    reply: { context: [
+      { label: 'Les échanges d’Aymeric avec les agents : tous ceux du jour, et au moins les 5 derniers en entier (heure de Paris)', url: 'echanges:' },
+      { label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' },
+    ], actions: 'projets' },
+    running: 'demande',
+    schedules: [{ label: 'Récap du soir', when: 'chaque jour à 22 h sur Telegram : ce qu’il a fait noter, l’analyse de la journée, ses suggestions' }],
+    today: 'Répond sur Telegram, dans « Demander » et dans le labo à tes retours sur les agents ; fait noter les corrections par le Chef de projet ; récap et analyse chaque soir à 22 h.',
+    with: ['chef-projet', 'standard', 'developpeur'],
+  },
 ];

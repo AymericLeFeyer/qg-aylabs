@@ -61,7 +61,7 @@ export function parseRouting(raw: string, ids: string[]): { agent: string | null
 
 /** La mémoire de la conversation : les 3 derniers échanges, oubliés après 12 h de silence (Telegram, le labo, « Demander »). */
 export function remember(history: Turn[], turn: Turn, now = Date.now()): Turn[] {
-  return [...fresh(history, now), { ...turn, text: turn.text.slice(0, 4000), answer: turn.answer.slice(0, 8000) }].slice(-3);
+  return [...fresh(history, now), { ...turn, text: turn.text.slice(0, 4000), answer: turn.answer.slice(0, 8000) }].slice(-5);
 }
 export function fresh(history: Turn[], now = Date.now()): Turn[] {
   const last = history.at(-1);

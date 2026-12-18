@@ -77,6 +77,8 @@ const POSTS: Record<string, Post> = {
   videothecaire: post(7.9, 18.2, 9.2, 18.2, 'maison'),
   cuisinier: post(1.7, 18.4, 2.6, 18.4, 'maison'),
   standard: post(31.2, 2.3, 28.4, 2.3, 'accueil'),
+  // l'Améliorateur, dans le fauteuil de l'accueil, face au Standardiste : il voit passer toutes les demandes
+  ameliorateur: post(29.75, 6.6, 28.4, 6.6, 'accueil'),
 };
 // réunion : trois chaises de chaque côté de la table, alignées et tournées vers elle
 const MEETING: Pt[] = [13.4, 14.6, 15.8].flatMap((x) => [{ x, y: 10.55 }, { x, y: 14.05 }]);
