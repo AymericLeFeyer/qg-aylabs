@@ -228,12 +228,13 @@ export function namedStory<T extends { title: string }>(text: string, stories: T
   return tie ? null : best;
 }
 
-/** Les tâches prêtes du projet d'un dépôt (~/Git/<repo>), pour le Développeur ; « à vérifier » attend Aymeric. */
+/** Les tâches prêtes du projet d'un dépôt (~/Git/<repo>), pour le Développeur : seulement « à faire » (« à vérifier » attend Aymeric,
+ *  « en cours » et « à valider » sont déjà prises). */
 export async function tasksForRepo(repo: string): Promise<{ project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[] } | null> {
   const project = (await listProjets()).find((p) => p.folder === `~/Git/${repo}` || p.id === repo);
   if (!project) return null;
   const items = await listItems(`project=${encodeURIComponent(project.id)}&status=open`);
-  return { project, tasks: items.filter((i) => i.kind === 'tache' && i.status !== 'a_verifier'), stories: items.filter((i) => i.kind === 'story') };
+  return { project, tasks: items.filter((i) => i.kind === 'tache' && i.status === 'a_faire'), stories: items.filter((i) => i.kind === 'story') };
 }
 
 /** Le dépôt que la demande désigne par Projets : une story qu'elle nomme, sinon le nom d'un projet (« le projet QG AyLabs »). */
