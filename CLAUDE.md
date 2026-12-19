@@ -105,6 +105,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   le Développeur va voir le Déployeur quand il passe la main, chaque étape au journal.
 - Garde-fou (testé) : pas de push ni de ship en session, pas de réécriture Git ni de changement de branche, ni docker,
   Dockhand, ssh, sudo, launchctl ; rien hors du dépôt (cd, rm -r, redirections, Write/Edit) ; pas de `.env` ni de clés.
+  Il juge la commande, pas le texte : message de commit et heredoc (sauf vers un interpréteur) ignorés, commandes de pure
+  lecture libres de chercher n'importe quel mot et de lire un autre dépôt de ~/Git (`code_of`, `read_only`).
 - Bureau dans le labo : salle Infra, en face du Mécano (`DESKS.developpeur`).
 - Chantier coupé (`moteur/coupes.ts`) : le moteur note chaque chantier dans `~/Library/Caches/qg-aylabs/chantiers-en-cours.json`
   tant qu'il dure ; au démarrage, ce qui y reste est coupé : l'échange passe `cut` (« coupé », avec la dernière étape), les

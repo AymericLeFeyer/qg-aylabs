@@ -5,6 +5,9 @@ Le Développeur travaille seul dans UN dépôt (`QG_DEV_REPO`, posé par le mote
 Bloque tout le reste, quoi qu'il arrive : pousser ou mettre en ligne (le Déployeur s'en charge), réécrire l'historique,
 changer de branche, toucher au homelab (docker, Dockhand, ssh), commandes système, suppressions récursives hors du
 dépôt, écrire hors du dépôt, lire ou écrire des secrets. Code 2 = refusé, la raison part à Claude.
+Il juge la commande, pas le texte qu'elle transporte : un message de commit ou un heredoc (sauf vers un interpréteur) ne
+compte pas, et une commande de pure lecture (grep, cat, git log…) peut chercher n'importe quel mot et lire un autre dépôt
+de ~/Git. Les secrets restent interdits même en lecture.
 """
 import json
 import os
@@ -16,7 +19,7 @@ REPO = os.path.realpath(os.environ.get("QG_DEV_REPO") or os.getcwd())
 HOME = os.path.expanduser("~")
 
 # un fichier de secrets : .env, .env.local… (pas .env.example), clés, trousseau
-SECRET = r"(^|[\s/'\"=<])\.env(\.(?!example\b|sample\b|template\b)[\w.-]+)?(?=$|[\s'\";|&)>])|\.pem\b|id_(rsa|ed25519)|/\.ssh\b|\bsecurity\s+(find|dump)-|\bprintenv\b|^\s*env\s*$"
+SECRET = r"(^|[\s/'\"=<])\.env(\.(?!example\b|sample\b|template\b)[\w.-]+)?(?=$|[\s'\";|&)>])|\.pem\b|id_(rsa|ed25519)|/\.ssh\b|\bsecurity\s+(find|dump)-|\bprintenv\b|^\s*env\s*$|\.credentials\b|\bkeychain\b"
 RULES = [
     (r"\bgit\s+push\b", "pousser : c'est le Déployeur qui met en ligne après toi"),
     (r"(^|[;&|(]\s*)ship(\s|$)|/bin/ship\b", "mettre en ligne : c'est le Déployeur qui lance ship après toi"),
@@ -47,23 +50,93 @@ def inside(p: str, cwd: str) -> bool:
     return rel.split(os.sep)[0] != ".git"
 
 
-def bash_problem(command: str, cwd: str) -> str | None:
-    if re.search(SECRET, command, re.IGNORECASE | re.MULTILINE):
-        return "secrets (.env, clés) : le Développeur n'y touche pas"
-    for pattern, why in RULES:
-        if re.search(pattern, command, re.IGNORECASE):
-            return why
+GIT = os.path.realpath(os.path.join(HOME, "Git"))
+# un interpréteur peut exécuter un texte : alors le texte compte comme une commande
+INTERPRETER = r"\b(bash|sh|zsh|fish|eval|exec|source|python3?|node|deno|bun|perl|ruby|php|osascript|xargs|parallel|watch)\b|(^|[;&|]\s*)\.\s"
+# lecture seule : ces commandes ne changent rien, les mots qu'elles cherchent ou lisent ne sont pas des actions
+READONLY = {"cat", "head", "tail", "less", "grep", "egrep", "rg", "ls", "tree", "wc", "file", "stat", "du", "pwd", "echo",
+            "printf", "sort", "uniq", "cut", "tr", "diff", "jq", "basename", "dirname", "realpath", "which", "true", "test"}
+READONLY_GIT = {"log", "show", "diff", "status", "grep", "blame", "ls-files", "rev-parse", "branch", "remote", "describe", "shortlog"}
+
+
+def code_of(command: str) -> str:
+    """La commande sans le texte qu'elle transporte : corps des heredocs et message de commit (-m)."""
+    if re.search(INTERPRETER, command):
+        return command
+    # heredoc : <<EOF … EOF, <<'EOF', <<-EOF
+    out = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2\s*(?=\n|$)", r"<<\2\3", command, flags=re.DOTALL)
+    # git commit -m "…" / --message '…' (plusieurs -m possibles)
+    out = re.sub(r"(\s(?:-m|--message)(?:\s+|=))(\"(?:[^\"\\]|\\.)*\"|'[^']*')", r"\1''", out)
+    return out
+
+
+def segments(code: str) -> list[list[str]]:
+    """Les commandes simples (séparées par ; && || | et sauts de ligne), en mots."""
     try:
-        words = shlex.split(command, posix=True)
+        lex = shlex.shlex(code, posix=True, punctuation_chars=";&|")
+        lex.whitespace_split = True
+        lex.commenters = ""
+        tokens = list(lex)
     except ValueError:
-        words = command.split()
+        return [code.split()]
+    out, cur = [], []
+    for t in tokens:
+        if t and set(t) <= set(";&|"):
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def read_only(code: str) -> bool:
+    """Rien que de la lecture (et des cd) : pas de substitution de commande, pas de redirection vers un fichier."""
+    if re.search(r"\$\(|`|<\(|>\(|(?<![0-9&])>(?!\s*/dev/null|&)", code) or re.search(INTERPRETER, code):
+        return False
+    for words in segments(code.replace("\n", ";")):
+        prog = words[0]
+        if prog == "cd":
+            continue
+        if prog == "git" and len(words) > 1 and words[1] in READONLY_GIT and not any(w.startswith(("-d", "-D", "-m", "-M", "--delete", "--move", "--set-", "--unset", "--output", "--ext-diff", "--textconv")) or w in ("add", "remove", "rm", "rename", "set-url") for w in words[2:]):
+            continue
+        if prog == "sed" and not any(w.startswith("-i") or w == "--in-place" for w in words[1:]):
+            continue
+        if prog == "find" and not any(w in ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf", "-fls") for w in words[1:]):
+            continue
+        # sort -o / tree -o écrivent un fichier, rg --pre lance un programme
+        if prog in READONLY and not (prog in ("sort", "tree") and any(w.startswith(("-o", "--output")) for w in words[1:])) \
+                and not (prog == "rg" and any(w.startswith("--pre") for w in words[1:])):
+            continue
+        return False
+    return True
+
+
+def bash_problem(command: str, cwd: str) -> str | None:
+    code = code_of(command)
+    if re.search(SECRET, code, re.IGNORECASE | re.MULTILINE):
+        return "secrets (.env, clés) : le Développeur n'y touche pas"
+    looking = read_only(code)
+    if not looking:
+        for pattern, why in RULES:
+            if re.search(pattern, code, re.IGNORECASE):
+                return why
+    try:
+        words = shlex.split(code, posix=True)
+    except ValueError:
+        words = code.split()
     for i, w in enumerate(words):
-        # cd : rester dans le dépôt
+        # cd : rester dans le dépôt ; pour lire seulement, un autre dépôt de ~/Git aussi
         if w == "cd" and i + 1 < len(words):
             target = words[i + 1]
             full = os.path.realpath(os.path.join(cwd, os.path.expanduser(target)))
-            if full != REPO and not full.startswith(REPO + os.sep) and full not in ("/tmp", "/private/tmp"):
-                return f"sortir du dépôt (cd {target}) : reste dans {REPO}"
+            if full == REPO or full.startswith(REPO + os.sep) or full in ("/tmp", "/private/tmp"):
+                continue
+            if looking and full.startswith(GIT + os.sep):
+                continue
+            return f"sortir du dépôt (cd {target}) : reste dans {REPO}" + (" (lire un autre dépôt de ~/Git est permis, sans rien y changer)" if full.startswith(GIT + os.sep) else "")
         # rm -r : seulement des chemins relatifs, dans le dépôt
         if w == "rm":
             args = []
@@ -77,7 +150,7 @@ def bash_problem(command: str, cwd: str) -> str | None:
                 if not paths or any(not inside(p, cwd) or any(c in p for c in "*?") for p in paths):
                     return "suppression récursive hors du dépôt (ou avec un joker)"
     # redirection vers un fichier hors du dépôt
-    for m in re.finditer(r"(?<![0-9&])>>?\s*([^\s;&|]+)", command):
+    for m in re.finditer(r"(?<![0-9&])>>?\s*([^\s;&|]+)", code):
         target = m.group(1)
         if target.startswith("/dev/null") or target.startswith("&"):
             continue

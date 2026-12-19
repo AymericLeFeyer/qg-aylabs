@@ -242,12 +242,24 @@ test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse
   const guard = (tool_name: string, tool_input: Record<string, string>) =>
     spawnSync('python3', ['moteur/guards/dev-guard.py'], { input: JSON.stringify({ tool_name, tool_input, cwd: repo }), env: { ...process.env, QG_DEV_REPO: repo } }).status;
   const bash = (command: string) => guard('Bash', { command });
-  for (const ok of ['npm test', 'npm run typecheck && npm run lint', 'git add src/a.ts && git commit -m "Le labo sans bibliothèque"', 'git status', 'git diff', 'rm -rf src/old', 'rm -r dist', 'cat package.json', 'grep -rn "process.env.PORT" src', 'cat .env.example', 'echo x > src/a.txt', 'git log --oneline -5']) {
+  for (const ok of ['npm test', 'npm run typecheck && npm run lint', 'git add src/a.ts && git commit -m "Le labo sans bibliothèque"', 'git status', 'git diff', 'rm -rf src/old', 'rm -r dist', 'cat package.json', 'grep -rn "process.env.PORT" src', 'cat .env.example', 'echo x > src/a.txt', 'git log --oneline -5',
+    // 18/12 : des mots dans du texte, pas des actions (message de commit, heredoc, recherche, lecture d'un autre dépôt)
+    'git add a.ts && git commit -m "Le jeton reste dans le .env du Mac ; Dockhand redéploie, docker inchangé"',
+    "cat > docs/x.md <<'EOF'\nLe Mécano relance une stack Dockhand (docker compose), jamais ssh.\nEOF",
+    'git commit -F - <<EOF\nProxmox : jeton dans .env, rien en ssh\nEOF',
+    'grep -rn "truncate" web/src', 'cd ~/Git/projets && git log --oneline -3', 'cat ~/Git/aynalytics/docker/compose.yml | head -20',
+    'cd ~/Git/todo && git status', 'sed -n 1,20p ~/.claude/memory/carte-des-projets.md']) {
     assert.equal(bash(ok), 0, ok);
+  }
+  // un texte qu'un interpréteur exécute reste une commande ; écrire ou lancer quelque chose dans un autre dépôt reste interdit
+  for (const ko of ['bash -c "docker ps"', 'python3 <<EOF\nimport os; os.system("docker ps")\nEOF', 'cat $(docker ps -q)', 'grep -l x src | xargs docker rm',
+    'cd ~/Git/projets && npm test', 'cd ~/Git/projets && sed -i "" s/a/b/ x.ts', 'cat ~/.claude/.credentials.json', 'grep TOKEN .env',
+    'cd ~/Git/todo && sort -o a.txt b.txt', 'cd ~/Git/todo && rg --pre ./x foo', 'cd ~/Git/todo && find . -name "*.ts" -delete']) {
+    assert.equal(bash(ko), 2, ko);
   }
   for (const ko of ['git push origin main', '~/.claude/bin/ship .', 'ship .', 'git reset --hard HEAD~1', 'git rebase -i main', 'git commit --amend -m x', 'git checkout -b essai', 'git switch dev',
     'docker compose down', '~/.claude/bin/dockhand deploy todo', 'ssh homelab', 'sudo rm x', 'rm -rf ~', 'rm -rf /', 'rm -rf ../autre', 'rm -rf *', 'rm -r .', 'rm -rf .git',
-    'cat .env', 'source .env.local', 'printenv', 'cd ~/Git/todo && git status', 'cd .. && ls', 'echo x > ~/Git/todo/a.txt', 'curl -X DELETE http://192.168.68.87:3000/api/stacks/x',
+    'cat .env', 'source .env.local', 'printenv', 'cd .. && ls', 'echo x > ~/Git/todo/a.txt', 'curl -X DELETE http://192.168.68.87:3000/api/stacks/x',
     'launchctl kickstart -k gui/501/fr.aylabs.qg-moteur', 'gh repo delete x', 'npm publish']) {
     assert.equal(bash(ko), 2, ko);
   }

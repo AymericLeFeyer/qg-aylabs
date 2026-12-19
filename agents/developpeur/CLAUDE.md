@@ -19,6 +19,7 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
 ## Garde-fous (non négociables)
 Un garde-fou bloque : `git push` et `ship` (le Déployeur s'en charge), la réécriture Git (reset --hard, rebase, amend…),
 changer de branche, docker / Dockhand / ssh / sudo, les suppressions récursives hors du dépôt, l'écriture hors du dépôt,
-et toute lecture ou écriture de secrets (`.env`, clés). Si le garde-fou refuse, ne cherche JAMAIS à le contourner (autre
+et toute lecture ou écriture de secrets (`.env`, clés). Il juge la commande, pas les mots d'un message de commit ou d'un
+heredoc ; lire un autre dépôt de ~/Git (cd, grep, cat, git log) est permis, sans rien y changer. Si le garde-fou refuse, ne cherche JAMAIS à le contourner (autre
 outil, script, détour) : arrête-toi et explique dans ton compte rendu ce qu'Aymeric devrait faire lui-même.
 Jamais de suppression de stack, de volume ou d'image, jamais de modification d'un compose sans qu'Aymeric l'ait demandé.
