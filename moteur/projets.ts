@@ -229,12 +229,28 @@ export function namedStory<T extends { title: string }>(text: string, stories: T
 }
 
 /** Les tâches prêtes du projet d'un dépôt (~/Git/<repo>), pour le Développeur : seulement « à faire » (« à vérifier » attend Aymeric,
- *  « en cours » et « à valider » sont déjà prises). */
-export async function tasksForRepo(repo: string): Promise<{ project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[] } | null> {
+ *  « en cours » et « à valider » sont déjà prises). `named` : celles qu'une demande peut nommer (« à faire » ou « à vérifier »,
+ *  jamais « à valider »). */
+export async function tasksForRepo(repo: string): Promise<{ project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[]; named: ProjetItem[] } | null> {
   const project = (await listProjets()).find((p) => p.folder === `~/Git/${repo}` || p.id === repo);
   if (!project) return null;
   const items = await listItems(`project=${encodeURIComponent(project.id)}&status=open`);
-  return { project, tasks: items.filter((i) => i.kind === 'tache' && i.status === 'a_faire'), stories: items.filter((i) => i.kind === 'story') };
+  return { project, tasks: items.filter((i) => i.kind === 'tache' && i.status === 'a_faire'), stories: items.filter((i) => i.kind === 'story'),
+    named: items.filter((i) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier')) };
+}
+
+/** Les tâches que la demande nomme : par leur id, sinon par leur titre entre guillemets (« fais la tâche « … » »).
+ *  Rien de nommé = []. Le 19/12, une seule tâche demandée, les 3 de sa story données (deux étaient « à valider »). */
+export function namedTasks<T extends { id: string; title: string }>(text: string, tasks: T[]): T[] {
+  const byId = tasks.filter((t) => text.includes(t.id));
+  if (byId.length) return byId;
+  const out: T[] = [];
+  for (const m of text.matchAll(/[«“"]\s*([^«»“”"]{2,300}?)\s*[»”"]/g)) {
+    const quoted = stems(m[1]!).join(' ');
+    const hit = quoted && tasks.find((t) => stems(t.title).join(' ') === quoted);
+    if (hit && !out.includes(hit)) out.push(hit);
+  }
+  return out;
 }
 
 /** Le dépôt que la demande désigne par Projets : une story qu'elle nomme, sinon le nom d'un projet (« le projet QG AyLabs »). */
@@ -323,7 +339,7 @@ export async function startTasks(ids: string[], author = 'Développeur', ask = '
  * `extra` : la ligne commune ajoutée à chaque tâche finie (commits, Déployeur). Rien n'échoue en silence : `failed` liste
  * les tâches que Projets n'a pas pu mettre à jour.
  */
-export async function settleTasks(r: Report, taken: string[], author: string, extra = ''): Promise<{ done: string[]; check: string[]; left: string[]; failed: string[] }> {
+export async function settleTasks(r: Report, taken: string[], author: string, extra = '', before: Map<string, ProjetItem['status']> = new Map()): Promise<{ done: string[]; check: string[]; left: string[]; failed: string[] }> {
   const done: string[] = [], check: string[] = [], left: string[] = [], failed: string[] = [];
   const tail = extra ? `\n\n${extra}` : '';
   for (const id of r.done) {
@@ -334,11 +350,13 @@ export async function settleTasks(r: Report, taken: string[], author: string, ex
   for (const c of r.check) {
     await comment(c.id, author, c.text, 'a_verifier').then((i) => check.push(i.title), () => failed.push(c.id));
   }
-  // pas faites : à faire, avec la raison donnée, ou « sans compte rendu » s'il n'en a rien dit
+  // pas faites : leur statut d'avant (« à faire », ou « à vérifier » si elle y était), avec la raison donnée, ou « sans compte
+  // rendu » s'il n'en a rien dit ; jamais un recul d'une tâche « à valider »
   for (const id of taken) {
     if (r.done.includes(id) || r.check.some((c) => c.id === id)) continue;
     const why = r.skipped.find((x) => x.id === id)?.text ?? 'sans compte rendu du Développeur';
-    await comment(id, author, `Pas faite cette fois : ${why}.`, 'a_faire').then((i) => left.push(`${i.title} (${why})`), () => failed.push(id));
+    const back = before.get(id) === 'a_verifier' || before.get(id) === 'a_valider' ? before.get(id)! : 'a_faire';
+    await comment(id, author, `Pas faite cette fois : ${why}.`, back).then((i) => left.push(`${i.title} (${why})`), () => failed.push(id));
   }
   return { done, check, left, failed };
 }

@@ -391,6 +391,12 @@ test('Chantier : la story nommée est retrouvée, et « chantier » / « story �
     tasks: [it('t1', 'tache', 'Bulle', 'b'), it('t2', 'tache', 'Sonde', 'a'), it('t3', 'tache', 'Bureau', 'b')] });
   assert.match(brief, /\[t2\][^\n]*\n- \[t1\][^\n]*\n- \[t3\]/);
   assert.match(brief, /toutes ses stories ouvertes, story après story/);
+  // une tâche nommée : elle seule (par son id ou son titre entre guillemets)
+  const { namedTasks } = await import('../moteur/projets.ts');
+  const ts = [{ id: '59263f63-743f', title: 'Permettre au Chef de projet de créer un projet dans Projets' }, { id: '7030799a-e441', title: 'Modale de l’agent' }];
+  assert.deepEqual(namedTasks('Dans le projet « QG AyLabs » : fais la tâche « Permettre au Chef de projet de créer un projet dans Projets »', ts).map((t) => t.id), ['59263f63-743f']);
+  assert.deepEqual(namedTasks('dépile ces tâches : 1) 7030799a-e441 modale', ts).map((t) => t.id), ['7030799a-e441']);
+  assert.deepEqual(namedTasks('Dans le projet « QG AyLabs », dépile toutes les tâches', ts), []);
   assert.ok(WANTS_TASKS.test('lance un chantier sur le labo'));
   assert.ok(WANTS_TASKS.test('fais la story Proxmox'));
   assert.ok(!WANTS_TASKS.test('enlève la bibliothèque de la salle serveurs'));

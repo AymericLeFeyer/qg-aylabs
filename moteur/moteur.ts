@@ -42,7 +42,7 @@ import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { CARTE, GIT, deploy, develop, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
-import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
+import { PROJETS_RULES, WANTS_TASKS, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -681,8 +681,10 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   // de ce dépôt (celles de la story nommée, s'il y en a une), avec leur description et les réponses d'Aymeric
   const all = await tasksForRepo(repo).catch(() => null);
   const story = all ? namedStory(String(text), all.stories) : null;
-  const backlog = all && (story || WANTS_TASKS.test(String(text)))
-    ? { ...all, story, tasks: story ? all.tasks.filter((t) => t.parentId === story.id) : all.tasks } : null;
+  // une tâche nommée (id ou titre entre guillemets) : elle seule, pas toute sa story ni le projet
+  const named = all && !story ? namedTasks(String(text), all.named) : [];
+  const backlog = all && (story || named.length || WANTS_TASKS.test(String(text)))
+    ? { ...all, story, tasks: named.length ? named : story ? all.tasks.filter((t) => t.parentId === story.id) : all.tasks } : null;
   if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche prête dans Projets pour ${story ? `la story « ${story.title} »` : backlog.project.name}`);
   busyRepos.add(repo);
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
@@ -708,7 +710,7 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
       for (const a of report.already) if (await commitExists(path.join(GIT, repo), a.commit) && !report.done.includes(a.id)) report.done.push(a.id);
       const shippedLine = out.commits.length ? `Commits : ${out.commits.map((c) => c.split(' ')[0]).join(', ')} · ${out.shipped === 'ok' ? 'mis en ligne (pipeline verte, Dockhand)' : out.shipped === 'ko' ? 'mise en ligne ratée' : 'pas mis en ligne'}.` : '';
-      const { done: ticked, check, left, failed } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name), shippedLine);
+      const { done: ticked, check, left, failed } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name), shippedLine, new Map(backlog.tasks.map((t) => [t.id, t.status])));
       out.text = stripReport(out.text);
       if (ticked.length) out.text += `\n\nÀ valider dans Projets (regarde, puis passe-les en fait) : ${ticked.join(' · ')}.`;
       if (check.length) out.text += `\n\nÀ vérifier dans Projets (ses questions t’y attendent) : ${check.join(' · ')}.`;
