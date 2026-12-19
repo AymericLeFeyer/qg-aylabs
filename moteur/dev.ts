@@ -16,7 +16,41 @@ export const CARTE = path.join(os.homedir(), '.claude/memory/carte-des-projets.m
 const SHIP = path.join(os.homedir(), '.claude/bin/ship');
 /** L'identité des commits d'Aymeric (jamais l'identité .local du Mac). */
 export const IDENTITY = { GIT_AUTHOR_NAME: 'AymericLeFeyer', GIT_AUTHOR_EMAIL: 'lefeyer.aymeric@gmail.com', GIT_COMMITTER_NAME: 'AymericLeFeyer', GIT_COMMITTER_EMAIL: 'lefeyer.aymeric@gmail.com' };
-const CODE_MS = 40 * 60_000;
+const CODE_MS = 90 * 60_000; // le Tech lead peut faire travailler une équipe (développeurs, testeurs) avant de finir
+
+/**
+ * L'équipe du Tech lead : des sous-agents Claude Code qu'il crée lui-même dans sa session (outil Agent), autant qu'il
+ * en faut, quand une tâche mérite d'être découpée, testée à part ou revue. Ils travaillent dans le même dépôt, sous le
+ * même garde-fou ; seul le Tech lead commite.
+ */
+export const CREW = {
+  developpeur: {
+    description: 'Développeur de l’équipe : code une partie bien délimitée d’une tâche (fichiers précisés par le Tech lead).',
+    prompt: `Tu es un développeur de l'équipe du Tech lead, dans un dépôt d'Aymeric (~/Git). Fais exactement la partie qu'on te
+confie, dans le style du code autour, sans toucher aux autres fichiers (un autre développeur peut y travailler en même
+temps). Vérifie ce que tu peux (typecheck, tests du module). Ne commite pas, ne pousse pas : le Tech lead s'en charge.
+Le garde-fou refuse une commande : ne le contourne jamais, dis-le. Termine par : fichiers modifiés, vérifications, doutes.`,
+    tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'MultiEdit'],
+    model: 'opus',
+  },
+  testeur: {
+    description: 'Testeur de l’équipe : relit le travail fait, écrit les tests qui manquent, lance toutes les vérifications du projet et dit ce qui casse.',
+    prompt: `Tu es le testeur de l'équipe du Tech lead, dans un dépôt d'Aymeric (~/Git). Relis le changement en cours (git diff),
+cherche ce qui peut casser (cas limites, régressions, données réelles), écris les tests qui manquent dans les fichiers de
+test du projet, puis lance toutes les vérifications du projet (tests, typecheck, lint, build). Ne corrige pas le code de
+l'appli toi-même : décris précisément chaque souci (fichier, ligne, comment le reproduire). Ne commite pas.
+Termine par : ce qui passe, ce qui casse, les tests ajoutés.`,
+    tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'],
+    model: 'sonnet',
+  },
+} as const;
+
+/** « 2 développeurs et 1 testeur » : l'équipe qui travaille en ce moment pour le Tech lead. */
+export function crewLabel(types: string[]): string {
+  const n = (t: string) => types.filter((x) => x === t).length;
+  const parts = [[n('developpeur'), 'développeur'], [n('testeur'), 'testeur']].filter(([k]) => (k as number) > 0).map(([k, w]) => `${k} ${w}${(k as number) > 1 ? 's' : ''}`);
+  return parts.join(' et ');
+}
 const SHIP_MS = 50 * 60_000;
 
 /** Les dépôts Git de ~/Git. */
@@ -68,7 +102,7 @@ export function devSettings(hook: string): string {
 /** La consigne de la session : sa persona, et le cadre de cette fois. */
 export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[]; busy?: string[]; suite?: boolean }): string {
   const before = opts.history?.length ? `Ce qu'on s'est dit juste avant (Telegram) :\n${conversation(opts.history)}\n\n` : '';
-  return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Développeur. Tu travailles seul dans ~/Git/${opts.repo} (tu y es), sur main.
+  return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Tech lead. Tu mènes le chantier dans ~/Git/${opts.repo} (tu y es), sur main, avec ton équipe si la tâche le mérite.
 Fais la modification, vérifie-la, commite tes fichiers sur main. Ne pousse pas et ne lance pas ship : le Déployeur met en ligne juste après toi.
 Termine par ton compte rendu, court (1 500 caractères au plus) : d'abord ce qu'Aymeric doit faire ou trancher (questions numérotées),
 s'il y en a ; puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits ou la doc.
@@ -165,11 +199,13 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
   const code = await new Promise<{ ok: boolean; text: string }>((resolve) => {
     const child = spawn(d.claude, ['-p', '--model', o.model, '--output-format', 'stream-json', '--verbose',
       '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
-      '--allowedTools', 'Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'MultiEdit', 'TodoWrite',
+      '--allowedTools', 'Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'MultiEdit', 'TodoWrite', 'Agent',
+      '--agents', JSON.stringify(CREW),
       '--settings', settingsFile, '--append-system-prompt', persona], {
       cwd, env: { ...process.env, ...IDENTITY, QG_DEV_REPO: cwd, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-developpeur' },
     });
     let buf = '', result = '', err = '';
+    const crew = new Map<string, { type: string; what: string }>(); // les sous-agents au travail, par appel Agent
     const timer = setTimeout(() => child.kill('SIGTERM'), CODE_MS);
     child.stdout.on('data', (c: Buffer) => {
       buf += c;
@@ -177,10 +213,22 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
         try {
-          const ev = JSON.parse(line) as { type?: string; result?: string; total_cost_usd?: number; message?: { content?: { type: string; name?: string; input?: { command?: string } }[] } };
+          const ev = JSON.parse(line) as { type?: string; result?: string; total_cost_usd?: number; parent_tool_use_id?: string | null; message?: { content?: { type: string; id?: string; tool_use_id?: string; name?: string; input?: { command?: string; subagent_type?: string; description?: string } }[] } };
           if (ev.type === 'result' && typeof ev.result === 'string') result = ev.result;
           if (ev.type === 'result' && typeof ev.total_cost_usd === 'number') cost = ev.total_cost_usd;
           for (const part of ev.message?.content ?? []) {
+            // le Tech lead crée un développeur ou un testeur (outil Agent), puis il rend son travail (tool_result)
+            if (part.type === 'tool_use' && part.name === 'Agent' && part.id && !ev.parent_tool_use_id) {
+              const type = String(part.input?.subagent_type ?? 'aide'), what = String(part.input?.description ?? '').slice(0, 80);
+              crew.set(part.id, { type, what });
+              const who = type === 'testeur' ? 'un testeur' : type === 'developpeur' ? 'un développeur' : `un agent ${type}`;
+              void d.step('developpeur', `confie à ${who} : ${what} (équipe : ${crewLabel([...crew.values()].map((c) => c.type))})`);
+            }
+            if (part.type === 'tool_result' && part.tool_use_id && crew.has(part.tool_use_id)) {
+              const c = crew.get(part.tool_use_id)!; crew.delete(part.tool_use_id);
+              const left = crewLabel([...crew.values()].map((x) => x.type));
+              void d.step('developpeur', `${c.type === 'testeur' ? 'le testeur' : c.type === 'developpeur' ? 'un développeur' : c.type} a fini : ${c.what}${left ? ` (encore au travail : ${left})` : ''}`);
+            }
             if (ev.type === 'assistant' && part.type === 'text' && typeof (part as { text?: unknown }).text === 'string') said += `${(part as unknown as { text: string }).text}\n`;
             const cmd = part.type === 'tool_use' && part.name === 'Bash' ? String(part.input?.command ?? '') : '';
             if (!verified && /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|typecheck|lint|build|check)\b|\btsc\b|\bpytest\b|\bcargo\s+test\b/.test(cmd)) {

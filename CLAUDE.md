@@ -109,7 +109,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   Dockhand, ssh, sudo, launchctl ; rien hors du dépôt (cd, rm -r, redirections, Write/Edit) ; pas de `.env` ni de clés.
   Il juge la commande, pas le texte : message de commit et heredoc (sauf vers un interpréteur) ignorés, commandes de pure
   lecture libres de chercher n'importe quel mot et de lire un autre dépôt de ~/Git (`code_of`, `read_only`).
-- Bureau dans le labo : salle Infra, en face du Mécano (`DESKS.developpeur`).
+- Bureau dans le labo : salle Infra, en face du Sysadmin (`DESKS.developpeur`).
 - Autre dépôt dans la foulée : une demande qui a aussi une partie ailleurs (le QG surtout) → le Développeur finit par
   `SUITE_DANS: <dépôt> | <consigne>` (2 au plus, `readSuites` de `moteur/dev.ts`) ; le moteur y lance un second chantier
   (commit, Déployeur) et réunit les comptes rendus. Plus de « je le fais dans le dépôt du QG ? ».
@@ -153,3 +153,17 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - News est joint par Pangolin : `/api/agent/*` doit passer sans la connexion Pangolin ; jeton `NEWS_TOKEN` dans le `.env` du Mac et dans l'env de la stack `news`.
 - À la main : `curl -X POST 127.0.0.1:3290/journal -d '{"theme":"homelab"}'` (`{"daily":true,"theme":null}` = récap seul).
 - Quand on lui parle : contexte spécial `news:` (ses 7 derniers numéros).
+
+## Tech lead, Chef vidéo, Sysadmin (19/12)
+- **Tech lead** (id `developpeur`, `moteur/dev.ts`) : la session `claude -p` reçoit `--agents` (`CREW` : `developpeur`
+  Opus, `testeur` Sonnet) et l'outil `Agent`. Il fait seul une tâche simple ; une tâche compliquée ou délicate, il la
+  répartit entre autant de développeurs et de testeurs qu'il faut (consignes : `agents/developpeur/CLAUDE.md`). Le moteur
+  suit chaque appel `Agent` du flux stream-json (étapes « confie à un développeur : … », « a fini : … », équipe en cours) ;
+  seul le Tech lead commite. Fin : étape « prévient le Chef de projet », puis le board avance (`settleTasks`).
+  Les sous-agents passent par le même garde-fou (les hooks PreToolUse valent pour eux). Délai : 90 min.
+- **Chef vidéo** (`chef-video`, `agents/chef-video/CLAUDE.md`) : pilote chaque vidéo ; son contexte `atelier:` réunit
+  l'état de toute son équipe (`with`). L'orchestration vit dans Montage Studio (`~/Git/aylabs-remotion/montage`).
+- **Sysadmin** (id `mecano`, ex-Veilleur + Mécano) : rondes du Veilleur (veille 10 min, CI 30 min) ; une alerte
+  « Ça ne va pas » part aussitôt en réponse au Sysadmin, qui répare s'il le peut (`veilleAlert`, une tentative au plus
+  toutes les 20 min, garde-fous de `vet`), puis Telegram dit l'alerte et ce qu'il a fait. `AUTO_REPARE=off` pour couper.
+- Domotique s'appelle **Domoticien** (id `domotique` inchangé).

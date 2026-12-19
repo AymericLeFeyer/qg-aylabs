@@ -173,6 +173,20 @@ export const AGENTS: AgentDef[] = [
     memory: REMOTION, today: 'Montage Studio, après le dérush validé : propose les animations, tu coches, il les fabrique en preset Tech.', running: 'session',
     with: ['montage'],
   },
+  {
+    id: 'chef-video', name: 'Chef vidéo', role: 'Mène chaque vidéo au bout', kind: 'agent', team: 'video', color: '#f0782f',
+    look: { hat: { kind: 'casquette', color: '#f0782f' }, glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#1f2937', motif: 'logo', motifColor: '#f0782f' }, neck: { kind: 'echarpe', color: '#f0782f' }, shoes: '#f4f6fb' },
+    llm: 'claude-sonnet', internet: false,
+    mission: 'Pilote chaque vidéo de bout en bout : il sait où elle en est (script, montage, animations, miniature, publication), fait travailler le bon agent à chaque étape et relance ceux qui bloquent. Il te demande seulement ce qui est à toi : valider, choisir, tourner.',
+    launch: { cwd: '~/Git/aylabs-remotion' },
+    reply: { context: [{ label: 'Où en est le montage maintenant (bulles de Montage Studio, sessions Claude Code dans aylabs-remotion, dernier échange)', url: 'atelier:' }] },
+    grants: [
+      { tool: 'remotion', access: 'lecture', via: 'fichiers', note: 'l’état des montages dans Montage Studio' },
+      { tool: 'creator-studio', access: 'lecture', via: 'mcp' },
+    ],
+    memory: REMOTION, today: 'Dans Montage Studio : enchaîne les étapes (Monteur, Animateurs, Miniaturiste, Référenceur, Diffuseur) et te prévient quand c’est à toi ; sur Telegram, il dit où en est chaque vidéo.', running: 'session',
+    with: ['montage', 'animations', 'miniatures', 'referenceur', 'diffuseur', 'scenariste'],
+  },
   // ─── Vidéo, dans Creator Studio ───
   {
     id: 'scenariste', name: 'Scénariste', role: 'Brainstorming et script', kind: 'agent', team: 'video', color: '#f0782f',
@@ -263,29 +277,34 @@ export const AGENTS: AgentDef[] = [
     with: ['archiviste', 'developpeur'],
   },
   {
-    id: 'mecano', name: 'Mécano', role: 'Sysadmin du homelab', kind: 'agent', team: 'infra', color: '#7bd88f',
+    id: 'mecano', name: 'Sysadmin', role: 'Surveille et répare l’infra', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { hat: { kind: 'casquette-envers', color: '#ef4444' }, shirt: { color: '#1f2937', motif: 'eclair', motifColor: '#ef4444' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
-    mission: 'Répare le homelab : lit l’état et les logs dans Dockhand, redémarre ou redéploie une stack, et en session corrige le code ou le compose puis redéploie.',
+    mission: 'Surveille tout (rondes du homelab, du Mac, de Proxmox et des pipelines) et répare : quand sa ronde trouve une stack qui tombe, il lit les logs et la redémarre ou la redéploie lui-même si ça suffit ; sinon il dit précisément quoi faire. En session, il corrige le code ou le compose puis redéploie.',
     launch: { cwd: '~/Git', guard: 'homelab' },
     grants: [
       { tool: 'dockhand', access: 'ecriture', via: 'api', note: 'redémarrer, démarrer, redéployer à ta demande ; jamais arrêter ni supprimer ; stacks vitales interdites' },
       { tool: 'github', access: 'ecriture', via: 'api', note: 'en session : corriger puis ship' },
       { tool: 'proxmox', access: 'lecture', via: 'api', note: 'nœud, VM/LXC, stockage, snapshots, tâches en échec ; aucune action pour l’instant' },
+      { tool: 'mac-admin', access: 'lecture', via: 'api' },
     ],
+    schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante, si un service du Mac s’arrête, ou si Proxmox va mal (nœud, VM/LXC arrêtée, stockage ou RAM pleins)' },
+      { label: 'Ronde CI', when: 'toutes les 30 min : les GitHub Actions de tous tes dépôts ; une pipeline cassée = un message Telegram et une tâche dans son projet (story « Pipelines en échec »)' }],
     reply: { context: [
+      { label: 'Services du Mac (Mac admin)', url: 'http://127.0.0.1:8090/api/services',
+        pick: (d: any) => d.map((s: any) => ({ nom: s.name, etat: s.status, repond: s.health?.ok ?? null })) },
       { label: 'Le homelab maintenant (stacks, conteneurs, logs de ce qui va mal)', url: 'homelab:' },
       { label: 'Proxmox maintenant (nœuds, VM, LXC et leurs snapshots, stockage, tâches en échec ; ram/disque/plein en %)', url: 'proxmox-detail:' },
     ], actions: 'homelab' },
-    running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander », redémarre ou redéploie une stack ; pour réparer du code, une session d’un bouton.',
-    with: ['veilleur', 'deploiement'],
+    running: 'autonome',
+    today: 'Fait ses rondes (10 min pour l’infra, 30 min pour les pipelines) ; quand une stack tombe, il tente la réparation tout seul (redémarrage ou redéploiement, jamais une stack vitale, 15 min entre deux relances) et te dit sur Telegram ce qu’il a fait. Répond aussi à « tout va bien ? » et à « répare ».',
+    with: ['deploiement', 'developpeur'],
   },
   {
-    id: 'developpeur', name: 'Développeur', role: 'Modifie les applis', kind: 'agent', team: 'infra', color: '#7bd88f',
+    id: 'developpeur', name: 'Tech lead', role: 'Mène les chantiers de code', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { glasses: { kind: 'carrees', color: '#111827' }, hat: { kind: 'casque-audio', color: '#334155' }, shirt: { color: '#3730a3', motif: 'logo', motifColor: '#a5b4fc' }, shoes: '#f8fafc' },
     llm: 'claude-opus', internet: true,
-    mission: 'Modifie n’importe quelle appli de ~/Git (code, interface, le labo compris) : trouve le dépôt, fait la modif, vérifie (tests, typecheck), commite sur main, puis le Déployeur la met en ligne. Tout seul, sans clic. Dépile aussi les tâches notées dans Projets (« fais les tâches du labo ») et les coche une fois faites.',
+    mission: 'Reçoit les tâches du Chef de projet et les mène au bout dans n’importe quelle appli de ~/Git (le labo compris). Simple : il la fait lui-même. Compliquée ou délicate : il crée autant de développeurs et de testeurs qu’il faut, répartit le travail, relit, vérifie et commite. Puis le Déployeur met en ligne et il prévient le Chef de projet, qui fait avancer le board.',
     work: 'code',
     launch: { cwd: '~/Git', guard: 'homelab' },
     grants: [
@@ -293,7 +312,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'qg-aylabs', access: 'ecriture', via: 'fichiers', note: 'le labo et l’annuaire sont des applis comme les autres' },
     ],
     running: 'demande',
-    today: 'Sur demande (Telegram, « Demander », le labo) : Claude Code tourne seul dans le dépôt, sous garde-fou, puis le Déployeur lance ship.',
+    today: 'Sur demande (Telegram, « Demander », le labo, ou le Chef de projet qui lui passe la main) : Claude Code mène le chantier dans le dépôt, sous garde-fou, avec ses développeurs et testeurs si besoin ; le labo montre qui travaille. Puis le Déployeur lance ship.',
     with: ['deploiement', 'mecano'],
   },
   {
@@ -309,7 +328,7 @@ export const AGENTS: AgentDef[] = [
 
   // ─── Maison et perso ───
   {
-    id: 'domotique', name: 'Domotique', role: 'Maison connectée', kind: 'agent', team: 'maison', color: '#ffd166',
+    id: 'domotique', name: 'Domoticien', role: 'Maison connectée', kind: 'agent', team: 'maison', color: '#ffd166',
     look: { hat: { kind: 'casquette', color: '#0ea5e9' }, shirt: { color: '#1f2937', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#0ea5e9' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Lumières, chauffage, scènes, afficheurs et puces NFC. Caméras jamais en direct : seulement par ha-mcp.',
@@ -404,30 +423,6 @@ export const AGENTS: AgentDef[] = [
     running: 'demande',
     schedules: [{ label: 'Point du matin', when: 'chaque jour à 9 h sur Telegram : le programme du jour et une chose qui traîne' }],
     today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; pose tes rendez-vous dans ton agenda et organise ton planning dans Creator Studio ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
-  },
-  {
-    id: 'veilleur', name: 'Veilleur', role: 'Ronde de l’infra', kind: 'agent', team: 'infra', color: '#7bd88f',
-    look: { hat: { kind: 'casquette', color: '#166534' }, glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#14532d', motif: 'eclair', motifColor: '#7bd88f' }, shoes: '#111827' },
-    llm: 'claude-haiku', internet: true,
-    mission: 'Fait sa ronde et te prévient : stack qui redémarre en boucle, service du Mac arrêté. Pour réparer, c’est le Mécano.',
-    grants: [
-      { tool: 'dockhand', access: 'lecture', via: 'api' },
-      { tool: 'mac-admin', access: 'lecture', via: 'api' },
-      { tool: 'github', access: 'lecture', via: 'api', note: 'gh run list / view sur tes dépôts (ronde CI)' },
-      { tool: 'proxmox', access: 'lecture', via: 'api', note: 'token en lecture seule ; éteint tant qu’il n’est pas réglé sur le Mac' },
-    ],
-    schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante, si un service du Mac s’arrête, ou si Proxmox va mal (nœud, VM/LXC arrêtée, stockage ou RAM pleins)' },
-      { label: 'Ronde CI', when: 'toutes les 30 min : les GitHub Actions de tous tes dépôts ; une pipeline cassée = un message Telegram et une tâche dans son projet (story « Pipelines en échec »)' }],
-    reply: { context: [
-      { label: 'Conteneurs du homelab (Dockhand)', url: 'http://192.168.68.87:3000/api/containers?env=1',
-        pick: (d: any) => d.map((c: any) => ({ nom: c.name, etat: c.state, statut: c.status, sante: c.health, redemarrages: c.restartCount })) },
-      { label: 'Services du Mac (Mac admin)', url: 'http://127.0.0.1:8090/api/services',
-        pick: (d: any) => d.map((s: any) => ({ nom: s.name, etat: s.status, repond: s.health?.ok ?? null })) },
-      { label: 'Proxmox (nœuds, VM, LXC, stockage ; ram/disque/plein en %)', url: 'proxmox:' },
-    ] },
-    running: 'autonome',
-    today: 'Fait sa ronde toutes les 10 min (moteur du Mac) et t’écrit sur Telegram si quelque chose tombe ; répond aussi à « tout va bien ? ».',
-    with: ['mecano', 'deploiement'],
   },
   {
     id: 'diffuseur', name: 'Diffuseur', role: 'Calendrier des sorties et diffusion', kind: 'agent', team: 'video', color: '#f0782f',
@@ -550,6 +545,6 @@ export const AGENTS: AgentDef[] = [
       { label: 'Dossier du jour', when: 'le jour choisi dans les réglages de News : semaine (lundi), Coach (mardi), impression 3D (mercredi), homelab (jeudi), domotique (vendredi), maison (dimanche)' },
     ],
     today: 'Publie l’édition du matin dans News et le dossier du jour ; répond sur Telegram et dans « Demander » sur ce qu’il a publié.',
-    with: ['coach', 'veilleur', 'analyste', 'ameliorateur'],
+    with: ['coach', 'mecano', 'analyste', 'ameliorateur'],
   },
 ];

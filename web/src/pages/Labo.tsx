@@ -51,7 +51,8 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   montage: { desk: { x: 8.4, y: 5.9 }, screen: '#38bdf8' },
   animations: { desk: { x: 13.1, y: 5.9 }, screen: '#7bd88f' },
   diffuseur: { desk: { x: 17.8, y: 5.9 }, screen: '#f0782f' },
-  journaliste: { desk: { x: 22.5, y: 5.9 }, screen: '#f5b14c' }, // le dernier bureau libre de la salle vidéo, à côté du Diffuseur
+  journaliste: { desk: { x: 22.5, y: 5.9 }, screen: '#f5b14c' },
+  'chef-video': { desk: { x: 26.0, y: 4.05 }, screen: '#f0782f' }, // en tête de la salle vidéo, face à son équipe // le dernier bureau libre de la salle vidéo, à côté du Diffuseur
   // business (au fond), deux colonnes bien aérées
   contrats: { desk: { x: 18.7, y: 11.8 }, screen: '#f4f6fb' },
   secretaire: { desk: { x: 22.2, y: 11.8 }, screen: '#5fd4ff' },
@@ -59,7 +60,6 @@ const DESKS: Record<string, { desk: Pt; screen: string }> = {
   analyste: { desk: { x: 18.7, y: 18.6 }, screen: '#93c5fd' },
   'chef-projet': { desk: { x: 22.2, y: 18.6 }, screen: '#7bd88f' }, // à côté du Comptable et de l'Analyste
   // infra : deux colonnes de bureaux, la baie dans le coin
-  veilleur: { desk: { x: 26.4, y: 11.4 }, screen: '#7bd88f' },
   deploiement: { desk: { x: 29.6, y: 11.4 }, screen: '#38bdf8' },
   archiviste: { desk: { x: 26.4, y: 14.8 }, screen: '#c792ea' },
   developpeur: { desk: { x: 29.6, y: 14.8 }, screen: '#a5b4fc' }, // en face du Mécano, sous le Déployeur

@@ -105,7 +105,7 @@ test('le Veilleur ne parle que quand ça change', () => {
 
 test('les agents qui répondent ont de quoi lire', async () => {
   const { AGENTS } = await import('../shared/team.ts');
-  for (const id of ['cuisinier', 'veilleur', 'diffuseur', 'analyste', 'comptable']) {
+  for (const id of ['cuisinier', 'mecano', 'diffuseur', 'analyste', 'comptable']) {
     const a = AGENTS.find((x) => x.id === id)!;
     assert.ok(a.running && a.reply && a.reply.context.length > 0, id);
   }
@@ -208,7 +208,7 @@ import { devPrompt, devSettings, parseRepo, repoPrompt, shorten } from '../moteu
 
 test('Développeur : le Standardiste lui confie les modifs d’appli, et il se met au travail sans clic', () => {
   const { system } = routingPrompt(agents, [], 'dans la salle des serveurs il y a une bibliothèque, enlève-la');
-  assert.match(system, /- developpeur : Développeur \(Modifie les applis\).*fait le travail tout seul/);
+  assert.match(system, /- developpeur : Tech lead \(Mène les chantiers de code\).*fait le travail tout seul/);
   assert.match(system, /bibliothèque, enlève-la/);
   const dev = AGENTS.find((a) => a.id === 'developpeur')!;
   assert.equal(dev.work, 'code');
@@ -538,10 +538,21 @@ test('Mécano : les tâches Proxmox en échec, les plus récentes d’abord, san
   assert.equal(t[0]!.erreur, 'start failed: out of memory');
 });
 
-test('Mécano : il lit Proxmox en plus du homelab', async () => {
+test('Sysadmin : il lit les services du Mac, le homelab et Proxmox, et fait les rondes du Veilleur', async () => {
   const { AGENTS } = await import('../shared/team.ts');
   const m = AGENTS.find((a) => a.id === 'mecano')!;
-  assert.deepEqual(m.reply!.context.map((c) => c.url), ['homelab:', 'proxmox-detail:']);
+  assert.equal(m.name, 'Sysadmin');
+  assert.deepEqual(m.reply!.context.map((c) => c.url), ['http://127.0.0.1:8090/api/services', 'homelab:', 'proxmox-detail:']);
+  assert.deepEqual(m.schedules!.map((s) => s.label), ['Ronde', 'Ronde CI']);
+  assert.ok(!AGENTS.some((a) => a.id === 'veilleur'));
+});
+
+test('Tech lead : son équipe (développeurs, testeurs) se résume en une ligne', async () => {
+  const { CREW, crewLabel } = await import('../moteur/dev.ts');
+  assert.deepEqual(Object.keys(CREW), ['developpeur', 'testeur']);
+  assert.equal(crewLabel(['developpeur', 'developpeur', 'testeur']), '2 développeurs et 1 testeur');
+  assert.equal(crewLabel(['testeur']), '1 testeur');
+  assert.equal(crewLabel([]), '');
 });
 
 test('Telegram : une question d’état n’est pas une demande de session', () => {

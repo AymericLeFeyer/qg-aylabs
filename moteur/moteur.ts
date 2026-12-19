@@ -269,7 +269,12 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
       const b = exchangesBrief(await res.json() as Ask[], new Map(AGENTS.map((a) => [a.id, a.name])));
       return { c, body: b, tasks: '' };
     }
-    if (c.url === 'atelier:') return { c, body: await etatDe(agent.id), tasks: '' };
+    if (c.url === 'atelier:') {
+      // le Chef vidéo voit où en est toute son équipe, pas seulement lui
+      const qui = agent.id === 'chef-video' ? [agent.id, ...(agent.with ?? [])] : [agent.id];
+      const parts = await Promise.all(qui.map(async (q) => `### ${AGENTS.find((x) => x.id === q)?.name ?? q}\n${await etatDe(q)}`));
+      return { c, body: qui.length > 1 ? parts.join('\n\n') : await etatDe(agent.id), tasks: '' };
+    }
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
     if (c.url === 'news:') return { c, body: await lastEditions(7), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
@@ -644,7 +649,26 @@ if (process.env.JOURNALISTE !== 'off') {
     });
   }, 60_000).unref();
 }
-if (telegram && process.env.VEILLE !== 'off') startVeille((text) => telegram.notify(`${text}\n\nDis « répare » et le Mécano s’en occupe.`, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+// La ronde du Sysadmin (ex-Veilleur et Mécano réunis) : quand un souci apparaît, il tente la réparation lui-même
+// (redémarrage ou redéploiement d'une stack ; les garde-fous de `vet` tiennent : stacks vitales interdites, 15 min entre
+// deux relances d'une même stack, journal), puis dit ce qu'il a fait. Une tentative au plus toutes les 20 min.
+let lastRepair = 0;
+async function veilleAlert(text: string) {
+  if (!telegram) return;
+  const sys = AGENTS.find((a) => a.id === 'mecano');
+  if (!sys || !/Ça ne va pas/.test(text) || process.env.AUTO_REPARE === 'off' || Date.now() - lastRepair < 20 * 60_000) {
+    return telegram.notify(`${text}\n\nDis « répare » et le Sysadmin s’en occupe.`, 'mecano');
+  }
+  lastRepair = Date.now();
+  const actif = track({ agent: sys.id, text: 'ronde : un souci', step: 'diagnostique et répare' });
+  try {
+    const out = await reply({ agent: sys.id, name: sys.name, role: sys.role, text: `Ta ronde vient de trouver ce souci :\n${text}\n\nRépare-le toi-même si un redémarrage ou un redéploiement de la stack suffit (jamais une stack vitale, jamais arrêter ni supprimer). Sinon, dis précisément quoi faire. Commence par le diagnostic d'après les logs.` });
+    await telegram.notify(`${text}\n\n🔧 ${out.text}`, 'mecano');
+  } catch (e) {
+    await telegram.notify(`${text}\n\nJe n’ai pas pu réparer tout seul (${(e as Error).message}). Dis « répare » pour que je réessaie.`, 'mecano');
+  } finally { actif.done(); }
+}
+if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
   return telegram.notify(String(text));
@@ -704,7 +728,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
     console.log(`${new Date().toISOString()} choix du dépôt illisible : ${raw.replace(/\s+/g, ' ').slice(0, 300)}`);
   }
   if (!repo) throw new Error(why);
-  if (busyRepos.has(repo)) throw new Error(`le Développeur travaille déjà dans ${repo} : attends son compte rendu`);
+  if (busyRepos.has(repo)) throw new Error(`le Tech lead travaille déjà dans ${repo} : attends son compte rendu`);
   await precheck(path.join(GIT, repo));
   // « fais les tâches du labo », « lance un chantier sur la story … » : le Chef de projet lui passe les tâches prêtes du projet
   // de ce dépôt (celles de la story nommée, s'il y en a une), avec leur description et les réponses d'Aymeric
@@ -725,7 +749,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
     if (backlog) {
       const notStarted = await startTasks(backlog.tasks.map((t) => t.id), String(name), String(text));
       if (notStarted.length) await step('chef-projet', `Projets injoignable : ${notStarted.length} tâche(s) pas passée(s) en cours`);
-      await step('chef-projet', `donne au Développeur ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
+      await step('chef-projet', `donne au Tech lead ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
     }
     const out = await develop({ claude: claudeBin(), hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
       { name: String(name).slice(0, 40), repo, text: backlog ? `${String(text)}
@@ -733,6 +757,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
 ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
       .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [] as string[], shipped: 'non' as const }));
     if (backlog) {
+      await step('developpeur', 'a fini : prévient le Chef de projet');
       // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
       const report = readReport(`${out.text}\n${'said' in out && out.said ? out.said : ''}`, new Set(backlog.tasks.map((t) => t.id)));
       if (!out.commits.length) report.done = [];
@@ -762,7 +787,7 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
     const suites = readSuites(out.text, repos, repo);
     out.text = stripSuites(out.text);
     for (const s of suites) {
-      if (busyRepos.has(s.repo)) { out.text += `\n\nSuite dans ${s.repo} pas lancée : le Développeur y travaille déjà. À redemander : ${s.text.slice(0, 300)}`; continue; }
+      if (busyRepos.has(s.repo)) { out.text += `\n\nSuite dans ${s.repo} pas lancée : le Tech lead y travaille déjà. À redemander : ${s.text.slice(0, 300)}`; continue; }
       const ready = await precheck(path.join(GIT, s.repo)).then(() => '', (e: Error) => e.message);
       if (ready) { out.text += `\n\nSuite dans ${s.repo} pas lancée : ${ready}. À redemander : ${s.text.slice(0, 300)}`; continue; }
       busyRepos.add(s.repo);
@@ -843,7 +868,7 @@ async function connect() {
 startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/moteur/working', { list }));
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
-const ciNow = telegram && process.env.CI !== 'off' ? startCi((text) => telegram.notify(text, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`)) : null;
+const ciNow = telegram && process.env.CI !== 'off' ? startCi((text) => telegram.notify(text, 'mecano'), (msg) => console.log(`${new Date().toISOString()} ${msg}`)) : null;
 startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
 setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
@@ -872,7 +897,7 @@ void startRelance({ root: ROOT, cache: CACHE, busy: () => busyRepos.size > 0, lo
   .then(async ({ head, previous }) => {
     if (!previous || !telegram) return;
     const subject = await new Promise<string>((resolve) => execFile('git', ['-C', ROOT, 'log', '-1', '--format=%s', head], { timeout: 10_000 }, (e, out) => resolve(e ? '' : String(out).trim())));
-    await telegram.notify(`Moteur relancé sur ${head}${subject ? ` (« ${subject.slice(0, 160)} »)` : ''}, aucun chantier n’était en cours.`, 'veilleur');
+    await telegram.notify(`Moteur relancé sur ${head}${subject ? ` (« ${subject.slice(0, 160)} »)` : ''}, aucun chantier n’était en cours.`, 'mecano');
   }).catch((e: Error) => console.log(`${new Date().toISOString()} relance : ${e.message}`));
 
 // Reconnexion sans fin : redéploiement du QG, Mac qui sort de veille, coupure réseau.

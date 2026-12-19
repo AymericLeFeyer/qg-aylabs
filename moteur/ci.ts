@@ -81,9 +81,9 @@ async function launchDev(projectName: string, dir: string, slug: string, run: Ru
     + `Si la correction demande de toucher aux fichiers .github/workflows ou à un secret, ne le fais pas : explique ce qu'il faut changer dans la tâche.`;
   const res = await fetch(`${QG}/api/agents/developpeur/talk`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, mode: 'reply' }), signal: AbortSignal.timeout(150_000) });
   const body = await res.json().catch(() => ({})) as { ask?: { status?: string; error?: string | null; answer?: string | null }; error?: string };
-  if (!res.ok) return `le Développeur n’a pas pu partir (${body.error ?? res.status})`;
+  if (!res.ok) return `le Tech lead n’a pas pu partir (${body.error ?? res.status})`;
   const a = body.ask;
-  return a?.status === 'working' ? 'le Développeur s’y met' : `le Développeur n’a pas pu partir (${(a?.error ?? a?.answer ?? '?').toString().slice(0, 160)})`;
+  return a?.status === 'working' ? 'le Tech lead s’y met' : `le Tech lead n’a pas pu partir (${(a?.error ?? a?.answer ?? '?').toString().slice(0, 160)})`;
 }
 
 const projectOf = async (dir: string) => (await listProjets()).find((p) => !p.archived && p.folder?.replace(/^~\/Git\//, '') === dir) ?? null;
@@ -94,7 +94,7 @@ async function healTask(dir: string, wf: string): Promise<void> {
   const project = await projectOf(dir);
   if (!project) return;
   const open = (await listItems('status=open')).find((i) => i.projectId === project.id && i.kind === 'tache' && i.title === titleOf(wf));
-  if (open && open.status !== 'a_valider') await commentItem(open.id, 'Veilleur', 'La pipeline est repassée au vert. À toi de regarder, puis de la passer en fait.', 'a_valider');
+  if (open && open.status !== 'a_valider') await commentItem(open.id, 'Sysadmin', 'La pipeline est repassée au vert. À toi de regarder, puis de la passer en fait.', 'a_valider');
 }
 
 /** La tâche dans le projet de ce dépôt (rangée dans la story « Pipelines en échec ») ; un commentaire si elle existe déjà. */
@@ -106,9 +106,9 @@ async function noteTask(dir: string, run: Run, log: string): Promise<{ text: str
   const items = await listItems('status=open');
   const mine = items.filter((i) => i.projectId === project.id);
   const open = mine.find((i) => i.kind === 'tache' && i.title === title);
-  if (open) { await commentItem(open.id, 'Veilleur', `Toujours en échec. ${body}`, open.status === 'a_valider' ? 'a_faire' : undefined); return { text: `commentaire ajouté à la tâche de ${project.name}`, project: project.name }; }
+  if (open) { await commentItem(open.id, 'Sysadmin', `Toujours en échec. ${body}`, open.status === 'a_valider' ? 'a_faire' : undefined); return { text: `commentaire ajouté à la tâche de ${project.name}`, project: project.name }; }
   let story = mine.find((i) => i.kind === 'story' && i.title === STORY);
-  story ??= await addTask({ projectId: project.id, kind: 'story', title: STORY, description: 'Les pipelines GitHub Actions cassées, signalées par le Veilleur.' });
+  story ??= await addTask({ projectId: project.id, kind: 'story', title: STORY, description: 'Les pipelines GitHub Actions cassées, signalées par le Sysadmin.' });
   await addTask({ projectId: project.id, parentId: story.id, title, description: body });
   return { text: `tâche créée dans ${project.name}`, project: project.name };
 }
@@ -131,14 +131,14 @@ export async function ciRound(send: (text: string) => Promise<unknown>, log: (s:
     const slug = all.get(repo)!;
     const log = await gh(['run', 'view', String(run.databaseId), '-R', slug, '--log-failed'], 60_000).then(errorLines, () => '');
     const head = `• ${repo} : « ${run.workflowName} » a échoué (${run.displayTitle.slice(0, 80)})`;
-    // panne passagère, premier essai : le Veilleur relance lui-même les jobs en échec, une seule fois
+    // panne passagère, premier essai : le Sysadmin relance lui-même les jobs en échec, une seule fois
     const cause = TRANSIENT.exec(log)?.[0];
     if (cause && (run.attempt ?? 1) < 2) {
       const ok = await gh(['run', 'rerun', String(run.databaseId), '-R', slug, '--failed']).then(() => true, () => false);
       if (ok) { lines.push(`${head} — souci passager (${cause}) : relancée automatiquement\n  ${run.url}`); continue; }
     }
     const task = await noteTask(repo, run, log).catch((e: Error) => ({ text: `tâche pas créée (${e.message})`, project: null }));
-    const dev = task.project ? await launchDev(task.project, repo, slug, run).catch((e: Error) => `le Développeur n’a pas pu partir (${e.message})`) : '';
+    const dev = task.project ? await launchDev(task.project, repo, slug, run).catch((e: Error) => `le Tech lead n’a pas pu partir (${e.message})`) : '';
     lines.push(`${head} — ${[task.text, dev].filter(Boolean).join(', ')}\n  ${run.url}`);
   }
   for (const k of healed) { const i = k.indexOf('/'); await healTask(k.slice(0, i), k.slice(i + 1)).catch(() => {}); }

@@ -139,7 +139,7 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
     }));
     const answer = answers.length > 1 ? answers.map((x) => `${crew.find((a) => a.id === x.agent)!.name} :\n${x.text}`).join('\n\n') : answers[0]!.text;
     Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer, answers: answers.length > 1 ? answers.map(({ agent: x, text }) => ({ agent: x, text })) : null });
-    // l'agent passe la main à un collègue (le Chef de projet au Développeur) : le QG le lance sur la même demande
+    // l'agent passe la main à un collègue (le Chef de projet au Tech lead) : le QG le lance sur la même demande
     const relay = answers.find((x) => x.agent === agent.id)?.relay;
     const to = relay && team().agents.find((a) => a.id === relay.agent && a.work && agent.reply?.relay?.includes(a.id));
     if (relay && to) {
