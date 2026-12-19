@@ -43,3 +43,7 @@ et toute lecture ou écriture de secrets (`.env`, clés). Il juge la commande, p
 heredoc ; lire un autre dépôt de ~/Git (cd, grep, cat, git log) est permis, sans rien y changer. Si le garde-fou refuse, ne cherche JAMAIS à le contourner (autre
 outil, script, détour) : arrête-toi et explique dans ton compte rendu ce qu'Aymeric devrait faire lui-même.
 Jamais de suppression de stack, de volume ou d'image, jamais de modification d'un compose sans qu'Aymeric l'ait demandé.
+Un serveur ou un processus que ta session a lancé (serveur de test, `npm run dev &`), tu l'arrêtes toi-même avant ton
+compte rendu : `kill <pid>`, `pkill -f "<motif>"`, ou par son port `/usr/sbin/lsof -ti tcp:PORT -sTCP:LISTEN | xargs kill`
+(lsof est dans /usr/sbin). Le garde-fou ne refuse que les processus qui ne sont pas à ta session. Ne laisse jamais un
+processus à arrêter à Aymeric.

@@ -125,10 +125,208 @@ def read_only(code: str) -> bool:
     return True
 
 
+# ─── arrêter un processus : seulement ceux que la session a lancés ───
+# kill <pid>, kill $(lsof -ti tcp:PORT), lsof -ti tcp:PORT | xargs kill, pkill -f <motif>, killall <nom> : permis si TOUS
+# les processus visés sont à la session (descendants du processus claude qui la porte, ou orphelins nés pendant la
+# session dans le dépôt, comme un « npm run dev & ») ; refusé sinon. Le cas du 19/12 : un serveur de test sur le port
+# 3391 que le Tech lead ne pouvait plus arrêter, laissé à Aymeric.
+# le mot n'importe où (préfixes exec, env, nohup, /bin/…, if/then, sh -c…), quotes et \ retirés (« ki''ll », « \kill »)
+KILL = r"(?<![\w.-])(kill|pkill|killall)(?![\w.-])"
+# arrêter depuis un script : refusé, il faut passer par kill <pid>
+SCRIPT_KILL = r"\b(os\.kill|os\.killpg|process\.kill|signal\.pthread_kill)\s*\("
+
+
+def bare(code: str) -> str:
+    """Le texte sans quotes ni barres obliques inverses : « 'kill' », « ki''ll » et « \\kill » redeviennent kill."""
+    return re.sub(r"[\\'\"]", "", code)
+SIGNAL = re.compile(r"^-(\d+|[A-Z][A-Z0-9]*|SIG\w+)$")
+
+
+def ps_table() -> dict[int, tuple[int, int, str]]:
+    """pid → (ppid, âge en secondes, commande)."""
+    import subprocess
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,etime=,command="], capture_output=True, text=True, timeout=10,
+                         env={**os.environ, "LC_ALL": "C"}).stdout
+    table = {}
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 3 or not parts[0].isdigit():
+            continue
+        d, _, hms = parts[2].rpartition("-")
+        secs = 0
+        for x in hms.split(":"):
+            secs = secs * 60 + int(x or 0)
+        table[int(parts[0])] = (int(parts[1]), secs + int(d or 0) * 86400, parts[3] if len(parts) > 3 else "")
+    return table
+
+
+def session_root(table: dict[int, tuple[int, int, str]]) -> int | None:
+    """Le processus claude qui porte la session (le hook en descend) ; QG_GUARD_ROOT_PID pour les tests."""
+    forced = os.environ.get("QG_GUARD_ROOT_PID", "")
+    if forced.isdigit():
+        return int(forced)
+    pid = os.getppid()
+    for _ in range(12):
+        if pid not in table or pid <= 1:
+            return None
+        # le chemin de l'app peut contenir des espaces (« Application Support/Claude/…/MacOS/claude --… »)
+        if re.match(r"^(\S*/)?claude(\s|$)|^/.*?/claude(\s|$)", table[pid][2]) or "@anthropic-ai/claude-code" in table[pid][2]:
+            return pid
+        pid = table[pid][0]
+    return None
+
+
+def cwd_of(pid: int) -> str:
+    import shutil
+    import subprocess
+    lsof = shutil.which("lsof") or "/usr/sbin/lsof"
+    out = subprocess.run([lsof, "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=10).stdout
+    return next((l[1:] for l in out.splitlines() if l.startswith("n")), "")
+
+
+def producer_pids(cmd: str) -> list[int] | None:
+    """Les pid donnés par `lsof -t …` ou `pgrep …` (lancés ici, sans shell) ; None si ce n'est pas l'un des deux."""
+    import shutil
+    import subprocess
+    cmd = cmd.strip()
+    if re.search(r"[`$;&|<>]", cmd):
+        return None
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return None
+    if not words or os.path.basename(words[0]) not in ("lsof", "pgrep"):
+        return None
+    if os.path.basename(words[0]) == "lsof":
+        words[0] = shutil.which("lsof") or "/usr/sbin/lsof"
+    try:
+        out = subprocess.run(words, capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return None
+    lines = [l.strip() for l in out.splitlines() if l.strip()]
+    if any(not l.isdigit() for l in lines):
+        return None
+    return [int(l) for l in lines]
+
+
+def kill_targets(code: str) -> list[int] | str:
+    """Tous les pid que la commande veut arrêter, ou la raison de refuser (on ne sait pas lesquels)."""
+    import subprocess
+    targets: list[int] = []
+    for st in re.split(r"\s*(?:;|&&|\|\||\n|(?<![>&|])&(?![&>]))\s*", code):
+        if not re.search(KILL, bare(st)):
+            continue
+        if "`" in st:
+            return "arrêter un processus désigné par `…` : donne son pid, son port ou son motif"
+        xargs = re.search(r"\|\s*xargs\s+(?:-\S+\s+)*kill\b", st)
+        if xargs:
+            pids = producer_pids(st[:xargs.start()])
+            if pids is None:
+                return "arrêter des processus : seulement `lsof -ti tcp:PORT | xargs kill` ou `pgrep … | xargs kill`"
+            targets += pids
+            continue
+        # kill $(lsof -ti tcp:3391) / kill $(pgrep -f …)
+        for inner in re.findall(r"\$\(([^()]*)\)", st):
+            pids = producer_pids(inner)
+            if pids is None:
+                return "arrêter des processus : seulement kill $(lsof -ti tcp:PORT) ou kill $(pgrep …)"
+            targets += pids
+        st = re.sub(r"\$\(([^()]*)\)", " ", st)
+        try:
+            words = shlex.split(st)
+        except ValueError:
+            return "commande kill illisible"
+        # les préfixes (exec, env, nohup, timeout 1, then…) tombent ; le kill qui suit est jugé comme les autres
+        while words and os.path.basename(words[0]) not in ("kill", "pkill", "killall"):
+            words.pop(0)
+        if not words:
+            return "arrêter un processus : la commande kill doit venir en tête"
+        prog, args = os.path.basename(words[0]), words[1:]
+        if prog == "kill":
+            skip, signal, n0 = False, False, len(targets)
+            for a in args:
+                if skip:
+                    skip = False
+                    continue
+                if a in ("-s", "-n") and not signal:
+                    skip, signal = True, True
+                elif a == "-l" or a.startswith("%"):
+                    continue
+                elif SIGNAL.match(a) and not signal and len(targets) == n0:
+                    # un seul signal, en tête ; ensuite un « -123 » serait un groupe de processus (« kill -9 -1 » : tout)
+                    signal = True
+                elif a.isdigit() and int(a) > 1:
+                    targets.append(int(a))
+                else:
+                    return f"arrêter le processus « {a} » : donne un pid"
+        else:
+            opts = [a for a in args if not SIGNAL.match(a)]
+            if prog == "killall":
+                if any(a.startswith("-") for a in opts):
+                    return "killall avec options : utilise kill <pid> ou pkill -f <motif>"
+                queries = [["pgrep", "-x", n] for n in opts]
+            else:
+                queries = [["pgrep", *opts]]
+            for q in queries:
+                r = subprocess.run(q, capture_output=True, text=True, timeout=10)
+                if r.returncode > 1:
+                    return f"{prog} : motif refusé par pgrep ({r.stderr.strip()[:80]})"
+                targets += [int(x) for x in r.stdout.split() if x.isdigit()]
+    return targets
+
+
+def kill_problem(code: str, cwd: str) -> str | None:
+    """None si chaque processus visé est à la session ; sinon la raison."""
+    targets = kill_targets(code)
+    if isinstance(targets, str):
+        return targets
+    if not targets:
+        return None
+    table = ps_table()
+    root = session_root(table)
+    if root is None or root not in table:
+        return "arrêter un processus : session introuvable, on ne sait pas lequel est à toi"
+    mine, todo = set(), [root]
+    while todo:
+        p = todo.pop()
+        for pid, (ppid, _, _) in table.items():
+            if ppid == p and pid not in mine:
+                mine.add(pid)
+                todo.append(pid)
+    ancestors, p = set(), root
+    while p in table and p > 1:
+        ancestors.add(p)
+        p = table[p][0]
+    age = table[root][1]
+    for pid in set(targets):
+        if pid in ancestors or pid == os.getpid():
+            return f"arrêter le processus {pid} : c'est ta propre session"
+        if pid in mine or pid not in table:
+            continue
+        ppid, page, _ = table[pid]
+        where = os.path.realpath(cwd_of(pid) or "/")
+        # orphelin né pendant la session (« npm run dev & » dont le shell est fini), qui tourne dans le dépôt
+        if ppid == 1 and page <= age and (where == REPO or where.startswith(REPO + os.sep)):
+            continue
+        return f"arrêter le processus {pid} ({table[pid][2][:60]}) : il n'a pas été lancé par ta session"
+    return None
+
+
 def bash_problem(command: str, cwd: str) -> str | None:
     code = code_of(command)
     if re.search(SECRET, code, re.IGNORECASE | re.MULTILINE):
         return "secrets (.env, clés) : le Développeur n'y touche pas"
+    # arrêter un processus : permis pour ceux de la session (pkill et killall ne sont plus alors des « commandes système »)
+    if re.search(SCRIPT_KILL, code):
+        return "arrêter un processus depuis un script : utilise kill <pid>, pkill -f ou lsof -ti tcp:PORT | xargs kill"
+    if not read_only(code) and re.search(KILL, bare(code)):
+        try:
+            why = kill_problem(code, cwd)
+        except Exception as e:  # dans le doute, on refuse (une erreur du hook laisserait passer la commande)
+            why = f"arrêter un processus : vérification impossible ({type(e).__name__})"
+        if why:
+            return why
+        code = re.sub(r"\b(pkill|killall)\b", "kill", code)
     looking = read_only(code)
     if not looking:
         for pattern, why in RULES:

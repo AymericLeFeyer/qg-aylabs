@@ -109,6 +109,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   Dockhand, ssh, sudo, launchctl ; rien hors du dépôt (cd, rm -r, redirections, Write/Edit) ; pas de `.env` ni de clés.
   Il juge la commande, pas le texte : message de commit et heredoc (sauf vers un interpréteur) ignorés, commandes de pure
   lecture libres de chercher n'importe quel mot et de lire un autre dépôt de ~/Git (`code_of`, `read_only`).
+  Arrêter un processus (`kill`, `pkill`, `killall`, `lsof -ti tcp:PORT | xargs kill`) : permis seulement si tous ceux
+  visés sont à la session (descendants du processus claude, ou orphelins nés pendant la session dans le dépôt) ; `kill_problem`.
 - Bureau dans le labo : salle Infra, en face du Sysadmin (`DESKS.developpeur`).
 - Autre dépôt dans la foulée : une demande qui a aussi une partie ailleurs (le QG surtout) → le Développeur finit par
   `SUITE_DANS: <dépôt> | <consigne>` (2 au plus, `readSuites` de `moteur/dev.ts`) ; le moteur y lance un second chantier

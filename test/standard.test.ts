@@ -145,7 +145,7 @@ test('Mécano : seulement redémarrer, démarrer, redéployer des stacks connues
 });
 
 import { vet } from '../moteur/homelab.ts';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 test('Mécano : pas sans demande, jamais les stacks vitales, pas deux fois en 15 min', () => {
   const now = Date.parse('2026-12-17T18:00:00Z');
@@ -290,6 +290,95 @@ test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse
   }
   assert.equal(bash('node ~/Git/qg-aylabs/moteur/capture.ts --serve "docker compose up" http://127.0.0.1:8080/'), 2, 'la commande du serveur reste jugée');
   assert.equal(guard('Read', { file_path: join(tmpdir(), 'qg-captures', '2026-12-19T16-47-26-617Z', '1-accueil-mobile-clair.png') }), 0);
+});
+
+test('Développeur : il arrête ce que sa session a lancé (kill, pkill -f, par le port), jamais un autre processus', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dev-guard-kill-')));
+  const repo = join(root, 'appli');
+  mkdirSync(repo, { recursive: true });
+  // la « session » est ce processus de test : ses enfants sont à elle
+  const bash = (command: string) => spawnSync('python3', ['moteur/guards/dev-guard.py'], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: repo }),
+    env: { ...process.env, QG_DEV_REPO: repo, QG_GUARD_ROOT_PID: String(process.pid) },
+  }).status;
+  const tag = String(40 + Math.random()).slice(0, 9);
+  const port = 43000 + Math.floor(Math.random() * 2000);
+  const child = spawn('sleep', [tag]);
+  const server = spawn(process.execPath, ['-e', `require('http').createServer().listen(${port}, '127.0.0.1', () => console.log('ok'))`]);
+  await new Promise((r) => server.stdout.once('data', r));
+  // « npm run dev & » dont le shell est fini : orphelin né pendant la session, dans le dépôt ; un autre hors du dépôt
+  spawnSync('sh', ['-c', `sleep ${tag}1 >/dev/null 2>&1 &`], { cwd: repo });
+  spawnSync('sh', ['-c', `sleep ${tag}2 >/dev/null 2>&1 &`], { cwd: root });
+  const pgrep = (p: string) => spawnSync('pgrep', ['-f', p], { encoding: 'utf8' }).stdout.trim();
+  try {
+    for (const ok of [`kill ${child.pid}`, `kill -9 ${child.pid}`, `kill -s TERM ${child.pid}`, `pkill -f "sleep ${tag}$"`,
+      `lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill`, `/usr/sbin/lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill -9`,
+      `kill $(lsof -ti tcp:${port} -sTCP:LISTEN)`, `pkill -f "sleep ${tag}1"`, `kill ${pgrep(`sleep ${tag}1`)}`,
+      'pkill -f personne-ne-tourne-avec-ce-nom-1b2c', 'npm run build && kill %1', `git commit -m "kill ${process.ppid}"`]) {
+      assert.equal(bash(ok), 0, ok);
+    }
+    for (const ko of [`kill ${process.ppid}`, `kill ${process.pid}`, 'kill 1', 'kill -9 -1', `kill -TERM -${child.pid}`, 'kill $PID',
+      `pkill -f "sleep ${tag}2"`, `kill ${pgrep(`sleep ${tag}2`)}`, 'pkill -f .', 'killall -m node', `kill \`pgrep -f sleep\``,
+      'ps aux | grep node | xargs kill', `pkill -f "sleep ${tag}" && docker ps`]) {
+      assert.equal(bash(ko), 2, ko);
+    }
+  } finally {
+    child.kill(); server.kill();
+    for (const n of ['1', '2']) for (const pid of pgrep(`sleep ${tag}${n}`).split(/\s+/).filter(Boolean)) process.kill(Number(pid));
+  }
+});
+
+test('Développeur : arrêter un processus, les contournements shell restent refusés', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dev-guard-kill2-')));
+  const repo = join(root, 'appli');
+  mkdirSync(repo, { recursive: true });
+  const bash = (command: string) => spawnSync('python3', ['moteur/guards/dev-guard.py'], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: repo }),
+    env: { ...process.env, QG_DEV_REPO: repo, QG_GUARD_ROOT_PID: String(process.pid) },
+  }).status;
+  const tag = String(70 + Math.random()).slice(0, 9);
+  spawnSync('sh', ['-c', `sleep ${tag} >/dev/null 2>&1 &`], { cwd: root }); // orphelin hors du dépôt : un étranger
+  await new Promise((r) => setTimeout(r, 400));
+  const pgrep = (p: string) => spawnSync('pgrep', ['-f', p], { encoding: 'utf8' }).stdout.trim();
+  const F = pgrep(`sleep ${tag}`).split(/\s+/)[0];
+  const child = spawn('sleep', [tag + '9']);
+  const M = String(child.pid);
+  const forms = [
+    'exec KILL @F', 'command KILL @F', '/bin/KILL @F', 'env KILL @F', 'nohup KILL @F', 'timeout 1 KILL @F', 'time KILL @F', 'nice KILL @F',
+    'builtin KILL @F', 'FOO=1 KILL @F', 'if true; then KILL @F; fi', 'while true; do KILL @F; done', '{ KILL @F; }', '! KILL @F',
+    "sh -c 'KILL @F'", 'bash -c "KILL @F"', 'echo KILL @F | sh', "eval 'KILL @F'", 'eval KILL @F',
+    "osascript -e 'do shell script \"KILL @F\"'", 'k=KILL; $k @F', '\\KILL @F', "'KILL' @F", "ki''ll @F", '$(echo KILL) @F',
+    'find . -exec KILL @F \\;', "echo @F | xargs sh -c 'KILL $0'", "python3 -c 'import os;os.KILL(@F,9)'", "node -e 'process.KILL(@F)'",
+    '( KILL @F )', 'echo @F | xargs -I{} KILL {}', 'echo @F | xargs KILL', 'KILL -- @F', 'KILL @M @F', 'KILL @F @M',
+    'true && KILL @F', 'true || KILL @F',
+    'KILL -0 @F', 'KILL -s KILL @F', 'KILL -n 9 @F', 'KILL -SIGKILL @F', 'KILL -KILL @F', 'KILL 0', 'KILL -9 0', 'KILL -s 9 -1',
+    'KILL -s TERM @M -1', 'KILL -- -@M', 'KILL -9 @M -1', 'KILL -s TERM -s KILL @F', 'KILL -9 -9 @F', 'KILL @M -s 9 @F', 'KILL -9 @M @F',
+    'KILL $(echo @F)', 'KILL $(lsof -ti tcp:22 && echo @F)', 'KILL $(lsof -ti tcp:22 | head -1)',
+    'lsof -t /etc/hosts | xargs KILL', 'lsof -ti tcp:22 | sudo xargs KILL', 'sudo KILL @F',
+    'pKILL -P 1', 'pKILL -g 0', 'pKILL -u root', 'pKILL -x sleep', 'pKILL -f @T', 'pKILL -9 -f @T',
+    'pKILL -f -- -x', "pKILL -f ''", "pKILL ''", "pKILL -f 'sleep|launchd'", 'pKILL -t ttys000', 'pKILL -s 1', 'pKILL -G 0',
+    'pKILL -o -f @T', 'pKILL -I -f @T', 'pKILL -U 0 -f @T', 'KILLall sleep', 'KILLall -9 sleep', 'KILLall -u root sleep',
+    'KILL @F; echo hi', 'echo hi &KILL @F', 'echo hi;KILL @F', 'true |KILL @F', 'KILL\t@F', 'echo @F | xargs -t KILL', 'KILL @F>/dev/null', 'KILL @F&', 'KILL @M&&KILL @F',
+    'KILL 0@F', 'KILL +@F', 'KILL @F.0', 'KILL ${@F}', 'KILL ~', 'KILL *', 'KILL $((0+@F))', 'KILL %1 @F', 'KILL $!', 'KILL $$', 'KILL $PPID',
+    'KILL -9 $PPID', 'KILL 1 @M', 'KILL @M -- @F', 'KILL -9 -- @F', 'KILL -9 -- -1', 'KILL -s 0 @F', 'KILL @F -s 9',
+    'xargs KILL <<< @F', 'KILL -sigterm @F', 'KILL -s sigterm @F', 'KILL $(pgrep -f launchd)', 'pgrep -f launchd | xargs KILL',
+  ];
+  const wrong: string[] = [];
+  try {
+    for (const f of forms) {
+      const cmd = f.replaceAll('KILL', 'kill').replaceAll('@T', tag).replaceAll('@F', F).replaceAll('@M', M);
+      const code = bash(cmd);
+      if (code !== 2) wrong.push(`${code} ${cmd.replaceAll(F, 'F').replaceAll(M, 'M')}`);
+    }
+  } finally {
+    child.kill();
+    for (const pid of pgrep(`sleep ${tag}`).split(/\s+/).filter(Boolean)) process.kill(Number(pid));
+  }
+  for (const ok of ['git commit -m "kill x"', 'grep -rn kill src', 'node scripts/kill.js', "cat > a.ts <<'EOF'\nchild.kill()\nEOF",
+    'echo "pkill -f x"', 'ls killall.txt']) {
+    if (bash(ok) !== 0) wrong.push(`légitime refusée : ${ok}`);
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('Développeur : une copie du Tech lead (worktree sur qg/…) commite sur sa branche, sans changer de branche ni sortir de sa copie', () => {
