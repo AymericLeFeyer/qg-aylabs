@@ -178,7 +178,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (127.0.0.1, localhost, [::1] ; si 127.0.0.1 ne répond pas mais localhost oui, comme Vite, il bascule). Playwright n'est
   pas une dépendance : pris dans le dépôt courant, sinon bonap / move / creator-studio, dont le chromium est dans
   `~/Library/Caches/ms-playwright` (rien ne s'installe). Le serveur tourne dans son groupe de processus, arrêté avec ses
-  enfants à la fin, même sur erreur ou Ctrl-C (le garde-fou refuse `kill` : personne n'a à le faire). Le garde-fou laisse
+  enfants à la fin, même sur erreur ou Ctrl-C (personne n'a à tuer un serveur à la main). Le garde-fou laisse
   passer la commande (la commande `--serve` reste jugée) et la lecture des PNG.
 - **Chef vidéo** (`chef-video`, `agents/chef-video/CLAUDE.md`) : pilote chaque vidéo ; son contexte `atelier:` réunit
   l'état de toute son équipe (`with`). L'orchestration vit dans Montage Studio (`~/Git/aylabs-remotion/montage`).

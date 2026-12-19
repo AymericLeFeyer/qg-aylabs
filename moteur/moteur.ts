@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { SESSION_TITLE, snapshot, startBeat, track } from './actifs.ts';
-import { etatAgent } from './etat.ts';
+import { REPOND, etatAgent } from './etat.ts';
 import { startLocal } from './local.ts';
 import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
@@ -30,7 +30,7 @@ import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, PAS_INTERVIEW, commitsSince, daysB
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import { TEAMS, TEAM_LABEL, type Ask, type Turn } from '../shared/types.ts';
-import { HOMELAB_RULES, homelabReport, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
+import { HOMELAB_RULES, homelabReport, homelabTargets, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
 import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
 import { expandUrl } from './context.ts';
@@ -49,7 +49,7 @@ import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripS
 import { startRelance } from './relance.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
-import { PROJETS_RULES, WANTS_TASKS, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
+import { PROJETS_RULES, WANTS_TASKS, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -398,14 +398,14 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions === 'homelab') {
-    const stacks = new Set<string>();
-    for (const { c, body } of raw) if (c.url === 'homelab:') for (const s of (JSON.parse(body) as { stacks: { nom: string }[] }).stacks) stacks.add(s.nom);
+    const stacks = new Set<string>(), services = new Set<string>();
+    for (const { c, body } of raw) if (c.url === 'homelab:') { const t = homelabTargets(body); t.stacks.forEach((s) => stacks.add(s)); t.services.forEach((s) => services.add(s)); }
     // une intervention sur Proxmox ou un nœud : elle part dans Homelab et attend le GO d'Aymeric
     const iv = parseInterventions(out.text);
     const notes: string[] = iv.errors.map((e) => `Intervention pas préparée : ${e}.`);
     for (const one of iv.list) notes.push(await createIntervention(one, String(text)).catch((e: Error) => `Intervention pas notée dans Projets : ${e.message}`));
     const prepared = notes.join('\n');
-    const { text: answer0, actions } = parseHomelab(iv.text, stacks);
+    const { text: answer0, actions } = parseHomelab(iv.text, stacks, services);
     const answer = [answer0, prepared].filter(Boolean).join('\n\n');
     // la demande, ou la dernière de la conversation (« répare » juste après l'alerte du Veilleur, « oui vas-y »)
     const { go, refused } = vet(actions, String(text), lastActions());
@@ -733,13 +733,15 @@ async function veilleAlert(text: string) {
   lastRepair = Date.now();
   const actif = track({ agent: sys.id, text: 'ronde : un souci', step: 'diagnostique et répare' });
   try {
-    const out = await reply({ agent: sys.id, name: sys.name, role: sys.role, text: `Ta ronde vient de trouver ce souci :\n${text}\n\nRépare-le toi-même si un redémarrage ou un redéploiement de la stack suffit (jamais une stack vitale, jamais arrêter ni supprimer). Sinon, dis précisément quoi faire. Commence par le diagnostic d'après les logs.` });
+    const out = await reply({ agent: sys.id, name: sys.name, role: sys.role, text: `Ta ronde vient de trouver ce souci :\n${text}\n\nRépare-le toi-même si un redémarrage ou un redéploiement de la stack, ou la relance d'un service du Mac, suffit (jamais une stack vitale, jamais arrêter ni supprimer). Sinon, dis précisément quoi faire. Commence par le diagnostic d'après les logs.` });
     await telegram.notify(`${text}\n\n🔧 ${out.text}`, 'mecano');
   } catch (e) {
     await telegram.notify(`${text}\n\nJe n’ai pas pu réparer tout seul (${(e as Error).message}). Dis « répare » pour que je réessaie.`, 'mecano');
   } finally { actif.done(); }
 }
-if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+// la ronde teste aussi la lecture des dossiers du Comptable (~/Documents peut être bloqué par macOS) : une alerte, une seule fois
+if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`), 10 * 60_000,
+  { compta: { state: path.join(CACHE, 'compta-acces.txt'), notify: (t) => telegram.notify(t, 'comptable') } });
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
   return telegram.notify(String(text));
@@ -810,7 +812,9 @@ interface WorkOpts {
  */
 async function work(o: WorkOpts): Promise<Work> {
   const repoDir = path.join(GIT, o.repo);
-  const d: DevDeps = { claude: claudeBin(), hook: DEV_GUARD, cache: CACHE, step: o.step, log: o.log };
+  // chaque développeur ou testeur du Tech lead : un personnage de plus dans la salle Infra, tant qu'il travaille
+  const d: DevDeps = { claude: claudeBin(), hook: DEV_GUARD, cache: CACHE, step: o.step, log: o.log,
+    crew: ({ type, what }) => track({ agent: 'developpeur', ask: o.ask, text: what, step: 'au travail', crew: type }) };
   const dev = { name: o.name, repo: o.repo, text: o.text, history: o.history, model: o.model, suite: o.suite };
   if (!o.held && !mains.tryTake(o.repo)) {
     const branch = branchOf(o.ask), dir = copyDir(COPIES, o.repo, o.ask);
@@ -904,6 +908,12 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   const named = all && !story ? namedTasks(String(text), all.named) : [];
   const backlog = all && (story || named.length || WANTS_TASKS.test(String(text)))
     ? { ...all, story, tasks: named.length ? named : story ? all.tasks.filter((t) => t.parentId === story.id) : all.tasks } : null;
+  // aucune tâche prête : une suite sur une tâche qui vient d'être livrée la rouvre, sinon la demande devient une tâche
+  let reopened = '';
+  if (backlog && !backlog.tasks.length && !story) {
+    const f = await followUp(all!, String(text), 'Chef de projet').catch(() => null);
+    if (f) { backlog.tasks = [f.task]; reopened = f.how; }
+  }
   if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche prête dans Projets pour ${story ? `la story « ${story.title} »` : backlog.project.name}`);
   // main pris tout de suite s'il est libre ; vérifié s'il ne l'a pas été plus haut (libéré entre-temps)
   const held = mains.tryTake(repo);
@@ -922,6 +932,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   void (async () => {
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
     if (backlog) {
+      if (reopened) await step('chef-projet', reopened);
       const notStarted = await startTasks(backlog.tasks.map((t) => t.id), String(name), String(text));
       if (notStarted.length) await step('chef-projet', `Projets injoignable : ${notStarted.length} tâche(s) pas passée(s) en cours`);
       await step('chef-projet', `donne au Tech lead ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
@@ -1000,7 +1011,7 @@ TACHE_PAS_FAITE: <id> | <pourquoi, en une phrase>   (aucun commit ni texte ne la
 async function handleJob({ id, type, payload }: { id: string; type: string; payload: Record<string, string> }) {
   console.log(`${new Date().toISOString()} travail ${type}${payload?.agent ? ` ${payload.agent}` : ''}`);
   // une réponse d'agent compte comme du travail tant qu'elle s'écrit (le chantier s'inscrit lui-même, plus longtemps)
-  const actif = type === 'reply' && payload?.agent ? track({ agent: payload.agent, text: payload.text, step: 'répond' }) : null;
+  const actif = type === 'reply' && payload?.agent ? track({ agent: payload.agent, text: payload.text, step: REPOND }) : null;
   let body: unknown;
   try {
     const run: Record<string, (p: never) => Promise<unknown>> = { think: (p: { model: string; system: string; prompt: string; agent?: string }) => think({ ...p, agent: p.agent ?? 'standard' }), launch, transcribe, reply, notify, develop: startDevelop };
