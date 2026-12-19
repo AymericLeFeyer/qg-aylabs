@@ -2,8 +2,10 @@
 // Creator Studio). Relues au plus toutes les 10 minutes ; une source injoignable donne null, le décor s'en passe.
 import { route } from './http.ts';
 
-const PROJETS = (process.env.PROJETS_URL || 'https://projects.lefeyer.fr').replace(/\/$/, '');
-const STUDIO = (process.env.CREATOR_STUDIO_URL || 'https://aylabs-creator-studio.lefeyer.fr').replace(/\/$/, '');
+// le serveur tourne sur le homelab : on passe par l'IP locale (les domaines *.lefeyer.fr y renvoient la page de connexion Pangolin)
+const HOST = process.env.HOMELAB_HOST || '192.168.68.87';
+const PROJETS = (process.env.PROJETS_URL || `http://${HOST}:3290`).replace(/\/$/, '');
+const STUDIO = (process.env.CREATOR_STUDIO_URL || `http://${HOST}:8080`).replace(/\/$/, '');
 
 export interface ProjetLigne { nom: string; aFaire: number; enCours: number; aValider: number }
 export interface Chiffres { projets: ProjetLigne[] | null; vues: { total: number; evolution: number | null; semaines: number[]; abonnes: number | null } | null }
