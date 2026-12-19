@@ -201,7 +201,7 @@ test('Standardiste : une demande peut aller à 3 agents (also), sans doublon ni 
 });
 
 // ── le Développeur ──
-import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { devPrompt, devSettings, parseRepo, repoPrompt, shorten } from '../moteur/dev.ts';
@@ -585,4 +585,26 @@ test('Chantier coupé : ce qui reste noté au démarrage est coupé, avec ses co
   assert.match(cutMessage(e, { commits: [], canShip: false, why: '' }, null), /Aucun commit en attente/);
   const { statutDemande } = await import('../shared/routing.ts');
   assert.match(statutDemande({ status: 'cut', at: e.at, answer: 'x' }), /coupé/);
+});
+
+test('Relance du moteur : seulement sur un commit mis en ligne (sur origin/main), dépôt propre, aucun claude en cours', async () => {
+  const { newCode, noClaudeChild } = await import('../moteur/relance.ts');
+  const { execFileSync } = await import('node:child_process');
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'relance-')));
+  const git = (...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  writeFileSync(join(dir, 'a.ts'), '1');
+  git('add', 'a.ts'); git('commit', '-qm', 'un');
+  const from = git('rev-parse', '--short', 'HEAD');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(await newCode(dir, from), null); // rien de nouveau
+  writeFileSync(join(dir, 'a.ts'), '2');
+  git('commit', '-qam', 'deux');
+  assert.equal(await newCode(dir, from), null); // pas encore en ligne
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const head = git('rev-parse', '--short', 'HEAD');
+  assert.equal(await newCode(dir, from), head);
+  writeFileSync(join(dir, 'a.ts'), '3');
+  assert.equal(await newCode(dir, from), null); // quelqu'un modifie le dépôt
+  assert.equal(await noClaudeChild(), true);
 });

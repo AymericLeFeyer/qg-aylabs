@@ -41,6 +41,7 @@ import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { CARTE, GIT, deploy, develop, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
+import { startRelance } from './relance.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
@@ -798,6 +799,14 @@ async function recoverCut() {
   }
 }
 void recoverCut();
+
+// Relance sur le nouveau code de qg-aylabs, dès qu'aucun chantier ne tourne (moteur/relance.ts), puis un mot sur Telegram
+void startRelance({ root: ROOT, cache: CACHE, busy: () => busyRepos.size > 0, log: (m) => console.log(`${new Date().toISOString()} ${m}`) })
+  .then(async ({ head, previous }) => {
+    if (!previous || !telegram) return;
+    const subject = await new Promise<string>((resolve) => execFile('git', ['-C', ROOT, 'log', '-1', '--format=%s', head], { timeout: 10_000 }, (e, out) => resolve(e ? '' : String(out).trim())));
+    await telegram.notify(`Moteur relancé sur ${head}${subject ? ` (« ${subject.slice(0, 160)} »)` : ''}, aucun chantier n’était en cours.`, 'veilleur');
+  }).catch((e: Error) => console.log(`${new Date().toISOString()} relance : ${e.message}`));
 
 // Reconnexion sans fin : redéploiement du QG, Mac qui sort de veille, coupure réseau.
 let delay = 1000;

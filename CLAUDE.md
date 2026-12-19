@@ -108,6 +108,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   Il juge la commande, pas le texte : message de commit et heredoc (sauf vers un interpréteur) ignorés, commandes de pure
   lecture libres de chercher n'importe quel mot et de lire un autre dépôt de ~/Git (`code_of`, `read_only`).
 - Bureau dans le labo : salle Infra, en face du Mécano (`DESKS.developpeur`).
+- Relance du moteur (`moteur/relance.ts`) : chaque minute, si `~/Git/qg-aylabs` a un nouveau commit déjà sur origin/main,
+  dépôt propre, aucun dépôt occupé et `pgrep -P <pid moteur> -f claude` vide, le moteur sort et launchd le relance ; le
+  nouveau moteur dit sur Telegram « Moteur relancé sur <commit> » (`moteur-relance.json` dans le cache). `RELANCE=off` pour couper.
 - Chantier coupé (`moteur/coupes.ts`) : le moteur note chaque chantier dans `~/Library/Caches/qg-aylabs/chantiers-en-cours.json`
   tant qu'il dure ; au démarrage, ce qui y reste est coupé : l'échange passe `cut` (« coupé », avec la dernière étape), les
   commits restés sur le Mac repartent en ligne (`leftovers` + `deploy` de `moteur/dev.ts`), Telegram prévient Aymeric.
