@@ -1,6 +1,6 @@
 // Le Journaliste : chaque matin, il publie dans News (~/Git/news, https://news.lefeyer.fr) l'édition du jour.
-//  1. Il passe voir chaque agent qui sait répondre (interview : sa journée d'hier, ses chiffres, ce qui mérite d'être
-//     relevé) ; les agents répondent sans rien faire (aucune action, même si leur fiche en a).
+//  1. Réunion des chefs : chaque chef fait d'abord le tour de son équipe (chaque membre dit ce qui compte), puis lui seul
+//     répond au Journaliste en ne gardant que le plus important ; tous répondent sans rien faire (aucune action).
 //  2. Il relit les échanges d'Aymeric avec les agents la veille et les commits de ~/Git, fait un peu de veille sur le web,
 //     et écrit un récap bref (titre, résumé, chiffres, corps en markdown, sources).
 //  3. Selon le jour (réglages de News : quel sujet quel jour), il ajoute le dossier du jour :
@@ -96,9 +96,25 @@ export function commitsSince(root: string, since: string, until?: string): strin
 }
 
 // --- Consignes ---
-export const interviewAsk = (yesterday: string) => `Interview du Journaliste pour la newsletter du QG (News), sans que je le demande.
-En 3 à 6 lignes, pour la journée d'hier (${yesterday}) et ce qui arrive : ce que tu as fait ou vu passer, les chiffres clés de ton domaine (KPI, avec leur évolution si tu l'as), et UNE chose intéressante ou inquiétante à relever pour Aymeric. Si tu n'as rien eu à faire, dis-le en une ligne et donne quand même un chiffre de ton domaine.
+/** Les membres qu'un chef consulte avant la réunion : son équipe qui sait répondre et tourne (pas le Journaliste, ni ceux de PAS_INTERVIEW). */
+export const equipeDe = <A extends { id: string; kind?: string; team?: string; reply?: unknown; running?: unknown }>(chef: A, agents: A[]): A[] =>
+  agents.filter((x) => x.id !== chef.id && x.kind !== 'chef' && x.team === chef.team && x.reply && x.running && !PAS_INTERVIEW.has(x.id));
+
+/** Ce que le chef demande à chaque membre de son équipe avant la réunion des chefs. */
+export const teamAsk = (yesterday: string, chef: string) => `${chef}, ton chef, fait le tour de l'équipe avant la réunion des chefs du matin (newsletter News), sans que je le demande.
+En 2 à 4 lignes, pour hier (${yesterday}) et ce qui arrive : ce qui compte vraiment de ton côté (fait, chiffre clé, souci, échéance). Rien d'important ? Dis-le en une ligne.
 N'agis sur rien : aucun bloc d'action, aucune tâche, aucune modification. Pas de question en retour.`;
+
+/** La consigne du chef à la réunion : il parle pour son équipe et ne garde que l'essentiel. */
+export const chefAsk = (yesterday: string, team: { name: string; text: string }[], echanges: string) => `Réunion des chefs du matin : le Journaliste t'interviewe pour la newsletter du QG (News), sans que je le demande. Tu es le seul de ton équipe qu'il interroge : tu parles pour toute ton équipe.
+Tu as fait le tour de ton équipe juste avant (ci-dessous). Trie : ne garde que le PLUS IMPORTANT d'hier (${yesterday}) et de ce qui arrive (2 à 4 points au plus : un fait marquant, un chiffre clé, un souci, une décision à prendre par Aymeric), en citant le membre concerné. Le reste, laisse-le de côté. En 4 à 8 lignes.
+N'agis sur rien : aucun bloc d'action, aucune tâche, aucune modification. Pas de question en retour.
+
+## Le tour de ton équipe (ce matin)
+${team.map((t) => `### ${t.name}\n${t.text}`).join('\n\n') || 'Personne dans l’équipe n’a répondu.'}
+
+## Les échanges d'Aymeric avec ton équipe hier
+${echanges}`;
 
 export const deepAsk = (theme: Theme, from: string, to: string) => `Rapport approfondi pour le dossier du jour de News (« ${theme.label} »), sans que je le demande.
 Sur la semaine du ${from} au ${to} : ${theme.brief}
@@ -114,14 +130,14 @@ UNIQUEMENT un bloc \`\`\`edition contenant un JSON valide, rien avant ni après 
  "actions": [{"title": "la tâche, courte", "detail": "ce qu'il faut faire et pourquoi", "project": "<id du projet dans Projets>", "story": ""}]}
 - kpis : 3 à 6, les vrais chiffres lus dans la matière (jamais inventés).
 - sources : les pages web que tu as vraiment lues (vide si aucune).
-- interviews : un résumé par agent interviewé (son id, donné dans « Les interviews des agents »), droit au but ; l'interview complète reste affichée à côté. Vide s'il n'y a pas d'interviews.
+- interviews : un résumé par chef interviewé (son id, donné dans « Les interviews des chefs »), droit au but ; l'interview complète reste affichée à côté. Vide s'il n'y a pas d'interviews.
 - actions : 5 au plus, seulement ce qui mérite vraiment une tâche (un souci à régler, une idée à creuser, une mise à jour à faire), chacune rattachée à un projet de la liste « Les projets de Projets » (son id exact). "story" vide = « Depuis News ». Vide si rien ne le mérite.
 - Français, tutoiement d'Aymeric, ton de newsletter vivant mais sobre, pas de remplissage, pas d'emoji en cascade.`;
 
 export const DAILY_SYSTEM = `Tu es le Journaliste du QG AyLabs, l'équipe d'agents IA d'Aymeric (créateur de la chaîne YouTube AyLabs : domotique, homelab, impression 3D, tests de produits ; il « vibe code » ses applis auto-hébergées).
 Chaque matin tu écris l'édition quotidienne de News : un récap BREF de ce qui s'est passé hier dans le QG, lisible en 2 minutes sur un téléphone.
-Matière : les interviews des agents (ce matin), les échanges d'Aymeric avec eux hier, les commits de ses applis hier, tes derniers numéros.
-Structure du corps : « ## L'essentiel » (3 à 5 puces), « ## Dans les bureaux » (une ligne par agent qui a quelque chose à dire, nommé en gras, les agents sans rien à dire regroupés en une ligne), « ## Côté applis » (ce qui a changé, regroupé par appli, seulement si des commits), « ## La veille » (2 ou 3 nouvelles fraîches des dernières 24-48 h sur l'impression 3D, le homelab / self-hosted / open source, la domotique / Home Assistant ou une vidéo YouTube marquante de ces sujets, avec lien), « ## À surveiller » (1 à 3 points).
+Matière : les interviews des chefs (ce matin, chacun a d'abord fait le tour de son équipe et ne t'a donné que l'essentiel), les échanges d'Aymeric avec eux hier, les commits de ses applis hier, tes derniers numéros.
+Structure du corps : « ## L'essentiel » (3 à 5 puces), « ## Dans les bureaux » (une ligne par chef qui a quelque chose d'important à dire pour son équipe, nommé en gras, les équipes sans rien d'important regroupées en une ligne), « ## Côté applis » (ce qui a changé, regroupé par appli, seulement si des commits), « ## La veille » (2 ou 3 nouvelles fraîches des dernières 24-48 h sur l'impression 3D, le homelab / self-hosted / open source, la domotique / Home Assistant ou une vidéo YouTube marquante de ces sujets, avec lien), « ## À surveiller » (1 à 3 points).
 Pour la veille, fais 2 à 4 recherches web rapides et ne cite que ce que tu as lu ; ne répète pas une nouvelle déjà donnée dans tes derniers numéros. Ne fais rien d'autre sur le web.
 ${FORMAT}`;
 

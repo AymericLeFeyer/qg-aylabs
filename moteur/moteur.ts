@@ -26,7 +26,7 @@ import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
-import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, PAS_INTERVIEW, commitsSince, daysBefore, deepAsk, exchangesBetween, interviewAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
+import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, commitsSince, daysBefore, deepAsk, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import { TEAMS, TEAM_LABEL, type Ask, type Turn } from '../shared/types.ts';
@@ -624,24 +624,28 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
     let interviews: Interview[] = [];
     const doDaily = o.daily ?? !o.theme;
     if (doDaily) {
-      // 1. la réunion des chefs : chaque chef raconte la journée d'hier de son équipe (ses agents, leurs échanges) ;
-      //    les agents sans chef répondent eux-mêmes. Personne ne fait rien, même si sa réponse contient un bloc d'action.
+      // 1. la réunion des chefs : chaque chef fait d'abord le tour de son équipe (chaque membre dit ce qui compte),
+      //    puis lui seul répond au Journaliste, en ne gardant que le plus important. Personne ne fait rien (dry).
       const chefs = AGENTS.filter((a) => a.kind === 'chef' && a.reply);
-      const led = new Set(chefs.map((c) => c.team));
-      const who = [...chefs, ...AGENTS.filter((a) => a.kind !== 'chef' && a.reply && a.running && !PAS_INTERVIEW.has(a.id) && (!a.team || !led.has(a.team)))];
       actif.step('réunion des chefs');
-      interviews = (await pool(who, 3, async (a) => {
-        const b = track({ agent: a.id, text: 'réunion des chefs', step: 'raconte sa journée au Journaliste' });
+      interviews = (await pool(chefs, 3, async (c) => {
+        let cost = 0;
+        const membres = equipeDe(c, AGENTS);
+        const tour = (await pool(membres, 2, async (m) => {
+          const b = track({ agent: m.id, text: 'tour d’équipe', step: `fait le point avec ${c.name}` });
+          try {
+            const r = await reply({ agent: m.id, name: m.name, role: m.role, text: teamAsk(yesterday, c.name), dry: true });
+            cost += r.cost ?? 0;
+            return { name: m.name, text: r.text.slice(0, 1200) };
+          } catch (e) { log(`tour d'équipe, ${m.name} : ${(e as Error).message}`); return null; } finally { b.done(); }
+        })).filter((x): x is { name: string; text: string } => !!x);
+        const b = track({ agent: c.id, text: 'réunion des chefs', step: 'résume son équipe au Journaliste' });
         try {
-          let text = interviewAsk(yesterday);
-          if (a.kind === 'chef') {
-            const team = AGENTS.filter((x) => x.team === a.team && x.id !== a.id), ids = new Set([a.id, ...team.map((x) => x.id)]);
-            const mine = asks.filter((k) => [k.chosen ?? k.agent, ...(k.also ?? [])].some((id) => id && ids.has(id)));
-            text += `\n\nC'est la réunion des chefs du matin : tu parles pour toute ton équipe (${team.map((x) => x.name).join(', ')}), pas seulement pour toi. Résume ce qu'elle a fait hier, ce qui coince et ce qui vient.\n\n## Les échanges de ton équipe hier\n${exchangesBetween(mine, names, yesterday, yesterday, 400)}`;
-          }
-          const r = await reply({ agent: a.id, name: a.name, role: a.role, text, dry: true });
-          return { agent: a.id, name: a.name, text: r.text.slice(0, 2500), cost: r.cost ?? 0 };
-        } catch (e) { log(`interview de ${a.name} : ${(e as Error).message}`); return null; } finally { b.done(); }
+          const ids = new Set([c.id, ...AGENTS.filter((x) => x.team === c.team).map((x) => x.id)]);
+          const mine = asks.filter((k) => [k.chosen ?? k.agent, ...(k.also ?? [])].some((id) => id && ids.has(id)));
+          const r = await reply({ agent: c.id, name: c.name, role: c.role, text: chefAsk(yesterday, tour, exchangesBetween(mine, names, yesterday, yesterday, 400)), dry: true });
+          return { agent: c.id, name: c.name, text: r.text.slice(0, 2500), cost: cost + (r.cost ?? 0) };
+        } catch (e) { log(`interview de ${c.name} : ${(e as Error).message}`); return null; } finally { b.done(); }
       })).filter((x): x is Interview & { cost: number } => !!x);
       const interviewCost = interviews.reduce((s, i) => s + ((i as { cost?: number }).cost ?? 0), 0);
       interviews = interviews.map(({ agent, name, text }) => ({ agent, name, text }));
@@ -649,7 +653,7 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
       actif.step('écrit le récap et fait sa veille');
       const prompt = `Nous sommes le ${today().long} (${day}). Hier : ${yesterday}.
 
-## Les interviews des agents (ce matin)
+## Les interviews des chefs (ce matin, après le tour de leur équipe)
 ${interviews.map((i) => `### ${i.name} (id ${i.agent})\n${i.text}`).join('\n\n') || 'Personne n’a répondu.'}
 
 ## Les échanges d'Aymeric avec les agents hier

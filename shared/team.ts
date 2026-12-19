@@ -609,7 +609,7 @@ export const AGENTS: AgentDef[] = [
     ] },
     running: 'demande',
     schedules: [
-      { label: 'Édition du matin', when: 'chaque jour à l’heure réglée dans News (7 h par défaut) : interviews des agents, récap de la veille, petite veille ; un mot sur Telegram avec le lien' },
+      { label: 'Édition du matin', when: 'chaque jour à l’heure réglée dans News (7 h par défaut) : réunion des chefs (chacun fait d’abord le tour de son équipe), récap de la veille, petite veille ; un mot sur Telegram avec le lien' },
       { label: 'Dossier du jour', when: 'le jour choisi dans les réglages de News : semaine (lundi), Coach (mardi), impression 3D (mercredi), homelab (jeudi), domotique (vendredi), maison (dimanche)' },
     ],
     today: 'Publie l’édition du matin dans News et le dossier du jour ; répond sur Telegram et dans « Demander » sur ce qu’il a publié.',

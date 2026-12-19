@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daysBefore, exchangesBetween, jourDe, parseEdition, projetsBrief, withSummaries, withoutBlocks, HA_LECTURE, HA_INTERDITS } from '../moteur/journaliste.ts';
+import { chefAsk, daysBefore, equipeDe, exchangesBetween, jourDe, parseEdition, projetsBrief, withSummaries, withoutBlocks, HA_LECTURE, HA_INTERDITS } from '../moteur/journaliste.ts';
 import type { Ask } from '../shared/types.ts';
 
 test('Journaliste : jours de la semaine et dates', () => {
@@ -63,4 +63,17 @@ test('Journaliste : la liste des projets donnée en matière (sans les archivés
   const t = projetsBrief([{ id: 'news', name: 'News', archived: false }, { id: 'vieux', name: 'Vieux', archived: true }]);
   assert.equal(t, '- news : News');
   assert.match(projetsBrief([]), /laisse "actions" vide/);
+});
+
+test('réunion des chefs : le chef consulte son équipe (sans le Journaliste ni les agents arrêtés), lui seul est interviewé', async () => {
+  const { AGENTS } = await import('../shared/team.ts');
+  const chef = AGENTS.find((a) => a.id === 'chef-business')!;
+  const ids = equipeDe(chef, AGENTS).map((a) => a.id);
+  assert.ok(ids.includes('secretaire') && ids.includes('comptable'));
+  assert.ok(!ids.includes('journaliste') && !ids.includes('chef-business'));
+  const loisirs = equipeDe(AGENTS.find((a) => a.id === 'chef-loisirs')!, AGENTS).map((a) => a.id);
+  assert.ok(!loisirs.includes('videothecaire'));
+  const ask = chefAsk('2026-12-18', [{ name: 'Secrétaire', text: '4 mails attendent.' }], 'Aucun échange.');
+  assert.match(ask, /PLUS IMPORTANT/);
+  assert.match(ask, /### Secrétaire\n4 mails attendent\./);
 });
