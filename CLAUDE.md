@@ -203,3 +203,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Noms des bots (19/12) : le moteur relit `/api/team` toutes les 5 min ; chaque bot de domaine prend le nom donné au chef
   dans le QG (`setMyName`), le bot du QG celui du Standardiste dès qu'il est renommé. Le sujet « Vidéothèque » est devenu
   « Loisirs » (migration dans `decorate()`), variable `TELEGRAM_BOT_LOISIRS`.
+- Interventions du Sysadmin (19/12, `moteur/intervention.ts`) : sur une demande (« mets à jour minix »), il prépare un
+  bloc ```intervention``` (plan en commandes exactes, risques, retour) → tâche « à vérifier » dans le projet Homelab ;
+  GO d'Aymeric en commentaire → la ronde (1 min) le lance seul (claude -p, garde-fou `intervention-guard.py` : SSH root
+  vers les 3 nœuds seulement) → compte rendu, « à valider ». L'optiplex (LXC 125 = toute l'IA) attend que personne ne
+  travaille. Contexte `noeuds:` : paquets à mettre à jour de chaque nœud (SSH, lecture). `INTERVENTIONS=off` coupe.

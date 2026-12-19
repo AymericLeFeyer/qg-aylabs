@@ -117,3 +117,19 @@ test('Telegram : le Markdown des agents devient du HTML propre', async () => {
   assert.equal(md('voir [la vidéo](https://qg.lefeyer.fr/x)'), 'voir <a href="https://qg.lefeyer.fr/x">la vidéo</a>');
   assert.equal(md('fichier mon_fichier_test.ts'), 'fichier mon_fichier_test.ts');
 });
+
+test('Sysadmin : une intervention se prépare, et ne part qu’après le GO d’Aymeric', async () => {
+  const { parseIntervention, describe, goNow } = await import('../moteur/intervention.ts');
+  const raw = 'Je prépare.\n```intervention\n{"titre":"Mettre à jour minix","machines":["minix"],"probleme":"26 paquets","plan":["ssh root@192.168.68.102 apt-get update"],"risques":"rien de grave","retour":"snapshot"}\n```';
+  const { text, intervention } = parseIntervention(raw);
+  assert.equal(text, 'Je prépare.');
+  assert.ok(intervention);
+  const description = describe(intervention!, 'mets à jour minix');
+  const base = { id: 'x', projectId: 'homelab', parentId: null, kind: 'tache' as const, title: 't', description, status: 'a_verifier' as const, dueDate: null };
+  assert.equal(goNow({ ...base, comments: [] }), false);
+  assert.equal(goNow({ ...base, comments: [{ author: 'Aymeric', text: 'GO', at: '' }] }), true);
+  assert.equal(goNow({ ...base, comments: [{ author: 'Tom', text: 'go', at: '' }] }), false);
+  assert.equal(goNow({ ...base, comments: [{ author: 'Aymeric', text: 'GO', at: '' }, { author: 'Sysadmin', text: 'GO reçu, je m’y mets.', at: '' }] }), false);
+  assert.equal(goNow({ ...base, description: 'autre', comments: [{ author: 'Aymeric', text: 'GO', at: '' }] }), false);
+  assert.equal(parseIntervention('```intervention\n{"titre":"x"}\n```').intervention, null);
+});

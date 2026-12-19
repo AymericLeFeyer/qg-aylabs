@@ -1,0 +1,197 @@
+// Les interventions du Sysadmin sur Proxmox et les nœuds (mises à jour, réparations), décidées par Aymeric le 19/12 :
+// 1. Diagnostic : quand Aymeric le demande, le Sysadmin prépare l'intervention (bloc ```intervention```) ; le moteur en
+//    fait une tâche « à vérifier » dans le projet Homelab de Projets : problème, plan (commandes exactes), risques,
+//    retour en arrière.
+// 2. Accord : Aymeric répond GO en commentaire de la tâche. Rien ne se fait sans ce GO, ni sur une tâche que le
+//    Sysadmin n'a pas préparée.
+// 3. Exécution : une ronde voit le GO et lance le Sysadmin seul (Claude Code, SSH root vers les trois nœuds) sur ce plan,
+//    rien de plus ; il commente le résultat, la tâche passe « à valider ».
+// Le LXC 125 de l'optiplex porte toute l'IA : on n'y touche (ni à l'optiplex) que si aucun agent ne travaille.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFile } from 'node:child_process';
+import { PROJETS_URL, type ProjetItem, type ProjetProject } from './projets.ts';
+
+export const NODES: Record<string, string> = { beelink: '192.168.68.100', optiplex: '192.168.68.101', minix: '192.168.68.102' };
+const MARK = '— Intervention préparée par le Sysadmin (réponds GO en commentaire pour qu’il la fasse).';
+const AUTHOR = 'Sysadmin';
+const RUN_MS = 60 * 60_000;
+
+export const INTERVENTION_RULES = `## Intervenir sur Proxmox et les nœuds (mises à jour, réparations)
+Tu as un accès complet : l'API Proxmox en administrateur et SSH root sur les trois nœuds du cluster aylabs-cluster
+(beelink 192.168.68.100, optiplex 192.168.68.101, minix 192.168.68.102). Mais tu n'agis JAMAIS tout de suite : quand
+Aymeric demande une mise à jour d'un nœud (apt update + apt full-upgrade), une réparation ou une action sur une VM/LXC,
+tu prépares l'intervention et tu termines ta réponse par :
+\`\`\`intervention
+{"titre": "Mettre à jour minix", "machines": ["minix"],
+ "probleme": "26 paquets à mettre à jour (dont le noyau ?)",
+ "plan": ["ssh root@192.168.68.102 'apt-get update'", "ssh root@192.168.68.102 'DEBIAN_FRONTEND=noninteractive apt-get -y full-upgrade'", "ssh root@192.168.68.102 'test -f /var/run/reboot-required && echo REBOOT'"],
+ "risques": "ce qui peut casser, ce qui est coupé et combien de temps, ce qui tourne sur la machine",
+ "retour": "comment revenir en arrière (snapshot, ancien noyau au démarrage…)"}
+\`\`\`
+- Le moteur en fait une tâche dans le projet Homelab de Projets ; Aymeric répond GO en commentaire ; alors seulement tu la fais, exactement ce plan.
+- Le plan : des commandes exactes, une machine à la fois. Snapshot d'abord avant de toucher une VM/LXC.
+- Un nœud ne redémarre que si /var/run/reboot-required existe, et seulement si le plan le dit (dis-le dans les risques).
+- L'optiplex porte le LXC 125 (toute l'IA, le QG) : il passe en dernier, et le moteur attend qu'aucun agent ne travaille pour y toucher.
+- Dans ta réponse, résume en deux lignes et dis qu'il n'a plus qu'à répondre GO dans la tâche.`;
+
+export interface Intervention { titre: string; machines: string[]; probleme: string; plan: string[]; risques: string; retour: string }
+
+/** Sépare la réponse de son bloc ```intervention``` ; null si pas de bloc ou s'il est incomplet. */
+export function parseIntervention(raw: string): { text: string; intervention: Intervention | null; error?: string } {
+  const m = /```intervention\s*([\s\S]*?)```/i.exec(raw);
+  const text = raw.replace(/```intervention\s*[\s\S]*?```/gi, '').trim();
+  if (!m) return { text, intervention: null };
+  try {
+    const o = JSON.parse(m[1]!) as Partial<Intervention>;
+    const s = (v: unknown, max = 2000) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const i: Intervention = {
+      titre: s(o.titre, 120), probleme: s(o.probleme), risques: s(o.risques), retour: s(o.retour),
+      machines: Array.isArray(o.machines) ? o.machines.map((x) => String(x).toLowerCase()).slice(0, 5) : [],
+      plan: Array.isArray(o.plan) ? o.plan.map((x) => String(x).trim()).filter(Boolean).slice(0, 30) : [],
+    };
+    if (!i.titre || !i.plan.length || !i.risques) return { text, intervention: null, error: 'intervention incomplète (titre, plan et risques sont obligatoires)' };
+    return { text, intervention: i };
+  } catch { return { text, intervention: null, error: 'bloc intervention illisible' }; }
+}
+
+const toucheIA = (i: Pick<Intervention, 'machines' | 'plan' | 'titre'>) =>
+  i.machines.includes('optiplex') || /optiplex|192\.168\.68\.101|\b125\b/i.test([i.titre, ...i.plan].join(' '));
+
+export function describe(i: Intervention, request: string): string {
+  return [
+    `Demande d'Aymeric : « ${request.slice(0, 300)} »`, '',
+    `Machines : ${i.machines.join(', ') || '—'}${toucheIA(i) ? ' (l’optiplex porte le LXC 125, toute l’IA : fait seulement quand aucun agent ne travaille)' : ''}`, '',
+    `Problème : ${i.probleme || '—'}`, '',
+    'Plan (exactement ces commandes, dans cet ordre) :', ...i.plan.map((c, n) => `${n + 1}. ${c}`), '',
+    `Risques : ${i.risques}`, '',
+    `Retour en arrière : ${i.retour || '—'}`, '',
+    MARK,
+  ].join('\n');
+}
+
+async function projets<T>(method: string, p: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${PROJETS_URL}${p}`, { method, signal: AbortSignal.timeout(20_000), headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  if (!res.ok || /^\s*<!doctype html/i.test(text)) throw new Error(`Projets ${res.status}`);
+  return JSON.parse(text) as T;
+}
+const comment = (id: string, text: string, status?: ProjetItem['status']) => projets('POST', `/api/items/${encodeURIComponent(id)}/comments`, { author: AUTHOR, text, ...(status ? { status } : {}) });
+
+async function homelabProject(): Promise<string> {
+  const all = await projets<ProjetProject[]>('GET', '/api/projects');
+  const p = all.find((x) => !x.archived && /^homelab$/i.test(x.name.trim()));
+  if (p) return p.id;
+  return (await projets<ProjetProject>('POST', '/api/projects', { name: 'Homelab', description: 'Le homelab : nœuds Proxmox, VM et LXC, stacks. Les interventions du Sysadmin attendent ici le GO d’Aymeric.' })).id;
+}
+
+/** Crée la tâche « à vérifier » dans Homelab ; renvoie la ligne à mettre sous la réponse. */
+export async function createIntervention(i: Intervention, request: string): Promise<string> {
+  const projectId = await homelabProject();
+  const item = await projets<ProjetItem>('POST', '/api/items', { projectId, title: i.titre, description: describe(i, request) });
+  await comment(item.id, 'Préparé. Réponds GO en commentaire et je le fais, exactement ce plan.', 'a_verifier');
+  return `Tâche créée dans Homelab : « ${i.titre} » (${PROJETS_URL}/p/${projectId}?t=${item.id}). Réponds GO en commentaire et je m’y mets.`;
+}
+
+// ─── la ronde : le GO d'Aymeric ───
+
+export interface RunDeps {
+  claude: () => string;
+  cache: string;
+  root: string;
+  /** les agents qui travaillent en ce moment (hors Sysadmin) */
+  busy: () => Promise<string[]>;
+  track: (a: { agent: string; text: string; step: string }) => { step: (s: string) => void; done: () => void };
+  notify: (text: string) => Promise<unknown>;
+  log: (msg: string) => void;
+}
+
+const isGo = (c: { author: string; text: string }) => /aymeric/i.test(c.author) && /^\s*go\b/i.test(c.text);
+
+/** Une tâche à faire maintenant : préparée par le Sysadmin, « à vérifier », et le dernier mot d'Aymeric est GO. */
+export function goNow(item: ProjetItem): boolean {
+  if (item.status !== 'a_verifier' || !item.description.includes(MARK)) return false;
+  const cs = item.comments ?? [];
+  const lastGo = cs.map((c, n) => (isGo(c) ? n : -1)).filter((n) => n >= 0).pop();
+  if (lastGo === undefined) return false;
+  // déjà commencée ou faite après ce GO : on ne relance pas
+  return !cs.slice(lastGo + 1).some((c) => c.author === AUTHOR && /^GO reçu/.test(c.text));
+}
+
+const GUARD = (hook: string) => JSON.stringify({
+  hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `python3 '${hook.replace(/'/g, "'\\''")}'` }] }] },
+}, null, 2);
+
+function runClaude(d: RunDeps, prompt: string, persona: string): Promise<{ ok: boolean; text: string }> {
+  const settingsFile = path.join(d.cache, `intervention-${Date.now()}.settings.json`);
+  fs.writeFileSync(settingsFile, GUARD(path.join(d.root, 'moteur/guards/intervention-guard.py')), { mode: 0o600 });
+  return new Promise((resolve) => {
+    const child = spawn(d.claude(), ['-p', '--model', 'claude-sonnet-5-5', '--output-format', 'json',
+      '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--allowedTools', 'Bash', 'Read', 'Grep', 'Glob',
+      '--settings', settingsFile, '--append-system-prompt', persona], { cwd: d.root, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-sysadmin' } });
+    let out = '', err = '';
+    const timer = setTimeout(() => child.kill('SIGTERM'), RUN_MS);
+    child.stdout.on('data', (c: Buffer) => { out += c; });
+    child.stderr.on('data', (c: Buffer) => { err += c; });
+    child.stdin.end(prompt);
+    child.on('close', (code) => {
+      clearTimeout(timer); fs.rmSync(settingsFile, { force: true });
+      try { const r = JSON.parse(out) as { result?: string; is_error?: boolean }; resolve({ ok: code === 0 && !r.is_error, text: r.result ?? '' }); } catch { resolve({ ok: false, text: (err || out).slice(-1500) }); }
+    });
+  });
+}
+
+let running = false;
+const waited = new Set<string>();
+
+export async function rondeGo(d: RunDeps): Promise<void> {
+  if (running) return;
+  let items: ProjetItem[];
+  try { items = (await projets<ProjetItem[]>('GET', '/api/items?status=open')).filter(goNow); } catch (e) { d.log(`interventions : ${(e as Error).message}`); return; }
+  const item = items[0];
+  if (!item) return;
+  // l'optiplex (LXC 125, toute l'IA) : seulement quand plus personne ne travaille
+  if (/optiplex|192\.168\.68\.101|\b125\b/i.test(item.description)) {
+    const who = await d.busy();
+    if (who.length) {
+      if (!waited.has(item.id)) { waited.add(item.id); await comment(item.id, `GO bien vu. J’attends que plus personne ne travaille avant de toucher à l’optiplex (en ce moment : ${who.join(', ')}).`).catch(() => {}); }
+      return;
+    }
+  }
+  running = true; waited.delete(item.id);
+  const actif = d.track({ agent: 'mecano', text: item.title, step: 'fait l’intervention validée par Aymeric' });
+  try {
+    await comment(item.id, 'GO reçu, je m’y mets.', 'en_cours');
+    d.log(`intervention : ${item.title}`);
+    const persona = fs.readFileSync(path.join(d.root, 'agents/mecano/CLAUDE.md'), 'utf8');
+    const prompt = `Aymeric a répondu GO à cette intervention que tu as préparée. Fais exactement ce plan, dans cet ordre, rien de plus.
+Après chaque commande, regarde le résultat : si quelque chose ne va pas, arrête-toi et explique (ne tente pas autre chose).
+Le Mac a un accès SSH root aux nœuds (ssh -o BatchMode=yes root@<ip>). Pour apt, toujours DEBIAN_FRONTEND=noninteractive et -y.
+Ne redémarre un nœud que si le plan le dit et que /var/run/reboot-required existe ; après un redémarrage, attends qu'il réponde en SSH et qu'il soit dans le cluster (pvecm status).
+À la fin, un compte rendu court en français pour Aymeric : ce qui a été fait, ce qui a changé (paquets, noyau, redémarrage), l'état de la machine maintenant, et s'il reste quelque chose à faire.
+
+# ${item.title}
+${item.description.replace(MARK, '').trim()}`;
+    const r = await runClaude(d, prompt, persona);
+    const text = (r.text || 'Pas de compte rendu.').slice(0, 15_000);
+    await comment(item.id, `${r.ok ? 'Fait.' : 'Pas terminé.'}\n\n${text}`, r.ok ? 'a_valider' : 'a_verifier');
+    await d.notify(`${r.ok ? '✅' : '⚠️'} ${item.title}\n\n${text.slice(0, 1500)}`).catch(() => {});
+  } catch (e) {
+    d.log(`intervention ${item.title} : ${(e as Error).message}`);
+    await comment(item.id, `Pas fait : ${(e as Error).message}`, 'a_verifier').catch(() => {});
+  } finally { actif.done(); running = false; }
+}
+
+export function startInterventions(d: RunDeps): void {
+  const tick = () => void rondeGo(d).catch((e: Error) => d.log(`interventions : ${e.message}`));
+  setTimeout(tick, 30_000);
+  setInterval(tick, 60_000).unref();
+}
+
+/** Pour le diagnostic : l'état des paquets de chaque nœud (lecture seule, par SSH). */
+export function nodesReport(): Promise<string> {
+  const one = (name: string, ip: string) => new Promise<string>((resolve) => execFile('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', `root@${ip}`,
+    'echo "version: $(pveversion)"; echo "paquets à mettre à jour: $(apt list --upgradable 2>/dev/null | grep -c upgradable)"; apt list --upgradable 2>/dev/null | grep -E "^(pve-|proxmox-|linux-|qemu|lxc)" | cut -d/ -f1 | head -15 | sed "s/^/  - /"; test -f /var/run/reboot-required && echo "redémarrage demandé: oui" || echo "redémarrage demandé: non"; echo "uptime: $(uptime -p)"'],
+  { timeout: 20_000 }, (e, out) => resolve(`### ${name} (${ip})\n${e ? `injoignable en SSH (${e.message.split('\n')[0]})` : out.trim()}`)));
+  return Promise.all(Object.entries(NODES).map(([n, ip]) => one(n, ip))).then((l) => `${l.join('\n\n')}\n\nLe LXC 125 « docker » de l’optiplex porte toute l’IA (le QG, Dockhand).`);
+}

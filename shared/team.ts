@@ -285,7 +285,7 @@ export const AGENTS: AgentDef[] = [
     grants: [
       { tool: 'dockhand', access: 'ecriture', via: 'api', note: 'redémarrer, démarrer, redéployer à ta demande ; jamais arrêter ni supprimer ; stacks vitales interdites' },
       { tool: 'github', access: 'ecriture', via: 'api', note: 'en session : corriger puis ship' },
-      { tool: 'proxmox', access: 'lecture', via: 'api', note: 'nœud, VM/LXC, stockage, snapshots, tâches en échec ; aucune action pour l’instant' },
+      { tool: 'proxmox', access: 'ecriture', via: 'api', note: 'tout (administrateur, SSH root sur les 3 nœuds), mais seulement après ton GO sur la tâche Homelab qu’il a préparée' },
       { tool: 'mac-admin', access: 'lecture', via: 'api' },
     ],
     schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante, si un service du Mac s’arrête, ou si Proxmox va mal (nœud, VM/LXC arrêtée, stockage ou RAM pleins)' },
@@ -295,6 +295,7 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => d.map((s: any) => ({ nom: s.name, etat: s.status, repond: s.health?.ok ?? null })) },
       { label: 'Le homelab maintenant (stacks, conteneurs, logs de ce qui va mal)', url: 'homelab:' },
       { label: 'Proxmox maintenant (nœuds, VM, LXC et leurs snapshots, stockage, tâches en échec ; ram/disque/plein en %)', url: 'proxmox-detail:' },
+      { label: 'Les nœuds en SSH (paquets à mettre à jour, redémarrage demandé)', url: 'noeuds:' },
     ], actions: 'homelab' },
     running: 'autonome',
     today: 'Fait ses rondes (10 min pour l’infra, 30 min pour les pipelines) ; quand une stack tombe, il tente la réparation tout seul (redémarrage ou redéploiement, jamais une stack vitale, 15 min entre deux relances) et te dit sur Telegram ce qu’il a fait. Répond aussi à « tout va bien ? » et à « répare ».',

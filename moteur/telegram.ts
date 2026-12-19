@@ -452,7 +452,12 @@ export function startTelegram(d: TelegramDeps) {
     for (const [key, own, name, about] of want) {
       if (named.get(key) === name) continue;
       named.set(key, name);
-      void own('setMyName', { name }).then(() => own('setMyShortDescription', { short_description: about.slice(0, 120) })).then(() => d.log(`Telegram : bot ${key} renommé « ${name} »`))
+      // Telegram limite les renommages : on ne renomme que si le nom a vraiment changé
+      void own<{ name: string }>('getMyName').then(async (cur) => {
+        if (cur.name === name) return;
+        await own('setMyName', { name }); await own('setMyShortDescription', { short_description: about.slice(0, 120) });
+        d.log(`Telegram : bot ${key} renommé « ${name} »`);
+      })
         .catch((e: Error) => { named.delete(key); d.log(`Telegram : nom du bot ${key} : ${e.message}`); });
     }
   };

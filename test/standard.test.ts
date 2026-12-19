@@ -542,7 +542,7 @@ test('Sysadmin : il lit les services du Mac, le homelab et Proxmox, et fait les 
   const { AGENTS } = await import('../shared/team.ts');
   const m = AGENTS.find((a) => a.id === 'mecano')!;
   assert.equal(m.name, 'Sysadmin');
-  assert.deepEqual(m.reply!.context.map((c) => c.url), ['http://127.0.0.1:8090/api/services', 'homelab:', 'proxmox-detail:']);
+  assert.deepEqual(m.reply!.context.map((c) => c.url), ['http://127.0.0.1:8090/api/services', 'homelab:', 'proxmox-detail:', 'noeuds:']);
   assert.deepEqual(m.schedules!.map((s) => s.label), ['Ronde', 'Ronde CI']);
   assert.ok(!AGENTS.some((a) => a.id === 'veilleur'));
 });

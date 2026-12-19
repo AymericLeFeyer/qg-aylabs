@@ -40,6 +40,7 @@ import { startVeille } from './veille.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
+import { INTERVENTION_RULES, createIntervention, nodesReport, parseIntervention, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources } from './compta.ts';
 import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
@@ -282,6 +283,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
     if (c.url === 'aynalytics:') return { c, body: await aynalyticsBrief(), tasks: '' };
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
     if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
+    if (c.url === 'noeuds:') return { c, body: await nodesReport(), tasks: '' };
     if (c.url.startsWith('file:')) {
       const b = fs.readFileSync(expandHome(c.url.slice('file:'.length)), 'utf8');
       return { c, body: b, tasks: '' };
@@ -340,7 +342,7 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
   const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
@@ -384,7 +386,12 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
   if (agent.reply.actions === 'homelab') {
     const stacks = new Set<string>();
     for (const { c, body } of raw) if (c.url === 'homelab:') for (const s of (JSON.parse(body) as { stacks: { nom: string }[] }).stacks) stacks.add(s.nom);
-    const { text: answer, actions } = parseHomelab(out.text, stacks);
+    // une intervention sur Proxmox ou un nœud : elle part dans Homelab et attend le GO d'Aymeric
+    const iv = parseIntervention(out.text);
+    let prepared = iv.error ? `Intervention pas préparée : ${iv.error}.` : '';
+    if (iv.intervention) prepared = await createIntervention(iv.intervention, String(text)).catch((e: Error) => `Intervention pas notée dans Projets : ${e.message}`);
+    const { text: answer0, actions } = parseHomelab(iv.text, stacks);
+    const answer = [answer0, prepared].filter(Boolean).join('\n\n');
     // la demande, ou la dernière de la conversation (« répare » juste après l'alerte du Veilleur, « oui vas-y »)
     const { go, refused } = vet(actions, String(text), lastActions());
     const done: string[] = [];
@@ -895,6 +902,18 @@ async function connect() {
 startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/moteur/working', { list }));
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
+// les interventions du Sysadmin validées par GO dans Projets (moteur/intervention.ts)
+if (process.env.INTERVENTIONS !== 'off') startInterventions({
+  claude: claudeBin, cache: CACHE, root: ROOT,
+  busy: async () => {
+    const res = await fetch(`${QG_URL}/api/working`, { headers: { ...auth, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const w = res?.ok ? await res.json() as { agent: string }[] : [{ agent: 'QG injoignable' }];
+    return [...new Set(w.map((x) => x.agent).filter((a) => a !== 'mecano'))].map((a) => AGENTS.find((x) => x.id === a)?.name ?? a);
+  },
+  track: (a) => track(a),
+  notify: (text) => telegram ? telegram.notify(text, 'mecano') : Promise.resolve(),
+  log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
+});
 const ciNow = telegram && process.env.CI !== 'off' ? startCi((text) => telegram.notify(text, 'mecano'), (msg) => console.log(`${new Date().toISOString()} ${msg}`)) : null;
 // un message d'une appli du Mac (Montage Studio) : Telegram le signe de son agent (« Chef vidéo : le Monteur a fini… »)
 startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
