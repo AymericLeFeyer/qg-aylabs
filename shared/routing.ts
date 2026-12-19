@@ -1,5 +1,5 @@
 // Le Standardiste : la consigne qu'il reçoit et la lecture de sa réponse. Partagé par le serveur et les tests.
-import { exists, type Agent, type Turn } from './types.ts';
+import { exists, type Agent, type Ask, type Turn } from './types.ts';
 
 export const ROUTER_MODEL = 'claude-haiku-5-5';
 
@@ -59,6 +59,20 @@ export function parseRouting(raw: string, ids: string[]): { agent: string | null
   const others = Array.isArray(v.others) ? v.others.filter(known).filter((x) => x !== agent && !also.includes(x)).slice(0, 2) : [];
   const why = typeof v.why === 'string' && v.why.trim() ? v.why.trim().slice(0, 300) : agent ? '' : 'Je ne vois personne dans l’équipe pour ça.';
   return { agent, why, others, also };
+}
+
+/**
+ * Une demande restée sans réponse : session ou page proposée sur Telegram et jamais lancée, ou demande restée « routed »
+ * (personne n'a cliqué) depuis plus de 10 minutes. Le journal et l'Améliorateur la comptent comme sans réponse.
+ */
+export function sansReponse(a: Pick<Ask, 'status' | 'at' | 'answer'>, now = Date.now()): boolean {
+  return !a.answer && (a.status === 'proposed' || (a.status === 'routed' && now - Date.parse(a.at) > 10 * 60_000));
+}
+/** Le statut d'une demande, lisible (journal, Améliorateur). */
+export function statutDemande(a: Pick<Ask, 'status' | 'at' | 'answer'>, now = Date.now()): string {
+  if (sansReponse(a, now)) return 'sans réponse : session ou page proposée, pas lancée';
+  if (a.status === 'proposed') return 'session ou page proposée, pas lancée';
+  return a.status;
 }
 
 /** La mémoire de la conversation : les 3 derniers échanges, oubliés après 12 h de silence (Telegram, le labo, « Demander »). */

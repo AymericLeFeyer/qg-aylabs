@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ask } from '../shared/types.ts';
+import { sansReponse, statutDemande } from '../shared/routing.ts';
 
 export const AMELIORATEUR = 'ameliorateur';
 /** Les derniers échanges qu'il lit en entier (les autres agents n'en voient que 3). */
@@ -29,7 +30,7 @@ export function exchangesBrief(asks: Ask[], names: Map<string, string>, now = ne
     const routed = a.agent && a.chosen && a.agent !== a.chosen ? `${who(a.agent)} proposé, ${who(a.chosen)} lancé` : who(a.chosen ?? a.agent);
     const answer = a.answers?.length ? a.answers.map((x) => `${who(x.agent)} : ${x.text}`).join('\n\n') : a.answer ?? '';
     return [
-      `### ${paris(a.at).slice(0, 16)} · ${a.via === 'telegram' ? 'Telegram' : 'QG'} · ${routed} · ${a.status}`,
+      `### ${paris(a.at).slice(0, 16)} · ${a.via === 'telegram' ? 'Telegram' : 'QG'} · ${routed} · ${statutDemande(a, now.getTime())}`,
       `Aymeric : ${clip(a.text, full ? 4000 : 800)}`,
       a.why ? `Aiguillage du Standardiste : ${clip(a.why, 300)}` : '',
       a.steps?.length ? `Étapes : ${a.steps.map((s) => `${paris(s.at).slice(11, 16)} ${who(s.agent)} ${s.text}`).join(' → ')}` : '',
@@ -77,9 +78,9 @@ export function addNoted(file: string, titles: string[], now = new Date()): void
 export const notedTitles = (report: string): string[] =>
   [...report.matchAll(/^✓ (?:Tâche|Story) notée[^:]*: (.+?)(?: \(pour le .*\))?$/gm)].map((m) => m[1]!.trim());
 
-/** Les échanges arrivés depuis sa dernière ronde (pas les siens, seulement ceux qui sont terminés). */
-export function newSince(asks: Ask[], since: string): Ask[] {
-  return asks.filter((a) => a.at > since && (a.chosen ?? a.agent) !== AMELIORATEUR && (a.status === 'answered' || a.status === 'error'));
+/** Les échanges arrivés depuis sa dernière ronde (pas les siens, seulement ceux qui sont terminés, ou restés sans réponse). */
+export function newSince(asks: Ask[], since: string, now = Date.now()): Ask[] {
+  return asks.filter((a) => a.at > since && (a.chosen ?? a.agent) !== AMELIORATEUR && (a.status === 'answered' || a.status === 'error' || sansReponse(a, now)));
 }
 
 /** La demande de sa ronde de la journée : relire ce qui vient de se passer et proposer, sans qu'on le lui demande. */

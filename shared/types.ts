@@ -205,8 +205,9 @@ export interface Ask {
   answers?: { agent: string; text: string }[] | null;
   /** l'agent qu'Aymeric a finalement lancé (une correction s'il diffère de `agent`) */
   chosen: string | null;
-  /** working : un travail autonome est en cours (Développeur, puis Déployeur) ; `steps` dit où il en est */
-  status: 'routed' | 'launched' | 'opened' | 'working' | 'answered' | 'error';
+  /** working : un travail autonome est en cours (Développeur, puis Déployeur) ; `steps` dit où il en est.
+   *  proposed : Telegram a proposé une session ou une page, pas encore lancée (une demande sans réponse) */
+  status: 'routed' | 'proposed' | 'launched' | 'opened' | 'working' | 'answered' | 'error';
   /** les étapes d'un travail autonome, dans l'ordre : qui fait quoi */
   steps?: Step[] | null;
   error?: string | null;

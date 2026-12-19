@@ -276,7 +276,11 @@ export async function moteurRoute(method: string, pathname: string, body: Record
   if (method === 'POST' && pathname === '/api/moteur/asks') {
     const { text, history } = fields({ text: TEXT, history: HISTORY }, body);
     const ask = await createAsk(text!, 'telegram', history ?? []);
-    return { ask, cards: cards(ask) };
+    const list = cards(ask);
+    // l'agent ne répond pas directement : Telegram propose sa session ou sa page ; tant qu'elle n'est pas lancée,
+    // la demande est « proposée, pas lancée » (et non « routed » pour toujours), comptée sans réponse
+    if (ask.status === 'routed' && list[0] && !list[0].reply && (list[0].launch || list[0].open)) { ask.status = 'proposed'; saveAsk(ask); }
+    return { ask, cards: list };
   }
   if (method === 'POST' && pathname === '/api/moteur/working') {
     const W = z.object({ agent: z.string().max(60), ask: z.string().max(64), text: z.string().max(300), step: z.string().max(300).nullable(), since: z.string().max(40) });

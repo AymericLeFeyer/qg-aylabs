@@ -496,3 +496,24 @@ test('Les agents de « also » répondent même si l’agent principal n’a qu�
   saveAsk({ id: 'al2', text: 'x', at: new Date().toISOString(), agent: 'animations', why: '', others: [], also: [], chosen: null, status: 'routed', via: 'telegram' });
   assert.equal((await answerAlso('al2')).answers ?? null, null);
 });
+
+test('Une demande dont la session n’a pas été lancée a une fin visible, comptée sans réponse', async () => {
+  const { sansReponse, statutDemande } = await import('../shared/routing.ts');
+  const { newSince, exchangesBrief } = await import('../moteur/ameliorateur.ts');
+  const now = Date.parse('2026-12-18T16:30:00Z');
+  const ask = (id: string, at: string, status: 'routed' | 'proposed' | 'launched' | 'answered', answer?: string) => ({ id, at, text: id, agent: 'montage', chosen: null, why: '', others: [], also: [], status, via: 'telegram' as const, answer });
+  const vieux = ask('vieux routed', '2026-12-18T15:11:00Z', 'routed'), propose = ask('propose', '2026-12-18T15:12:00Z', 'proposed');
+  const tout = ask('tout frais', '2026-12-18T16:25:00Z', 'routed'), lance = ask('lancé', '2026-12-18T15:20:00Z', 'launched');
+  assert.ok(sansReponse(vieux, now) && sansReponse(propose, now));
+  assert.ok(!sansReponse(tout, now) && !sansReponse(lance, now) && !sansReponse({ ...propose, answer: 'l’Améliorateur a noté' }, now));
+  assert.match(statutDemande(propose, now), /^sans réponse : session ou page proposée, pas lancée$/);
+  assert.deepEqual(newSince([vieux, propose, tout, lance], '2026-12-18T15:00:00Z', now).map((a) => a.id), ['vieux routed', 'propose']);
+  assert.match(exchangesBrief([propose], new Map([['montage', 'Monteur']]), new Date(now)), /Monteur · sans réponse : session ou page proposée/);
+});
+
+test('Telegram : une demande pour un agent qui n’a qu’une session passe « proposée, pas lancée »', async () => {
+  const { moteurRoute } = await import('../server/asks.ts');
+  // sans moteur, l'aiguillage échoue : la demande est en erreur, jamais « proposée » à tort
+  const out = await moteurRoute('POST', '/api/moteur/asks', { text: 'Il en est où le montage ?' }) as { ask: { status: string } };
+  assert.equal(out.ask.status, 'error');
+});

@@ -46,6 +46,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **Bot `@qg_aylabs_bot`** (`moteur/telegram.ts`), tenu par le moteur du Mac en long polling (rien d'ouvert sur internet). Ne sert que `TELEGRAM_CHAT_ID` ; `TELEGRAM_BOT_TOKEN` et l'identifiant sont dans `.env` (jamais versionnés, jamais affichés). Texte ou vocal (Whisper) → `POST /api/moteur/asks` (demande `via: 'telegram'`, visible dans « Demander ») → boutons : `r:` réponse directe, `s:` session, lien pour les agents d'appli.
 - **Réponse directe** (`reply` dans l'annuaire) : le moteur lit les adresses fixées dans l'annuaire, puis l'agent répond sans aucun outil (lecture seule). Coach : Health sur 30 jours.
 - **Sessions** lancées avec `--remote-control` : elles se reprennent depuis l'appli Claude du téléphone.
+- **Questions d'état** : contexte spécial `atelier:` (`moteur/etat.ts` : bulle, sessions Claude Code dans le dossier de l'agent, dernier échange). Le Monteur répond avec (`agents/montage/CLAUDE.md`) ; pour un agent qui n'a qu'une session, Telegram répond à « il en est où ? » (`isStateQuestion`) avec cet état, puis le bouton de session.
+- Les agents de `also` qui savent répondre répondent même si l'agent principal n'a qu'une session ou une appli (`answerAlso`, `POST /api/moteur/asks/:id/also`).
+- Une demande Telegram dont l'agent n'a ni réponse directe ni travail passe `proposed` (« proposée, pas lancée ») ; `sansReponse` / `statutDemande` (`shared/routing.ts`) la font compter sans réponse par le journal et l'Améliorateur, comme une demande restée `routed` plus de 10 min.
 - **Notifications** : `POST /api/notify {text}` → travail `notify` → Telegram. Pour les routines et alertes (Veilleur).
 
 ## L'Intendant (Todo)
