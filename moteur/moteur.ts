@@ -41,6 +41,7 @@ import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
+import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources } from './compta.ts';
 import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
 import { startRelance } from './relance.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
@@ -272,6 +273,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
     if (c.url === 'news:') return { c, body: await lastEditions(7), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
+    if (c.url === 'compta:') return { c, body: await comptaBrief(), tasks: '' };
     if (c.url === 'aynalytics:') return { c, body: await aynalyticsBrief(), tasks: '' };
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
     if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
@@ -456,6 +458,30 @@ if (telegram && /^\d{2}:\d{2}$/.test(MATIN)) {
       .then((r) => telegram.notify(r.text, 'intendant'))
       .catch((e: Error) => console.log(`${new Date().toISOString()} point du matin : ${e.message}`));
   }, 60_000);
+}
+// le rappel du Comptable : le lundi à COMPTABLE_RAPPEL (09:00 par défaut, « off » pour le couper), une tâche dans Todo
+// s'il manque un export de la semaine (Indy, PayPal) et qu'aucune tâche de rappel n'est déjà ouverte
+const RAPPEL = process.env.COMPTABLE_RAPPEL ?? '09:00';
+if (/^\d{2}:\d{2}$/.test(RAPPEL)) {
+  const flag = path.join(CACHE, 'comptable-rappel.txt');
+  setInterval(() => {
+    const [day, time] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+    const monday = new Date(`${day}T12:00:00Z`).getUTCDay() === 1;
+    if (!monday || time!.slice(0, 5) < RAPPEL || (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day)) return;
+    fs.mkdirSync(CACHE, { recursive: true });
+    fs.writeFileSync(flag, day!);
+    void (async () => {
+      const stale = await staleSources();
+      if (!stale.length) return;
+      const open = await fetch(`${TODO_URL}/api/tasks?status=open&limit=300`, { headers: headersFor(`${TODO_URL}/`), signal: AbortSignal.timeout(15_000) })
+        .then((r) => r.json() as Promise<{ title?: string }[] | { tasks?: { title?: string }[] }>);
+      const list = Array.isArray(open) ? open : open.tasks ?? [];
+      if (list.some((t) => t.title?.startsWith(RAPPEL_TITLE))) return;
+      const where = SOURCES().filter((s) => stale.includes(s.label.split(' ')[0]!)).map((s) => s.dir.replace(os.homedir(), '~')).join(', ');
+      await todo('POST', '/api/tasks', { title: `${RAPPEL_TITLE} : ${stale.join(' et ')} (${where})`, dueDate: day, duration: 15, tags: ['compta'] });
+      console.log(`${new Date().toISOString()} Comptable : rappel des exports dans Todo (${stale.join(', ')})`);
+    })().catch((e: Error) => console.log(`${new Date().toISOString()} rappel du Comptable : ${e.message}`));
+  }, 60_000).unref();
 }
 // le récap du soir de l'Améliorateur : chaque jour à AMELIORATEUR_SOIR (22 h par défaut, « off » pour le couper)
 const SOIR = process.env.AMELIORATEUR_SOIR ?? '22:00';

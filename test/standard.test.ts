@@ -632,3 +632,25 @@ test('Développeur : la partie QG d’une tâche d’une autre appli part en sec
   assert.match(devPrompt({ name: 'Dev', repo: 'news', text: 'x' }), /SUITE_DANS:/);
   assert.doesNotMatch(devPrompt({ name: 'Dev', repo: 'qg-aylabs', text: 'x', suite: true }), /SUITE_DANS:/);
 });
+
+test('Comptable : le plus récent export de chaque source, ses dernières lignes avec l’en-tête, et le rappel quand il a plus de 6 jours', async () => {
+  const { latest, tailCsv, staleSources } = await import('../moteur/compta.ts');
+  const { utimesSync } = await import('node:fs');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'compta-')));
+  mkdirSync(join(root, 'indy'));
+  writeFileSync(join(root, 'indy/vieux.csv'), 'a');
+  writeFileSync(join(root, 'indy/neuf.csv'), 'b');
+  writeFileSync(join(root, 'indy/note.pdf'), 'c');
+  const old = new Date(Date.now() - 10 * 86_400_000);
+  utimesSync(join(root, 'indy/vieux.csv'), old, old);
+  assert.equal((await latest(join(root, 'indy')))?.file, join(root, 'indy/neuf.csv'));
+  assert.equal(await latest(join(root, 'absent')), null);
+  const csv = ['date;libellé;montant', ...Array.from({ length: 10 }, (_, i) => `2026-12-${i + 1};ligne ${i};${i}`)].join('\n');
+  const t = tailCsv(csv, 3);
+  assert.match(t, /^date;libellé;montant\n… \(7 lignes plus anciennes/);
+  assert.match(t, /ligne 9;9$/);
+  process.env.COMPTA_INDY = join(root, 'indy'); process.env.COMPTA_PAYPAL = join(root, 'paypal');
+  assert.deepEqual(await staleSources(), ['PayPal']);
+  assert.deepEqual(await staleSources(Date.now() + 8 * 86_400_000), ['Indy', 'PayPal']);
+  delete process.env.COMPTA_INDY; delete process.env.COMPTA_PAYPAL;
+});

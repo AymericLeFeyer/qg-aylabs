@@ -502,9 +502,11 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => ({ totaux: d.totals, anneePrecedente: d.previousTotals, parMois: d.series, parCategorie: d.byCategory, depensesParCategorie: d.byExpenseCategory, parChaine: d.byChannel }) },
       { label: 'Sponsos (montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/sponsorships',
         pick: (d: any) => d.map((s: any) => ({ sponso: s.label, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt })) },
+      // moteur/compta.ts : le dernier export d'Indy et de PayPal déposé par Aymeric chaque semaine (montants en euros)
+      { label: 'Derniers exports d’Indy (banque pro) et de PayPal, déposés par Aymeric (montants en euros)', url: 'compta:' },
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » à partir des revenus, dépenses et sponsos de Creator Studio (lecture seule).',
+    today: 'Répond sur Telegram et dans « Demander » à partir de Creator Studio et des exports d’Indy et de PayPal (lecture seule) ; le lundi, une tâche Todo s’il manque l’export de la semaine.',
     with: ['secretaire', 'contrats'],
   },
   {

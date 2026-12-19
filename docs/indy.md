@@ -68,3 +68,17 @@ Reporter dans Creator Studio ce qui manque (charges hors chaîne, cotisations). 
 ## Ce qu'il faut de toi pour lancer l'option 1
 - Un premier export FEC et CSV déposés dans `~/Documents/Indy/` (ou dis-moi un autre dossier).
 - Le nom de ta banque pro (pour savoir si l'option 2 est possible).
+
+## Décidé (19/12)
+- Aymeric dépose **chaque semaine** un export d'Indy et un export de PayPal (CSV). Dossiers : `~/Documents/Indy/` et
+  `~/Documents/PayPal/` (à changer par `COMPTA_INDY` / `COMPTA_PAYPAL` dans le .env du Mac).
+- Branché : contexte `compta:` du Comptable (`moteur/compta.ts`) : le plus récent export de chaque source, ses 400
+  dernières lignes, sa date. Le Comptable rapproche ces entrées de Creator Studio et dit ce qui manque d'un côté ou de
+  l'autre.
+- Rappel : le lundi à `COMPTABLE_RAPPEL` (09:00, `off` pour couper), une tâche dans Todo s'il manque un export de la
+  semaine et qu'aucun rappel n'est déjà ouvert.
+- Projet « Money » : créé dans Projets par le Chef de projet.
+- À trancher : écrire tout seul dans Creator Studio les rentrées d'argent trouvées dans les exports (aujourd'hui le
+  Comptable dit quoi saisir, il n'écrit rien).
+- macOS peut refuser au moteur (node lancé par launchd) l'accès à `~/Documents` : le Comptable dit alors « dossier
+  illisible ». Dans ce cas, Réglages Système → Confidentialité → Fichiers et dossiers (ou Accès complet au disque) → node.
