@@ -190,3 +190,9 @@ test('Aynalytics : https sur internet, http seulement vers une adresse privée d
   assert.throws(() => aynalyticsConfig({ AYNALYTICS_URL: 'http://aynalytics.aycorp.dev', AYNALYTICS_READ_TOKEN: read }));
   assert.equal(aynalyticsConfig({ AYNALYTICS_URL: 'https://aynalytics.aycorp.dev', AYNALYTICS_READ_TOKEN: read })?.url, 'https://aynalytics.aycorp.dev');
 });
+
+test('aucun octet nul dans les consignes des agents (Claude refuse de démarrer avec)', async () => {
+  const fs = await import('node:fs'), path = await import('node:path');
+  const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+  for (const f of walk('agents').filter((f) => f.endsWith('.md'))) assert.ok(!fs.readFileSync(f).includes(0), `octet nul dans ${f}`);
+});
