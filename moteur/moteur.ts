@@ -869,7 +869,12 @@ startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/mo
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
 const ciNow = telegram && process.env.CI !== 'off' ? startCi((text) => telegram.notify(text, 'mecano'), (msg) => console.log(`${new Date().toISOString()} ${msg}`)) : null;
-startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+// un message d'une appli du Mac (Montage Studio) signé par son agent : « Chef vidéo : le Monteur a fini le dérush… »
+const signed = (text: string, from?: string) => {
+  const name = from ? AGENTS.find((a) => a.id === from)?.name : undefined;
+  return name && !text.startsWith(name) ? `${name} : ${text}` : text;
+};
+startLocal({ notify: telegram ? (text, from) => telegram.notify(signed(text, from), from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
 setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
 

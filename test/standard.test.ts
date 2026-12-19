@@ -674,3 +674,17 @@ test('Comptable : le plus récent export de chaque source, ses dernières lignes
   assert.deepEqual(await staleSources(Date.now() + 8 * 86_400_000), ['Indy', 'PayPal']);
   delete process.env.COMPTA_INDY; delete process.env.COMPTA_PAYPAL;
 });
+
+test('Qui travaille : 2 Animateurs en parallèle dans Montage Studio restent 2, un même travail vu deux fois reste 1', async () => {
+  const { reportWorking, working } = await import('../server/asks.ts');
+  const now = Date.now();
+  reportWorking([
+    { agent: 'animations', ask: '', text: 'Montage « health »', step: 'Animations · Animateur 1/2', since: new Date(now).toISOString() },
+    { agent: 'animations', ask: '', text: 'Montage « health »', step: 'Animations · Animateur 2/2', since: new Date(now).toISOString() },
+    { agent: 'montage', ask: '', text: 'Montage « health »', step: 'Dérush', since: new Date(now).toISOString() },
+    { agent: 'montage', ask: '', text: 'Montage « health »', step: 'Dérush', since: new Date(now).toISOString() },
+  ], now);
+  const w = working(now + 1000);
+  assert.equal(w.filter((x) => x.agent === 'animations').length, 2);
+  assert.equal(w.filter((x) => x.agent === 'montage').length, 1);
+});

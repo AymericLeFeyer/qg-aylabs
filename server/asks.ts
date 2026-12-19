@@ -51,7 +51,10 @@ export function working(now = Date.now()): Working[] {
   const live = reported.list.map((w) => ({ ...w, step: (w.ask && stepOf.get(`${w.agent}:${w.ask}`)) || w.step }));
   return dedupe([...inflight.values(), ...live]);
 }
-const dedupe = (list: Working[]) => list.filter((w, i) => w.agent && list.findIndex((o) => o.agent === w.agent && (o.ask === w.ask || !o.ask || !w.ask)) === i);
+// un même agent vu deux fois pour le même travail ne compte qu'une ; mais des copies en parallèle dans une appli du Mac
+// (2 Animateurs sur le même montage : même texte, étapes « Animateur 1/2 » et « 2/2 ») restent toutes, pour le « ×2 » du labo
+const same = (o: Working, w: Working) => o.agent === w.agent && (o.ask === w.ask || !o.ask || !w.ask) && !(!o.ask && !w.ask && o.text === w.text && o.step !== w.step);
+const dedupe = (list: Working[]) => list.filter((w, i) => w.agent && list.findIndex((o) => same(o, w)) === i);
 
 function workingFromAsks(now: number): Working[] {
   const long = recentAsks(30).filter((a) => a.status === 'working' && now - Date.parse(a.at) < 3 * 3600_000).map((a) => {

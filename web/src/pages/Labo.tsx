@@ -432,7 +432,7 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const people: Item[] = agents.map((a) => {
     const r = rt[a.id]!;
     const at = where(r, now);
-    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id) || !!doing(a.id)} doing={doing(a.id)} onOpen={(el) => { setAnchor(el.getBoundingClientRect()); setPicked(a.id); setHover(null); }}
+    return { key: `agent-${a.id}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} working={working.includes(a.id) || !!doing(a.id)} doing={doing(a.id)} copies={busyNow.filter((w) => w.agent === a.id).length} onOpen={(el) => { setAnchor(el.getBoundingClientRect()); setPicked(a.id); setHover(null); }}
       onHover={(el) => setHover(el ? { id: a.id, el } : null)} /> };
   });
   const scene = [...furniture, ...people].sort((p, q) => p.depth - q.depth);
@@ -523,7 +523,7 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
 }
 
 /** Un agent dans le labo : son personnage, son étiquette, sa bulle quand il parle. */
-function Bot({ agent, r, at, onOpen, onHover, working, doing }: { agent: Agent; r: Runtime; at: Pt; onOpen: (el: Element) => void; onHover: (el: Element | null) => void; working?: boolean; doing?: Working }): ReactNode {
+function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0 }: { agent: Agent; r: Runtime; at: Pt; onOpen: (el: Element) => void; onHover: (el: Element | null) => void; working?: boolean; doing?: Working; copies?: number }): ReactNode {
   // il travaille sur ta demande : bulle « … » à son poste
   const mood: Mood = working && r.mood !== 'walk' ? 'talk' : r.mood;
   const [sx, sy] = P(at.x, at.y);
@@ -553,6 +553,13 @@ function Bot({ agent, r, at, onOpen, onHover, working, doing }: { agent: Agent; 
           <rect x="-17" y="0" width="34" height="16" rx="8" fill="white" style={{ stroke: agent.color }} strokeWidth="1.5" />
           <path d="M-3 16 L0 21 L3 16 Z" fill="white" />
           {[-8, 0, 8].map((dx, i) => <circle key={dx} cx={dx} cy="8" r="2.2" style={{ fill: agent.color, animationDelay: `${i * 0.15}s` }} className="labo-dot" />)}
+          {/* plusieurs copies au travail en même temps (2 Animateurs) */}
+          {copies > 1 && (
+            <g transform="translate(19 -4)">
+              <rect x="0" y="0" width="20" height="13" rx="6.5" style={{ fill: agent.color }} />
+              <text x="10" y="9.5" textAnchor="middle" fontSize="8.5" fontWeight="800" style={{ fill: '#0b1220', fontFamily: 'var(--font-body)' }}>×{copies}</text>
+            </g>
+          )}
         </g>
       )}
     </g>
