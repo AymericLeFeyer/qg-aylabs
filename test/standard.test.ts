@@ -204,7 +204,7 @@ test('Standardiste : une demande peut aller à 3 agents (also), sans doublon ni 
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { devPrompt, devSettings, parseRepo, repoPrompt } from '../moteur/dev.ts';
+import { devPrompt, devSettings, parseRepo, repoPrompt, shorten } from '../moteur/dev.ts';
 
 test('Développeur : le Standardiste lui confie les modifs d’appli, et il se met au travail sans clic', () => {
   const { system } = routingPrompt(agents, [], 'dans la salle des serveurs il y a une bibliothèque, enlève-la');
@@ -225,6 +225,11 @@ test('Développeur : le dépôt vient de la liste de ~/Git, jamais d’ailleurs'
   assert.equal(parseRepo('n’importe quoi', repos).repo, null);
   assert.match(repoPrompt(repos, '| Health | ~/Git/move |', 'ajoute un bouton').system, /qg-aylabs, move/);
   assert.match(devPrompt({ name: 'Développeur', repo: 'move', text: 'ajoute un bouton' }), /Ne pousse pas et ne lance pas ship/);
+  assert.match(devPrompt({ name: 'Développeur', repo: 'move', text: 'x' }), /questions numérotées[\s\S]*N'écris pas « sans pousser »/);
+  const long = `Questions : 1. Quelle VM ?\n${'détail '.repeat(2000)}\nTACHE_A_VERIFIER: t1 | laquelle ?`;
+  const short = shorten(long, 3000);
+  assert.ok(short.length <= 3000 && short.startsWith('Questions : 1.') && short.endsWith('laquelle ?'), 'début et fin gardés');
+  assert.equal(shorten('court', 3000), 'court');
   const s = JSON.parse(devSettings('/x/dev-guard.py')) as { hooks: { PreToolUse: { matcher: string }[] }; permissions: { deny: string[] } };
   assert.match(s.hooks.PreToolUse[0]!.matcher, /Bash/);
   assert.ok(s.permissions.deny.includes('Bash(git push:*)'));

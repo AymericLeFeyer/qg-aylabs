@@ -12,7 +12,8 @@ export const AMELIORATEUR = 'ameliorateur';
 export const RECENT = 5;
 
 const paris = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }); // « 2026-12-18 09:00:12 »
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}… (coupé)` : s);
+// le début et la fin (les questions d'un compte rendu sont à la fin, ou en tête depuis le 19/12)
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.ceil(n * 0.6))} […] ${s.slice(-Math.floor(n * 0.4))}` : s);
 
 /**
  * Les échanges à lui montrer : tous ceux du jour (heure de Paris) et au moins les 5 derniers, du plus ancien au plus

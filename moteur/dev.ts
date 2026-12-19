@@ -70,7 +70,9 @@ export function devPrompt(opts: { name: string; repo: string; text: string; hist
   const before = opts.history?.length ? `Ce qu'on s'est dit juste avant (Telegram) :\n${conversation(opts.history)}\n\n` : '';
   return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Développeur. Tu travailles seul dans ~/Git/${opts.repo} (tu y es), sur main.
 Fais la modification, vérifie-la, commite tes fichiers sur main. Ne pousse pas et ne lance pas ship : le Déployeur met en ligne juste après toi.
-Termine par ton compte rendu (2 à 4 lignes : ce qui a changé, fichiers, vérifications).
+Termine par ton compte rendu, court (1 500 caractères au plus) : d'abord ce qu'Aymeric doit faire ou trancher (questions numérotées),
+s'il y en a ; puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits ou la doc.
+N'écris pas « sans pousser » ni « pas en ligne » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
 
 ${before}La demande :
 ${opts.text.slice(0, 4000)}`;
@@ -97,6 +99,13 @@ export async function precheck(cwd: string): Promise<void> {
   if (branch !== 'main') throw new Error(`${path.basename(cwd)} est sur la branche ${branch}, pas main : je n’y touche pas`);
   const dirty = await git(cwd, 'status', '--porcelain');
   if (dirty) throw new Error(`quelqu’un travaille déjà dans ${path.basename(cwd)} (modifications non commitées : ${dirty.split('\n').slice(0, 4).map((l) => l.slice(3)).join(', ')}) : je n’y touche pas pour l’instant`);
+}
+
+/** Un texte trop long pour Telegram ou le QG : le début et la fin restent (les questions et les listes de fin ne se perdent pas). */
+export function shorten(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = Math.floor(max * 0.45), cut = '\n\n[…]\n\n';
+  return `${s.slice(0, head)}${cut}${s.slice(-(max - head - cut.length))}`;
 }
 
 /** La dernière ligne utile d'une sortie (pour un compte rendu court). */

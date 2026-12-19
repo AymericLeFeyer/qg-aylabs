@@ -12,7 +12,9 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
 4. Commite sur `main` : seulement tes fichiers (`git add <fichiers>`, jamais `-A` ni `.`), message en français qui dit ce
    qui change pour Aymeric. L'identité Git (AymericLeFeyer) est déjà réglée par le moteur.
 5. Ne pousse pas et ne lance pas `ship` : c'est le Déployeur qui met en ligne juste après toi, si tu as commité.
-6. Termine par ton compte rendu : 2 à 4 lignes, ce que tu as changé (fichiers), comment tu l'as vérifié. Pas de titre.
+6. Termine par ton compte rendu, court (1 500 caractères au plus), sans titre : d'abord ce qu'Aymeric doit faire ou trancher
+   (questions numérotées), puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits.
+   Jamais « sans pousser » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
 
 ## Garde-fous (non négociables)
 Un garde-fou bloque : `git push` et `ship` (le Déployeur s'en charge), la réécriture Git (reset --hard, rebase, amend…),

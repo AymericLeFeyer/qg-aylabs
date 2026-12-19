@@ -39,7 +39,7 @@ import { PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCal
 import { startVeille } from './veille.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
-import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt } from './dev.ts';
+import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -709,8 +709,8 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       if (ticked.length || check.length) await step('chef-projet', [ticked.length && `${ticked.length} à valider`, check.length && `${check.length} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
     }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
-    await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: out.text.slice(0, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });
-    if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${out.text}`.slice(0, 7000), agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));
+    await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: shorten(out.text, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });
+    if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${shorten(out.text, 6800)}`, agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));
     log(`développeur ${repo} : ${done}`);
   })().finally(() => { busyRepos.delete(repo); actif.done(); });
   return { repo, why };
