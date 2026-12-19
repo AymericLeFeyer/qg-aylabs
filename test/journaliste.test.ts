@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daysBefore, exchangesBetween, jourDe, parseEdition, withoutBlocks, HA_LECTURE, HA_INTERDITS } from '../moteur/journaliste.ts';
+import { daysBefore, exchangesBetween, jourDe, parseEdition, projetsBrief, withSummaries, withoutBlocks, HA_LECTURE, HA_INTERDITS } from '../moteur/journaliste.ts';
 import type { Ask } from '../shared/types.ts';
 
 test('Journaliste : jours de la semaine et dates', () => {
@@ -31,4 +31,36 @@ test('Journaliste : les échanges de la veille, regroupés par agent', () => {
 test('Journaliste : Home Assistant en lecture seule', () => {
   for (const t of HA_LECTURE) assert.ok(!HA_INTERDITS.includes(t), t);
   assert.ok(HA_INTERDITS.includes('mcp__home-assistant__ha_call_service'));
+});
+
+test('Journaliste : résumés des interviews fusionnés par agent, texte complet gardé', () => {
+  const e = parseEdition('```edition\n{"title":"T","body":"B","interviews":[{"agent":"coach","summary":"  10 000 pas de moyenne.  "},{"agent":"","summary":"x"},{"agent":"inconnu","summary":"y"}]}\n```');
+  const out = withSummaries([{ agent: 'coach', name: 'Coach', text: 'Récit complet' }, { agent: 'cuisinier', name: 'Cuisinier', text: 'Rien' }], e.summaries);
+  assert.deepEqual(out, [
+    { agent: 'coach', name: 'Coach', text: 'Récit complet', summary: '10 000 pas de moyenne.' },
+    { agent: 'cuisinier', name: 'Cuisinier', text: 'Rien', summary: '' },
+  ]);
+  assert.equal(parseEdition('```edition\n{"title":"T","body":"B","interviews":[{"agent":"a","summary":"' + 'x'.repeat(600) + '"}]}\n```').summaries.get('a')!.length, 400);
+});
+
+test('Journaliste : actions gardées seulement pour un projet qui existe, 5 au plus, story « Depuis News » par défaut', () => {
+  const acts = [
+    { title: 'Batterie faible', detail: 'Changer la pile', project: 'homelab', story: '' },
+    { title: 'Projet inconnu', project: 'nimporte' },
+    { title: '', project: 'homelab' },
+    { title: 'Idée', project: 'news', story: 'Pour la prochaine édition' },
+    ...Array.from({ length: 6 }, (_, i) => ({ title: `T${i}`, project: 'news' })),
+  ];
+  const e = parseEdition('```edition\n' + JSON.stringify({ title: 'T', body: 'B', actions: acts }) + '\n```', new Set(['homelab', 'news']));
+  assert.equal(e.actions.length, 5);
+  assert.deepEqual(e.actions[0], { title: 'Batterie faible', detail: 'Changer la pile', project: 'homelab', story: 'Depuis News' });
+  assert.deepEqual(e.actions[1], { title: 'Idée', detail: '', project: 'news', story: 'Pour la prochaine édition' });
+  assert.ok(e.actions.every((a) => a.project !== 'nimporte'));
+  assert.deepEqual(parseEdition('```edition\n' + JSON.stringify({ title: 'T', body: 'B', actions: acts }) + '\n```').actions, []);
+});
+
+test('Journaliste : la liste des projets donnée en matière (sans les archivés)', () => {
+  const t = projetsBrief([{ id: 'news', name: 'News', archived: false }, { id: 'vieux', name: 'Vieux', archived: true }]);
+  assert.equal(t, '- news : News');
+  assert.match(projetsBrief([]), /laisse "actions" vide/);
 });

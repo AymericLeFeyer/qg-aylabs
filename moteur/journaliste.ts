@@ -23,11 +23,15 @@ export type ThemeKind = 'qg' | 'agent' | 'veille' | 'maison';
 export interface Theme { id: string; label: string; kind: ThemeKind; brief: string; agent?: string }
 export type Jour = 'lun' | 'mar' | 'mer' | 'jeu' | 'ven' | 'sam' | 'dim';
 export interface NewsSettings { hour: string; schedule: Partial<Record<Jour, string | null>>; themes: Theme[] }
-export interface Interview { agent: string; name: string; text: string }
+/** `summary` : 1 ou 2 phrases du Journaliste (le fait marquant), '' s'il n'en a pas donné ; `text` reste l'interview complète. */
+export interface Interview { agent: string; name: string; text: string; summary?: string }
+/** Ce qui mérite une tâche : News affiche un bouton qui la crée dans Projets (projet = son id, story « Depuis News » par défaut). */
+export interface NewsAction { title: string; detail: string; project: string; story: string }
+export const STORY_PAR_DEFAUT = 'Depuis News';
 export interface Kpi { label: string; value: string; hint?: string }
 export interface Edition {
   date: string; kind: 'daily' | 'theme'; theme: string | null; title: string; summary: string; body: string;
-  interviews: Interview[]; kpis: Kpi[]; sources: { title: string; url: string }[]; cost: number | null;
+  interviews: Interview[]; kpis: Kpi[]; sources: { title: string; url: string }[]; actions: NewsAction[]; cost: number | null;
 }
 
 const JOURS: Jour[] = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
@@ -105,9 +109,13 @@ UNIQUEMENT un bloc \`\`\`edition contenant un JSON valide, rien avant ni après 
 {"title": "titre accrocheur et précis, ≤ 90 caractères", "summary": "2 ou 3 phrases : l'essentiel",
  "kpis": [{"label": "court", "value": "chiffre ou valeur", "hint": "facultatif : évolution, contexte"}],
  "body": "le corps en markdown (## sous-titres, listes, **gras**, liens [texte](url))",
- "sources": [{"title": "…", "url": "https://…"}]}
+ "sources": [{"title": "…", "url": "https://…"}],
+ "interviews": [{"agent": "id", "summary": "1 ou 2 phrases : le fait marquant, le chiffre ou le point à retenir, sans le récit"}],
+ "actions": [{"title": "la tâche, courte", "detail": "ce qu'il faut faire et pourquoi", "project": "<id du projet dans Projets>", "story": ""}]}
 - kpis : 3 à 6, les vrais chiffres lus dans la matière (jamais inventés).
 - sources : les pages web que tu as vraiment lues (vide si aucune).
+- interviews : un résumé par agent interviewé (son id, donné dans « Les interviews des agents »), droit au but ; l'interview complète reste affichée à côté. Vide s'il n'y a pas d'interviews.
+- actions : 5 au plus, seulement ce qui mérite vraiment une tâche (un souci à régler, une idée à creuser, une mise à jour à faire), chacune rattachée à un projet de la liste « Les projets de Projets » (son id exact). "story" vide = « Depuis News ». Vide si rien ne le mérite.
 - Français, tutoiement d'Aymeric, ton de newsletter vivant mais sobre, pas de remplissage, pas d'emoji en cascade.`;
 
 export const DAILY_SYSTEM = `Tu es le Journaliste du QG AyLabs, l'équipe d'agents IA d'Aymeric (créateur de la chaîne YouTube AyLabs : domotique, homelab, impression 3D, tests de produits ; il « vibe code » ses applis auto-hébergées).
@@ -126,7 +134,7 @@ Utilise les outils Home Assistant (lecture seule) : appareils hors ligne ou indi
 ${FORMAT}`;
 
 /** Le JSON du bloc ```edition``` (ou, à défaut, le premier objet JSON de la réponse). */
-export function parseEdition(raw: string): Pick<Edition, 'title' | 'summary' | 'body' | 'kpis' | 'sources'> {
+export function parseEdition(raw: string, projects: Set<string> = new Set()): Pick<Edition, 'title' | 'summary' | 'body' | 'kpis' | 'sources' | 'actions'> & { summaries: Map<string, string> } {
   const m = /```edition\s*([\s\S]*?)```/i.exec(raw) ?? /```(?:json)?\s*(\{[\s\S]*\})\s*```/i.exec(raw);
   const src = m ? m[1]! : raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
   const o = JSON.parse(src) as Record<string, unknown>;
@@ -139,7 +147,23 @@ export function parseEdition(raw: string): Pick<Edition, 'title' | 'summary' | '
       .filter((k) => k && str(k.label, 60) && k.value != null).map((k) => ({ label: str(k.label, 60), value: String(k.value).slice(0, 40), ...(str(k.hint, 120) ? { hint: str(k.hint, 120) } : {}) })),
     sources: (Array.isArray(o.sources) ? o.sources : []).slice(0, 30).map((s) => s as Record<string, unknown>)
       .filter((s) => s && /^https?:\/\//.test(str(s.url, 1000))).map((s) => ({ title: str(s.title, 200) || str(s.url, 200), url: str(s.url, 1000) })),
+    // seulement les projets qui existent dans Projets (sinon News refuserait la tâche au clic)
+    actions: (Array.isArray(o.actions) ? o.actions : []).map((a) => a as Record<string, unknown>)
+      .filter((a) => a && str(a.title, 300) && projects.has(str(a.project, 80))).slice(0, 5)
+      .map((a) => ({ title: str(a.title, 300), detail: str(a.detail, 4000), project: str(a.project, 80), story: str(a.story, 300) || STORY_PAR_DEFAUT })),
+    summaries: new Map((Array.isArray(o.interviews) ? o.interviews : []).map((i) => i as Record<string, unknown>)
+      .filter((i) => i && str(i.agent, 80) && str(i.summary, 400)).map((i) => [str(i.agent, 80), str(i.summary, 400)] as const)),
   };
+}
+
+/** Les interviews brutes, chacune avec le résumé du Journaliste (par id d'agent ; '' s'il n'en a pas donné). */
+export const withSummaries = (interviews: Interview[], summaries: Map<string, string>): Interview[] =>
+  interviews.map((i) => ({ ...i, summary: summaries.get(i.agent) ?? '' }));
+
+/** La liste des projets donnée au Journaliste pour rattacher ses actions. */
+export function projetsBrief(projects: { id: string; name: string; archived: boolean }[]): string {
+  const open = projects.filter((p) => !p.archived);
+  return open.length ? open.map((p) => `- ${p.id} : ${p.name}`).join('\n') : 'Aucun projet joignable : laisse "actions" vide.';
 }
 
 /** Retire tout bloc d'action (```actions```, ```projets```…) d'une interview : il ne doit rien faire. */

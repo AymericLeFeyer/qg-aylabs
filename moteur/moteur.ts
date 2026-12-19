@@ -26,7 +26,7 @@ import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
-import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, PAS_INTERVIEW, commitsSince, daysBefore, deepAsk, exchangesBetween, interviewAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, publish, runClaude, themeSystem, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
+import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, PAS_INTERVIEW, commitsSince, daysBefore, deepAsk, exchangesBetween, interviewAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import { TEAMS, TEAM_LABEL, type Ask, type Turn } from '../shared/types.ts';
@@ -605,6 +605,10 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
     const res = await fetch(`${QG_URL}/api/asks`, { headers: { ...auth, accept: 'application/json' } });
     const asks = res.ok ? await res.json() as Ask[] : [];
     const previous = await lastEditions(5).catch(() => 'Aucune.');
+    // les projets de Projets : le Journaliste y rattache ses actions (bouton « Ajouter une tâche » de News)
+    const projets = await listProjets().catch((e: Error) => { log(`projets illisibles : ${e.message}`); return []; });
+    const projectIds = new Set(projets.filter((p) => !p.archived).map((p) => p.id));
+    const projetsText = `\n\n## Les projets de Projets (pour tes actions : leur id)\n${projetsBrief(projets)}`;
     const done: string[] = [];
     let interviews: Interview[] = [];
     const doDaily = o.daily ?? !o.theme;
@@ -635,7 +639,7 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
       const prompt = `Nous sommes le ${today().long} (${day}). Hier : ${yesterday}.
 
 ## Les interviews des agents (ce matin)
-${interviews.map((i) => `### ${i.name}\n${i.text}`).join('\n\n') || 'Personne n’a répondu.'}
+${interviews.map((i) => `### ${i.name} (id ${i.agent})\n${i.text}`).join('\n\n') || 'Personne n’a répondu.'}
 
 ## Les échanges d'Aymeric avec les agents hier
 ${exchangesBetween(asks, names, yesterday, yesterday)}
@@ -644,9 +648,10 @@ ${exchangesBetween(asks, names, yesterday, yesterday)}
 ${commitsSince(GIT, yesterday, yesterday)}
 
 ## Tes derniers numéros (ne te répète pas)
-${previous}`;
+${previous}${projetsText}`;
       const out = await runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: DAILY_SYSTEM, prompt, web: true }, 15 * 60_000);
-      const ed: Edition = { date: day, kind: 'daily', theme: null, ...parseEdition(out.text), interviews, cost: (out.cost ?? 0) + interviewCost };
+      const { summaries, ...parsed } = parseEdition(out.text, projectIds);
+      const ed: Edition = { date: day, kind: 'daily', theme: null, ...parsed, interviews: withSummaries(interviews, summaries), cost: (out.cost ?? 0) + interviewCost };
       await publish(ed);
       done.push(`📰 ${ed.title}\n${ed.summary}`);
       log(`édition du ${day} publiée`);
@@ -655,7 +660,7 @@ ${previous}`;
     const themeId = o.theme !== undefined ? o.theme : settings.schedule[jourDe(day)] ?? null;
     const theme = themeId ? settings.themes.find((t) => t.id === themeId) : undefined;
     if (themeId && !theme) throw new Error(`sujet inconnu dans News : ${themeId}`);
-    if (theme) done.push(await dossier(theme, { day, asks, names, interviews, previous, actif }));
+    if (theme) done.push(await dossier(theme, { day, asks, names, interviews, previous, actif, projetsText, projectIds }));
     const text = `${done.join('\n\n')}\n\n${NEWS_URL}`;
     if (telegram && done.length) await telegram.notify(text, JOURNALISTE);
     return text;
@@ -663,7 +668,7 @@ ${previous}`;
 }
 
 /** Le dossier du jour, selon son type. */
-async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<string, string>; interviews: Interview[]; previous: string; actif: ReturnType<typeof track> }): Promise<string> {
+async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<string, string>; interviews: Interview[]; previous: string; actif: ReturnType<typeof track>; projetsText: string; projectIds: Set<string> }): Promise<string> {
   const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
   const from = daysBefore(c.day, 7), to = daysBefore(c.day, 1);
   let prompt = `Nous sommes le ${today().long} (${c.day}). La semaine couverte : du ${from} au ${to}.\n\n## Tes derniers numéros (ne te répète pas)\n${c.previous}`;
@@ -683,8 +688,10 @@ async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<strin
   } else if (t.kind === 'maison') {
     mcpFile = appMcpFile();
   }
+  prompt += c.projetsText;
   const out = await runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: themeSystem(t), prompt, web, mcpFile }, 25 * 60_000);
-  const ed: Edition = { date: c.day, kind: 'theme', theme: t.id, ...parseEdition(out.text), interviews: [], cost: (out.cost ?? 0) + extra };
+  const { summaries: _, ...parsed } = parseEdition(out.text, c.projectIds);
+  const ed: Edition = { date: c.day, kind: 'theme', theme: t.id, ...parsed, interviews: [], cost: (out.cost ?? 0) + extra };
   await publish(ed);
   console.log(`${new Date().toISOString()} Journaliste : dossier « ${t.label} » publié`);
   return `🗞️ Dossier du jour · ${t.label}\n${ed.title}\n${ed.summary}`;
