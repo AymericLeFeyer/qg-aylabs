@@ -122,7 +122,7 @@ export interface AgentDef {
    */
   /** actions : 'todo' (Intendant), 'homelab' (Mécano : redémarrer, redéployer), 'repas' (Cuisinier : planning de Bonap) */
   /** relay : les collègues à qui il peut passer la main (le QG les lance sur la même demande) */
-  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' | 'script' | 'projets' | 'repas'; relay?: string[] };
+  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' | 'script' | 'projets' | 'repas' | 'montage'; relay?: string[] };
   /** déjà autonome (tourne seul) ou déjà au travail en session Claude Code avec Aymeric */
   running?: 'autonome' | 'appli' | 'session' | 'demande';
 }

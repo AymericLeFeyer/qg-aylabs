@@ -218,3 +218,13 @@ test('Secrétaire : un fil attend Aymeric si son dernier message vient de l’ex
   assert.equal(toAlert([{ ...w, jours: 1 }], {}).length, 0);
   assert.match(alertText([w]), /Alex \(Kaspersky\) attend ta réponse depuis 3 jours/);
 });
+
+test('Chef vidéo : il transmet une consigne à l’Animateur et lance le rendu 4K (blocs montage)', async () => {
+  const { parseMontage, label } = await import('../moteur/montage.ts');
+  const r = parseMontage('C’est transmis.\n```montage\n[{"projet":"health-f135","action":"message","etape":"animations","texte":"Prends la vidéo https://youtu.be/x"},{"projet":"health-f135","action":"rendu","cibles":["principal"]}]\n```');
+  assert.equal(r.text, 'C’est transmis.');
+  assert.equal(r.actions.length, 2);
+  assert.match(label(r.actions[1]!), /4K/);
+  assert.equal(parseMontage('```montage\n{"projet":"x","action":"message","etape":"cuisine","texte":"a"}\n```').actions.length, 0);
+  assert.equal(parseMontage('```montage\n{"projet":"x","action":"message","etape":"animations"}\n```').errors[0], 'consigne vide');
+});

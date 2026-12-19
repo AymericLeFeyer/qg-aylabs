@@ -42,6 +42,7 @@ import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { noteSession, startSalaires } from './salaires.ts';
 import { mailsBrief, startMailWatch } from './mails.ts';
+import { MONTAGE_RULES, montageBrief, parseMontage, runMontage, startMontageQueue } from './montage.ts';
 import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
@@ -295,6 +296,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
     if (c.url === 'compta:') return { c, body: await comptaBrief(Date.now(), MONEY_SHA), tasks: '' };
     if (c.url === 'aynalytics:') return { c, body: await aynalyticsBrief(), tasks: '' };
     if (c.url === 'mails:') return { c, body: await mailsBrief(), tasks: '' };
+    if (c.url === 'montage:') return { c, body: await montageBrief(), tasks: '' };
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
     if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
     if (c.url === 'noeuds:') return { c, body: await nodesReport(), tasks: '' };
@@ -354,9 +356,9 @@ Nous sommes le ${day.long} (${day.iso}), heure de Paris.
 Tu réponds en un seul message, lu sur un téléphone (Telegram) ou dans le QG. Donne directement la réponse :
 ne te présente pas, ne reformule pas la question, pas de formule d'introduction ni de conclusion. Aéré, sans tableau,
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
-Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
+Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.reply.actions === 'montage' ? `\n\n${MONTAGE_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
   const out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
@@ -396,6 +398,12 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     if (!actions.update.length && !actions.add.length) return { text: answer, cost: out.cost };
     const done = await runRepas(actions, meals, mealie);
     return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
+  }
+  if (agent.reply.actions === 'montage') {
+    const { text: answer, actions, errors } = parseMontage(out.text);
+    if (!actions.length && !errors.length) return { text: answer, cost: out.cost };
+    const done = actions.length ? await runMontage(actions) : '';
+    return { text: [answer, done, ...errors.map((e) => `⚠️ ${e}`)].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions === 'homelab') {
     const stacks = new Set<string>(), services = new Set<string>();
@@ -1055,6 +1063,8 @@ startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/mo
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
 // les salaires : la consommation de chaque agent, relevée dans les journaux de Claude, envoyée au QG toutes les 15 min
+// le Chef vidéo : ce qui attend que l'Animateur ou DaVinci se libère part tout seul
+startMontageQueue(CACHE, (text) => telegram ? telegram.notify(text, 'chef-video') : Promise.resolve(), (m) => console.log(`${new Date().toISOString()} ${m}`));
 // la Secrétaire : un mail important qui attend Aymeric depuis 2 jours → un message dans le sujet Business
 if (telegram && process.env.MAILS_ALERTES !== 'off') startMailWatch({
   cache: CACHE,

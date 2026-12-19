@@ -179,7 +179,11 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-sonnet', internet: false,
     mission: 'Pilote chaque vidéo de bout en bout : il sait où elle en est (script, montage, animations, miniature, publication), fait travailler le bon agent à chaque étape et relance ceux qui bloquent. Il te demande seulement ce qui est à toi : valider, choisir, tourner.',
     launch: { cwd: '~/Git/aylabs-remotion' },
-    reply: { context: [{ label: 'Où en est son équipe maintenant (bulles de Montage Studio, sessions Claude Code, dernier échange de chacun)', url: 'atelier:' }] },
+    // moteur/montage.ts : il transmet une consigne à un agent de Montage Studio, lance une étape ou le rendu (file d'attente si occupé)
+    reply: { context: [
+      { label: 'Où en est son équipe maintenant (bulles de Montage Studio, sessions Claude Code, dernier échange de chacun)', url: 'atelier:' },
+      { label: 'Montage Studio : les projets, leurs étapes, leur rendu et la file d’attente', url: 'montage:' },
+    ], actions: 'montage' },
     grants: [
       { tool: 'remotion', access: 'lecture', via: 'fichiers', note: 'l’état des montages dans Montage Studio' },
       { tool: 'creator-studio', access: 'lecture', via: 'mcp' },
