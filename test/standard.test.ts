@@ -290,6 +290,10 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   assert.ok(actions.skipped.length >= 2, 'projet inconnu et élément introuvable signalés');
   const r = readReport('Fait.\nTACHE_FAITE: [t1]\nTACHE_FAITE: t9\nTACHE_A_VERIFIER: t2 | Quelle couleur ?\nTACHE_A_VERIFIER: t1 | doublon', new Set(['t1', 't2']));
   assert.deepEqual(r, { done: ['t1'], notes: {}, check: [{ id: 't2', text: 'Quelle couleur ?' }], already: [], skipped: [] });
+  const { byQuotedProject } = await import('../moteur/projets.ts');
+  const ps = [{ name: 'Projets' }, { name: 'Vibe Design' }];
+  assert.equal(byQuotedProject('Déplace le chemin Git avec Vibe Design.\n\nLa demande d’origine d’Aymeric : « Dans le projet « Projets » : fais la tâche « X » »', ps)?.name, 'Projets', 'le projet nommé entre guillemets gagne');
+  assert.equal(byQuotedProject('Utilise Vibe Design', ps), null);
   const noted = readReport('TACHE_FAITE: t1 | Bouton ajouté, commit abc1234', new Set(['t1']));
   assert.deepEqual(noted.notes, { t1: 'Bouton ajouté, commit abc1234' }, 'ce qui a été fait part en commentaire');
   const left = readReport('TACHE_FAITE: t1\nTACHE_PAS_FAITE: t1 | doublon\nTACHE_PAS_FAITE: t2 | Plus le temps', new Set(['t1', 't2']));

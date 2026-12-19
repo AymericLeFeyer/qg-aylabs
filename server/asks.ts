@@ -145,7 +145,7 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
     if (relay && to) {
       const at = new Date().toISOString();
       try {
-        const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: to.id, name: to.name, role: to.role, text: relay.demande, history }, 120_000);
+        const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: to.id, name: to.name, role: to.role, text: `${relay.demande}\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`, history }, 120_000);
         Object.assign(ask, {
           chosen: to.id, status: 'working',
           steps: [{ at, agent: agent.id, text: `passe la main au ${to.name}` }, { at, agent: to.id, text: `s’y met dans ${out.repo}` }],

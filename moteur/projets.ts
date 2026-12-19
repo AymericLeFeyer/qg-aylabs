@@ -178,6 +178,16 @@ const stems = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').
   .filter((w) => w.length >= 2 && !STOP.has(w)).map((w) => w.slice(0, 5));
 /** La story que la demande nomme (« la story d'amélioration du QG » → « Améliorer le QG ») : un titre cité entre guillemets
  *  l'emporte ; sinon tous les mots de son titre y sont, et deux stories ex æquo = on ne sait pas (null, toutes les tâches). */
+/** Le projet désigné par « projet « Nom » » dans la demande, s'il existe. */
+export function byQuotedProject<T extends { name: string }>(text: string, projets: T[]): T | null {
+  for (const m of text.matchAll(/\bprojet\s*[«“"]\s*([^«»“”"]{1,80}?)\s*[»”"]/gi)) {
+    const want = stems(m[1]!).join(' ');
+    const hit = want && projets.find((p) => stems(p.name).join(' ') === want);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export function namedStory<T extends { title: string }>(text: string, stories: T[]): T | null {
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
   for (const m of text.matchAll(/[«“"]\s*([^«»“”"]{2,120}?)\s*[»”"]/g)) {
@@ -209,6 +219,9 @@ export async function tasksForRepo(repo: string): Promise<{ project: ProjetProje
 export async function repoFromProjets(text: string, repos: string[]): Promise<string | null> {
   const repoOf = (p: ProjetProject) => { const r = p.folder?.replace(/^~\/Git\//, ''); return r && repos.includes(r) ? r : null; };
   const projets = (await listProjets()).filter((p) => !p.archived && repoOf(p));
+  // « le projet « Projets » » (bouton Lancer de Projets, demande relayée) : le projet nommé entre guillemets l'emporte sur tout
+  const named = byQuotedProject(text, projets);
+  if (named) return repoOf(named);
   const stories = (await listItems('status=open&kind=story')).filter((s) => projets.some((p) => p.id === s.projectId));
   const story = namedStory(text, stories);
   if (story) return repoOf(projets.find((p) => p.id === story.projectId)!);
