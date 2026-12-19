@@ -195,3 +195,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   de travail, on reste 12 à 22 s à son bureau, puis on remonte ; l'escalier (x 12–15.4, pied en 15.8 sur l'allée) relie les deux
   (`trip()`, étape `floor`). Zoom molette / pincement / double-clic / boutons, glisser pour se déplacer (`View`).
 - Fiche d'un agent : bouton « Avatar » = son personnage en PNG 512 × 512 (photo de bot ou de groupe).
+- Telegram embelli (19/12) : réponses et alertes en HTML (`md()` convertit le Markdown des agents), en tête l'icône du
+  domaine et le nom de l'agent ; photo du groupe (`moteur/assets/groupe.png`) et icônes des sujets posées une fois
+  (`Groupe.decor`). **Un bot par chef** (facultatif) : `TELEGRAM_BOT_VIDEO`, `_TECH`, `_BUSINESS`, `_MAISON`,
+  `_PROJETS`, `_VIDEOTHEQUE` dans `.env` ; il parle dans son sujet sous le nom du chef (le moteur fait `setMyName`) et
+  reçoit les clics de ses boutons ; le bot du QG lit tout. Photo d'un bot : BotFather `/setuserpic` avec l'avatar de la fiche.

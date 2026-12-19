@@ -21,6 +21,13 @@ export interface TelegramDeps {
   /** les domaines (un sujet chacun dans le groupe du QG) et les noms des agents, pour signer */
   teams?: Domaine[];
   nameOf?: (agent: string) => string | undefined;
+  /**
+   * Un bot par domaine (facultatif) : son jeton (TELEGRAM_BOT_VIDEO, _TECH…). Dans le sujet du domaine, c'est lui qui
+   * parle : Telegram affiche alors « Chef vidéo » et sa photo, au lieu du nom du bot du QG. Le bot du QG, lui, lit tout.
+   */
+  voices?: Partial<Record<TeamId, string>>;
+  /** la photo du groupe (PNG), posée une fois */
+  photo?: string;
   log: (msg: string) => void;
 }
 
@@ -83,7 +90,7 @@ export function toRecall(list: Failed[], now = Date.now(), hours = 6): Failed[] 
 const retryButton = (id: string) => ({ reply_markup: { inline_keyboard: [[{ text: 'Relancer', callback_data: `x:${id}` }]] } });
 
 /** Le groupe Telegram du QG (forum à sujets) : un sujet par domaine, où parle son chef. */
-export interface Groupe { chat: number; topics: Partial<Record<TeamId, number>> }
+export interface Groupe { chat: number; topics: Partial<Record<TeamId, number>>; /** photo et icônes déjà posées */ decor?: boolean }
 /** Où écrire : la conversation privée, le sujet Général du groupe, ou le sujet d'un domaine. */
 export interface Where { chat: number | string; thread?: number; key: 'prive' | 'general' | TeamId }
 /** Un domaine tel que Telegram le voit : son sujet, son chef, ses membres. */
@@ -110,6 +117,29 @@ export function domainOfTopic(teams: Pick<Domaine, 'key' | 'title'>[], name: str
   return (teams.find((t) => words.has(norm(t.title)) || words.has(t.key))
     ?? teams.find((t) => chefs[t.key] && n.includes(norm(chefs[t.key]!)))
     ?? teams.find((t) => n.includes(norm(t.title))))?.key;
+}
+
+/** L'icône de chaque domaine : en tête des messages, et comme icône de son sujet (si Telegram la propose). */
+export const ICONE: Record<TeamId | 'general', string> = { video: '🎬', infra: '🛠', business: '💼', maison: '🏠', projets: '📋', videotheque: '🍿', general: '📞' };
+
+/**
+ * Le Markdown des agents (gras, italique, code, titres, listes, liens) en HTML de Telegram : plus d'astérisques bruts.
+ * Le texte est échappé d'abord ; seules ces quelques balises sont produites.
+ */
+export function md(text: string): string {
+  const out = esc(text).split('\n').map((line) => {
+    let l = line;
+    const h = /^\s{0,3}#{1,6}\s+(.*)$/.exec(l);
+    if (h) l = `<b>${h[1]!.replace(/\*\*/g, '')}</b>`;
+    l = l.replace(/^(\s*)[-*•]\s+/, '$1• ').replace(/^(\s*)(\d+)[.)]\s+/, '$1$2. ');
+    l = l.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    l = l.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/__([^_\n]+)__/g, '<b>$1</b>');
+    l = l.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, '$1<i>$2</i>').replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,;:!?]|$)/g, '$1<i>$2</i>');
+    l = l.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+    if (/^\s*-{3,}\s*$/.test(l)) l = '—';
+    return l;
+  });
+  return out.join('\n');
 }
 
 /** Signe un message du nom de son agent (« Sysadmin : la stack news est retombée »), sans le répéter. */
@@ -147,20 +177,32 @@ export function startTelegram(d: TelegramDeps) {
     history[w.key] = remember(history[w.key] ?? [], { text: text.slice(0, 4000), answer: answer.slice(0, 8000), agent, at: new Date().toISOString() });
     try { mkdirSync(join(MEMORY, '..'), { recursive: true }); writeFileSync(MEMORY, JSON.stringify(history), { mode: 0o600 }); } catch { /* en mémoire seulement */ }
   };
-  const api = async <T>(method: string, body: Record<string, unknown> = {}): Promise<T> => {
-    const res = await fetch(`https://api.telegram.org/bot${d.token}/${method}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  type Api = <T>(method: string, body?: Record<string, unknown> | FormData) => Promise<T>;
+  const call = (token: string): Api => async <T>(method: string, body: Record<string, unknown> | FormData = {}): Promise<T> => {
+    const form = body instanceof FormData;
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: 'POST', ...(form ? {} : { headers: { 'content-type': 'application/json' } }), body: form ? body : JSON.stringify(body),
     });
     const r = await res.json() as { ok: boolean; result: T; description?: string };
     if (!r.ok) throw new Error(`Telegram ${method} : ${r.description ?? res.status}`);
     return r.result;
   };
+  const api = call(d.token);
+  /** Le bot du domaine (s'il y en a un) parle dans son sujet ; sinon le bot du QG. */
+  const voice = (w: Where) => (w.key !== 'prive' && w.key !== 'general' ? d.voices?.[w.key] : undefined);
+  const apiFor = (w: Where): Api => { const v = voice(w); return v ? call(v) : api; };
   const send = (text: string, extra: Record<string, unknown> = {}, w: Where = prive) =>
-    api('sendMessage', { ...at(w), text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra });
+    apiFor(w)('sendMessage', { ...at(w), text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra });
   const mine = (u?: TgUser) => !!d.chatId && String(u?.id) === d.chatId;
   const nameOf = (id?: string | null) => (id ? d.nameOf?.(id) : undefined);
   /** Dans le groupe, chaque réponse porte le nom de l'agent qui parle. */
-  const by = (w: Where, agent?: string | null) => (w.key !== 'prive' && nameOf(agent) ? `<b>${esc(nameOf(agent)!)}</b>\n` : '');
+  const by = (w: Where, agent?: string | null) => {
+    if (w.key === 'prive' || !nameOf(agent)) return '';
+    // le chef parle avec son propre bot : son nom est déjà en haut du message
+    const chef = (d.teams ?? []).find((t) => t.key === w.key)?.chef;
+    if (voice(w) && agent === chef) return '';
+    return `${ICONE[w.key]} <b>${esc(nameOf(agent)!)}</b>\n`;
+  };
 
   async function download(fileId: string): Promise<Buffer> {
     const f = await api<{ file_path: string; file_size?: number }>('getFile', { file_id: fileId });
@@ -172,7 +214,7 @@ export function startTelegram(d: TelegramDeps) {
 
   /** « en train d'écrire… » tant que la réponse se prépare (Telegram l'efface au bout de 5 s). */
   async function typing<T>(w: Where, work: () => Promise<T>): Promise<T> {
-    const tick = () => api('sendChatAction', { ...at(w), action: 'typing' }).catch(() => {});
+    const tick = () => apiFor(w)('sendChatAction', { ...at(w), action: 'typing' }).catch(() => {});
     void tick();
     const timer = setInterval(tick, 4500);
     try { return await work(); } finally { clearInterval(timer); }
@@ -205,7 +247,8 @@ export function startTelegram(d: TelegramDeps) {
         break;
       }
     }
-    saveGroupe(g);
+    saveGroupe({ ...g, decor: false });
+    void decorate();
     await send(made.length ? `Sujets créés : ${made.join(', ')}. Ici, dans Général, c’est le Standardiste ; dans chaque sujet, le chef du domaine.` : present(), {}, { chat: m.chat.id, key: 'general' });
     d.log(`Telegram : groupe ${m.chat.id} adopté (${Object.keys(g.topics).length} sujets)`);
   }
@@ -283,7 +326,7 @@ export function startTelegram(d: TelegramDeps) {
         const session = c!.launch ? { reply_markup: { inline_keyboard: [[{ text: `Session avec ${c!.name}`, callback_data: `s:${ask.id}:${c!.id}` }]] } } : {};
         for (const [i, part] of parts.entries()) {
           const last = i === parts.length - 1;
-          await send((i === 0 ? by(w, c!.id) : '') + esc(part) + (last ? details(ask.id) : ''), last ? session : {}, w);
+          await send((i === 0 ? by(w, c!.id) : '') + md(part) + (last ? details(ask.id) : ''), last ? session : {}, w);
         }
         return;
       }
@@ -299,7 +342,7 @@ export function startTelegram(d: TelegramDeps) {
         if (ask.also?.length) {
           const { ask: withAlso } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/also`, { history: before });
           also = withAlso.answer ?? '';
-          for (const part of chunks(also)) await send(esc(part), {}, w);
+          for (const part of chunks(also)) await send(md(part), {}, w);
         }
         const said = etat ? `Ce que le QG sait de ${c!.name} :\n${etat}` : c!.launch ? `(propose une session de travail avec ${c!.name})` : `(propose ${c!.open!.label})`;
         keep(text, also ? `${also}\n\n${said}` : said, c!.id, w);
@@ -322,7 +365,7 @@ export function startTelegram(d: TelegramDeps) {
   }
 
   /** « Relancer » : la demande gardée repart, avec la conversation d'alors, dans le sujet d'où elle venait. */
-  async function retry(c: TgCallback, id: string) {
+  async function retry(c: TgCallback, id: string, api: Api) {
     const list = readFailed();
     const f = list.find((x) => x.id === id);
     await api('answerCallbackQuery', { callback_query_id: c.id, text: f ? 'Je la relance…' : 'Elle n’est plus gardée (plus de 24 h).' }).catch(() => {});
@@ -343,10 +386,11 @@ export function startTelegram(d: TelegramDeps) {
     writeFailed(list.map((x) => (due.includes(x) ? { ...x, recalled: true } : x)));
   }
 
-  async function onCallback(c: TgCallback) {
+  async function onCallback(c: TgCallback, own: Api = api) {
+    const api = own;
     if (!mine(c.from)) return;
     const x = /^x:([a-z0-9]{1,12})$/.exec(c.data ?? '');
-    if (x) { await retry(c, x[1]!); return; }
+    if (x) { await retry(c, x[1]!, own); return; }
     const m = /^s:([\w-]{1,40}):([\w-]{1,40})$/.exec(c.data ?? '');
     if (!m) return;
     const [, askId, agent] = m;
@@ -393,6 +437,47 @@ export function startTelegram(d: TelegramDeps) {
   }
   void loop().catch((e: Error) => d.log(`Telegram arrêté : ${e.message}`));
 
+  // chaque bot de domaine : il se nomme comme son chef, et reçoit les clics sur les boutons de ses messages
+  for (const [key, token] of Object.entries(d.voices ?? {}) as [TeamId, string][]) {
+    const own = call(token), t = (d.teams ?? []).find((x) => x.key === key);
+    const name = nameOf(t?.chef) ?? t?.title ?? key;
+    void own('setMyName', { name }).catch(() => {});
+    void own('setMyShortDescription', { short_description: `${name}, du QG AyLabs` }).catch(() => {});
+    void (async () => {
+      let off = 0;
+      for (;;) {
+        try {
+          const ups = await own<TgUpdate[]>('getUpdates', { offset: off, timeout: 50, allowed_updates: ['callback_query'] });
+          for (const u of ups) { off = u.update_id + 1; if (u.callback_query) void onCallback(u.callback_query, own).catch((e: Error) => d.log(`Telegram ${key} : ${e.message}`)); }
+        } catch (e) { d.log(`Telegram ${key} : ${(e as Error).message}`); await new Promise((r) => setTimeout(r, 10_000)); }
+      }
+    })();
+  }
+
+  /** Une fois par groupe : la photo du QG, et l'icône de chaque sujet (parmi celles que Telegram propose aux bots). */
+  async function decorate() {
+    if (!groupe || groupe.decor) return;
+    const g = groupe;
+    if (d.photo) {
+      try {
+        const form = new FormData();
+        form.append('chat_id', String(g.chat));
+        form.append('photo', new Blob([readFileSync(d.photo)], { type: 'image/png' }), 'qg.png');
+        await api('setChatPhoto', form);
+      } catch (e) { d.log(`Telegram : photo du groupe : ${(e as Error).message}`); }
+    }
+    try {
+      const stickers = await api<{ emoji?: string; custom_emoji_id?: string }[]>('getForumTopicIconStickers');
+      const PREF: Record<TeamId, string[]> = { video: ['🎬', '🎥', '📹'], infra: ['💻', '🛠', '⚙️', '🔧'], business: ['💼', '💰', '📈'], maison: ['🏠', '🏡'], projets: ['📋', '📝', '✅'], videotheque: ['🍿', '🎞', '📺'] };
+      for (const [key, thread] of Object.entries(g.topics) as [TeamId, number][]) {
+        const icon = PREF[key].map((e) => stickers.find((s) => s.emoji?.replace(/\uFE0F/g, '') === e.replace(/\uFE0F/g, ''))).find(Boolean);
+        if (icon?.custom_emoji_id) await api('editForumTopic', { chat_id: g.chat, message_thread_id: thread, icon_custom_emoji_id: icon.custom_emoji_id }).catch((e: Error) => d.log(`Telegram : icône ${key} : ${e.message}`));
+      }
+    } catch (e) { d.log(`Telegram : icônes des sujets : ${(e as Error).message}`); }
+    saveGroupe({ ...g, decor: true });
+  }
+  setTimeout(() => void decorate(), 5000);
+
   return {
     /**
      * Un message du QG pour Aymeric (alertes, routines), signé par son agent. Avec le groupe, il part dans le sujet du
@@ -401,7 +486,8 @@ export function startTelegram(d: TelegramDeps) {
     notify: async (text: string, from?: string) => {
       if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');
       const w = whereFor(domainOf(d.teams ?? [], from) ?? 'general');
-      for (const part of chunks(signe(text, nameOf(from)))) await api('sendMessage', { ...at(w), text: part });
+      const head = w.key === 'prive' ? '' : by(w, from);
+      for (const [i, part] of chunks(w.key === 'prive' ? signe(text, nameOf(from)) : text).entries()) await send((i === 0 ? head : '') + md(part), {}, w);
       // une alerte fait partie de la conversation de son sujet : « répare-le » juste après sait de quoi on parle
       if (from) keep('(message spontané)', text, from, w);
       return { sent: true };

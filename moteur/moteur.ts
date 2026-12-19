@@ -437,6 +437,8 @@ const qg = async <T>(p: string, body: unknown): Promise<T> => {
   if (!res.ok) throw new Error(out.error || `QG ${res.status}`);
   return out as T;
 };
+/** Le nom de la variable du bot de chaque domaine dans .env : TELEGRAM_BOT_VIDEO, _TECH, _BUSINESS, _MAISON, _PROJETS, _VIDEOTHEQUE. */
+const VOICE_ENV: Record<string, string> = { video: 'VIDEO', infra: 'TECH', business: 'BUSINESS', maison: 'MAISON', projets: 'PROJETS', videotheque: 'VIDEOTHEQUE' };
 const telegram = process.env.TELEGRAM_BOT_TOKEN
   ? startTelegram({
       token: process.env.TELEGRAM_BOT_TOKEN, chatId: (process.env.TELEGRAM_CHAT_ID || '').trim(), qg,
@@ -446,6 +448,9 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       // un sujet par domaine dans le groupe du QG : son chef y parle, son équipe y relaie ses messages
       teams: TEAMS.map((key) => ({ key, title: TEAM_LABEL[key], chef: AGENTS.find((a) => a.team === key && a.kind === 'chef')?.id, members: AGENTS.filter((a) => a.team === key && a.kind !== 'standard').map((a) => a.id) })),
       nameOf: (id) => AGENTS.find((a) => a.id === id)?.name,
+      // un bot par domaine, si son jeton est dans .env (TELEGRAM_BOT_VIDEO, TELEGRAM_BOT_TECH…) : le chef y parle sous son nom
+      voices: Object.fromEntries(TEAMS.flatMap((key) => { const v = process.env[`TELEGRAM_BOT_${VOICE_ENV[key]}`]?.trim(); return v ? [[key, v]] : []; })),
+      photo: path.join(ROOT, 'moteur/assets/groupe.png'),
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;

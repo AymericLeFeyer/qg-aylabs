@@ -108,3 +108,11 @@ test('sondes : depuis le Mac, seul Dockhand est vérifiable sur le homelab', asy
   assert.equal(reachable('homelab', 3000), true);
   assert.equal(reachable('nas', 445), true);
 });
+
+test('Telegram : le Markdown des agents devient du HTML propre', async () => {
+  const { md } = await import('../moteur/telegram.ts');
+  assert.equal(md('## Le point\n- **Monteur** : dérush fini\n- *Animateur* : en cours'), '<b>Le point</b>\n• <b>Monteur</b> : dérush fini\n• <i>Animateur</i> : en cours');
+  assert.equal(md('a < b & `npm test`'), 'a &lt; b &amp; <code>npm test</code>');
+  assert.equal(md('voir [la vidéo](https://qg.lefeyer.fr/x)'), 'voir <a href="https://qg.lefeyer.fr/x">la vidéo</a>');
+  assert.equal(md('fichier mon_fichier_test.ts'), 'fichier mon_fichier_test.ts');
+});
