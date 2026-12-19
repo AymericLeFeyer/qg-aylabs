@@ -148,6 +148,8 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-opus', internet: false,
     mission: 'Dérush, préparation de la timeline, intro et outro, son, looks, shorts : applique tes conventions de montage sans que tu les répètes.',
     launch: { cwd: '~/Git/aylabs-remotion' },
+    // « il en est où le montage ? » : il répond avec ce que le moteur voit (bulle de Montage Studio, sessions Claude Code)
+    reply: { context: [{ label: 'Où il en est maintenant (bulle envoyée par Montage Studio, sessions Claude Code dans aylabs-remotion, dernier échange)', url: 'atelier:' }] },
     grants: [
       { tool: 'davinci', access: 'ecriture', via: 'scripts', note: 'import scripté instable : il te demande de glisser le fichier' },
       { tool: 'remotion', access: 'ecriture', via: 'fichiers' },
@@ -155,7 +157,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'nas', access: 'lecture', via: 'fichiers' },
       { tool: 'creator-studio', access: 'lecture', via: 'mcp' },
     ],
-    memory: REMOTION, today: 'Montage Studio (workflow guidé, ~/Git/aylabs-remotion/montage) : il prépare, dérushe et habille la timeline DaVinci, puis passe la main à l’Animateur. Sa bulle s’allume quand il y travaille.', running: 'session',
+    memory: REMOTION, today: 'Montage Studio (workflow guidé, ~/Git/aylabs-remotion/montage) : il prépare, dérushe et habille la timeline DaVinci, puis passe la main à l’Animateur. Sa bulle s’allume quand il y travaille ; sur Telegram, il dit où en est le montage.', running: 'session',
     with: ['animations'],
   },
   {

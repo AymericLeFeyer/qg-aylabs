@@ -19,7 +19,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
-import { SESSION_TITLE, startBeat, track } from './actifs.ts';
+import { SESSION_TITLE, snapshot, startBeat, track } from './actifs.ts';
+import { etatAgent } from './etat.ts';
 import { startLocal } from './local.ts';
 import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
@@ -214,6 +215,15 @@ async function mealie(method: string, p: string, body: unknown): Promise<unknown
   return res.json().catch(() => ({}));
 }
 
+/** Où en est un agent maintenant : sa bulle, les sessions Claude Code dans son dossier, son dernier échange (moteur/etat.ts). */
+async function etatDe(id: string): Promise<string> {
+  const agent = AGENTS.find((a) => a.id === id);
+  if (!agent) throw new Error(`Agent inconnu : ${id}`);
+  const asks = await fetch(`${QG_URL}/api/asks`, { headers: { ...auth, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) })
+    .then((r) => (r.ok ? r.json() as Promise<Ask[]> : [])).catch(() => [] as Ask[]);
+  return etatAgent(agent, { actifs: await snapshot(AGENTS), chantiers: chantiers(), asks });
+}
+
 /** La réponse d'un agent, et le collègue à qui il passe la main s'il le fait (bloc ```relais```). */
 async function reply(p: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean }): Promise<{ text: string; cost: number | null; relay?: Relay }> {
   const held: { relay?: Relay | null } = {};
@@ -252,6 +262,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
       const b = exchangesBrief(await res.json() as Ask[], new Map(AGENTS.map((a) => [a.id, a.name])));
       return { c, body: b, tasks: '' };
     }
+    if (c.url === 'atelier:') return { c, body: await etatDe(agent.id), tasks: '' };
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
     if (c.url === 'news:') return { c, body: await lastEditions(7), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
