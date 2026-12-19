@@ -1,7 +1,16 @@
 # Des agents qui se dédoublent quand la charge monte : cadrage
 
 Idée d'Aymeric du 18/12 : « les agents pourraient se dédoubler en cas de besoin, par exemple le Développeur s'il y a
-beaucoup de tâches ». Rien n'est branché : ce document pose les choix à faire avant d'écrire le code.
+beaucoup de tâches ».
+
+## Décidé (19/12)
+- Nombre de copies : « autant qu'il en faut » (Aymeric). Pas de plafond.
+- Dépôts différents (option 3) : **déjà en place**. Le moteur lance autant de Développeurs que de demandes, chacun dans
+  son dépôt ; seul un deuxième chantier dans le **même** dépôt est refusé (`busyRepos`, `moteur/moteur.ts`). Le
+  Déployeur est déjà un par dépôt (le dépôt reste occupé jusqu'à la fin de `ship`). Une demande qui touche aussi le QG
+  enchaîne un second chantier là-bas (`SUITE_DANS`).
+- Reste à trancher : le **même** dépôt (option 1, worktrees et branches temporaires fusionnées par le moteur), question 3
+  ci-dessous.
 
 ## Où ça coince aujourd'hui
 - **Réponses directes** (Cuisinier, Intendant, Mécano…) : chaque demande lance déjà son propre `claude -p`. Deux
