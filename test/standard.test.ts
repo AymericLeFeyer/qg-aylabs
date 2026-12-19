@@ -483,6 +483,10 @@ test('Proxmox : éteint sans token, token et empreinte vérifiés', () => {
   assert.equal(proxmoxConfig({ PROXMOX_URL: 'https://pve:8006' }), null);
   const cfg = proxmoxConfig({ PROXMOX_URL: 'https://pve:8006/api2/json/', PROXMOX_TOKEN: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666', PROXMOX_FINGERPRINT: 'ab:cd:ef:01' });
   assert.deepEqual(cfg, { url: 'https://pve:8006', token: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666', fingerprint: 'AB:CD:EF:01' });
+  // trois nœuds (192.168.68.100 / .101 / .102) : le premier qui répond, chacun avec son empreinte
+  const trois = proxmoxConfig({ PROXMOX_URL: 'https://192.168.68.100:8006, https://192.168.68.101:8006,https://192.168.68.102:8006', PROXMOX_TOKEN: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666', PROXMOX_FINGERPRINT: 'aa:aa,bb:bb,cc:cc' });
+  assert.equal(trois?.url, 'https://192.168.68.100:8006');
+  assert.deepEqual(trois?.others, [{ url: 'https://192.168.68.101:8006', fingerprint: 'BB:BB' }, { url: 'https://192.168.68.102:8006', fingerprint: 'CC:CC' }]);
   assert.throws(() => proxmoxConfig({ PROXMOX_URL: 'http://pve:8006', PROXMOX_TOKEN: 'qg@pve!veilleur=0a1b2c3d-1111-2222-3333-444455556666' }), /https/);
   assert.throws(() => proxmoxConfig({ PROXMOX_URL: 'https://pve:8006', PROXMOX_TOKEN: 'root:motdepasse' }), /PROXMOX_TOKEN/);
 });

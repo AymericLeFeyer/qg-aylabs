@@ -6,22 +6,39 @@
 import { request } from 'node:https';
 import type { PeerCertificate } from 'node:tls';
 
-export interface ProxmoxConfig { url: string; token: string; fingerprint: string | null }
+export interface ProxmoxConfig { url: string; token: string; fingerprint: string | null; others?: { url: string; fingerprint: string | null }[] }
 
-/** La config lue dans l'environnement, ou null si Proxmox n'est pas branché. */
+const fingerprint = (s: string) => { const fp = s.trim().toUpperCase().replace(/[^0-9A-F]/g, ''); return fp ? fp.match(/.{2}/g)!.join(':') : null; };
+
+/** La config lue dans l'environnement, ou null si Proxmox n'est pas branché. Un cluster de plusieurs nœuds : leurs adresses
+ *  (et leurs empreintes, dans le même ordre) séparées par des virgules ; le premier qui répond sert. */
 export function proxmoxConfig(env: Record<string, string | undefined> = process.env): ProxmoxConfig | null {
-  const url = (env.PROXMOX_URL || '').trim().replace(/\/+$/, '').replace(/\/api2\/json$/, '');
+  const urls = (env.PROXMOX_URL || '').split(',').map((u) => u.trim().replace(/\/+$/, '').replace(/\/api2\/json$/, '')).filter(Boolean);
   const token = (env.PROXMOX_TOKEN || '').trim();
-  if (!url || !token) return null;
-  if (!/^https:\/\//.test(url)) throw new Error('PROXMOX_URL doit commencer par https:// (ex. https://192.168.68.x:8006)');
+  if (!urls.length || !token) return null;
+  if (urls.some((u) => !/^https:\/\//.test(u))) throw new Error('PROXMOX_URL doit commencer par https:// (ex. https://192.168.68.100:8006)');
   // le format de Proxmox : utilisateur@realm!nom-du-token=secret
   if (!/^[^@\s]+@[^!\s]+![^=\s]+=[0-9a-f-]{20,}$/i.test(token)) throw new Error('PROXMOX_TOKEN attendu sous la forme qg@pve!veilleur=<secret>');
-  const fp = (env.PROXMOX_FINGERPRINT || '').trim().toUpperCase().replace(/[^0-9A-F]/g, '');
-  return { url, token, fingerprint: fp ? fp.match(/.{2}/g)!.join(':') : null };
+  const fps = (env.PROXMOX_FINGERPRINT || '').split(',').map(fingerprint);
+  const [url, ...rest] = urls;
+  return { url: url!, token, fingerprint: fps[0] ?? null, ...(rest.length ? { others: rest.map((u, i) => ({ url: u, fingerprint: fps[i + 1] ?? null })) } : {}) };
 }
 
-/** Un GET sur l'API de Proxmox (`/api2/json…`), réponse `data`. Seulement GET : ce client ne sait pas écrire. */
-export function proxmoxGet<T>(cfg: ProxmoxConfig, path: string, timeoutMs = 15_000): Promise<T> {
+/** Un GET sur l'API de Proxmox (`/api2/json…`), réponse `data`. Seulement GET : ce client ne sait pas écrire.
+ *  Nœud injoignable : le suivant du cluster (un refus du token, lui, ne change pas de nœud). */
+export async function proxmoxGet<T>(cfg: ProxmoxConfig, path: string, timeoutMs = 15_000): Promise<T> {
+  const nodes = [{ url: cfg.url, fingerprint: cfg.fingerprint }, ...(cfg.others ?? [])];
+  let last: Error = new Error('Proxmox ne répond pas');
+  for (const n of nodes) {
+    try { return await getOne<T>({ ...cfg, ...n }, path, timeoutMs); } catch (e) {
+      last = e as Error;
+      if (/^Proxmox \d|certificat/.test(last.message)) throw last;
+    }
+  }
+  throw last;
+}
+
+function getOne<T>(cfg: ProxmoxConfig, path: string, timeoutMs: number): Promise<T> {
   const url = new URL(`${cfg.url}/api2/json${path}`);
   return new Promise<T>((resolve, reject) => {
     const req = request(url, {

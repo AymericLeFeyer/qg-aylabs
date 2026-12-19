@@ -33,23 +33,35 @@ Il ne doit y avoir que `Sys.Audit`, `VM.Audit`, `Datastore.Audit`.
 
 ## 2. Le brancher sur le Mac
 
-Dans `~/Git/qg-aylabs/.env` (jamais versionné) :
+Le fichier exact : **`/Users/aymeric/Git/qg-aylabs/.env`** (le `.env` à la racine du dépôt du QG sur le Mac, celui qui
+contient déjà `MOTEUR_TOKEN` ; jamais versionné). Les trois nœuds (192.168.68.100, .101, .102) : si c'est un cluster
+(`pvecm status` sur un nœud le dit), les commandes `pveum` du 1 se lancent **une seule fois**, sur n'importe quel nœud,
+et le token vaut pour les trois. Le moteur essaie les nœuds dans l'ordre : si le premier est éteint, il passe au suivant.
+
+Les empreintes des trois certificats, depuis le Terminal du Mac (une ligne par nœud) :
 
 ```sh
-PROXMOX_URL=https://<ip-du-nœud>:8006
-PROXMOX_TOKEN=qg@pve!veilleur=<le secret>
-# Proxmox a un certificat auto-signé : on épingle son empreinte plutôt que de couper la vérification TLS
-PROXMOX_FINGERPRINT=<empreinte SHA-256>
+for ip in 100 101 102; do echo | openssl s_client -connect 192.168.68.$ip:8006 2>/dev/null | openssl x509 -noout -fingerprint -sha256; done
 ```
 
-L'empreinte se lit dans l'interface (nœud → System → Certificates → `pve-ssl.pem`, « Fingerprint ») ou par
-`openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256` sur le nœud.
+Puis ajouter à la fin du `.env` (adresses et empreintes dans le même ordre, séparées par des virgules) :
+
+```sh
+PROXMOX_URL=https://192.168.68.100:8006,https://192.168.68.101:8006,https://192.168.68.102:8006
+PROXMOX_TOKEN=qg@pve!veilleur=<le secret affiché par « token add »>
+# certificats auto-signés : on épingle leurs empreintes plutôt que de couper la vérification TLS
+PROXMOX_FINGERPRINT=<empreinte du .100>,<empreinte du .101>,<empreinte du .102>
+```
+
+L'empreinte se lit aussi dans l'interface (nœud → System → Certificates → `pve-ssl.pem`, « Fingerprint »).
+Trois nœuds **hors cluster** : chacun a ses propres utilisateurs, il faudrait le 1 sur chaque nœud et un token par
+nœud ; le moteur n'en gère qu'un. Dans ce cas, mettre seulement le nœud principal dans `PROXMOX_URL`.
 
 Puis redémarrer le moteur (seulement quand aucun travail n'est « en cours » dans le QG) :
 `launchctl kickstart -k gui/$(id -u)/fr.aylabs.qg-moteur`.
 
 Le port 8006 doit être joignable depuis le Mac (d'autres ports du homelab ne le sont pas toujours : vérifier avec
-`curl -k https://<ip-du-nœud>:8006/api2/json/version`, qui doit répondre 401).
+`curl -k https://192.168.68.100:8006/api2/json/version`, qui doit répondre 401 ; vérifié le 19/12 : les trois nœuds répondent).
 
 ## 3. Ce que le Mécano peut faire sur Proxmox (proposition, à valider par Aymeric)
 
