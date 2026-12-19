@@ -1,6 +1,8 @@
-// Les exports d'Aymeric pour le Comptable (docs/indy.md) : chaque semaine, un export d'Indy (banque pro et compta) et un
-// de PayPal, déposés dans un dossier du Mac. Le moteur lit le plus récent de chaque source et le donne au Comptable
-// (contexte `compta:`), en lecture seule. Le lundi, s'il manque un export de la semaine, une tâche dans Todo le rappelle.
+// Les exports d'Aymeric pour le Comptable (docs/indy.md) : chaque semaine, le grand livre d'Indy (seule source de vérité,
+// PayPal y est ressaisi), déposé dans ~/Documents/Indy. Le moteur l'envoie à Money (~/Git/money, money.lefeyer.fr) qui le
+// contrôle et en fait la synthèse ; le Comptable lit cette synthèse (contexte `compta:`), à défaut les lignes brutes.
+// Un export PayPal reste lu s'il y en a un, sans rappel. Le lundi, si le grand livre a plus de 6 jours, une tâche dans Todo.
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,8 +10,9 @@ import path from 'node:path';
 const home = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
 /** Les sources et leur dossier : COMPTA_INDY, COMPTA_PAYPAL pour les changer. */
 export const SOURCES = () => [
-  { id: 'indy', label: 'Indy (banque pro et compta)', dir: home(process.env.COMPTA_INDY || '~/Documents/Indy') },
-  { id: 'paypal', label: 'PayPal', dir: home(process.env.COMPTA_PAYPAL || '~/Documents/PayPal') },
+  { id: 'indy', label: 'Indy (grand livre)', dir: home(process.env.COMPTA_INDY || '~/Documents/Indy'), optional: false },
+  // PayPal est ressaisi dans Indy : son export n'est plus réclamé, mais lu s'il est là
+  { id: 'paypal', label: 'PayPal', dir: home(process.env.COMPTA_PAYPAL || '~/Documents/PayPal'), optional: true },
 ];
 const READABLE = /\.(csv|txt|tsv)$/i;
 const DAY = 86_400_000;
@@ -36,27 +39,94 @@ export function tailCsv(text: string, maxLines = 400, maxChars = 40_000): string
   return kept.length > maxChars ? `${lines[0]}\n${kept.slice(-maxChars)}` : kept;
 }
 
-/** Ce que lit le Comptable : pour chaque source, la date de l'export et ses lignes récentes. */
-export async function comptaBrief(now = Date.now()): Promise<string> {
+// ── Money : la synthèse du grand livre ──
+// Joint par Pangolin depuis le Mac : seules les routes /api/agent/* y passent sans connexion, jeton MONEY_TOKEN.
+export const MONEY_URL = () => (process.env.MONEY_URL || 'https://money.lefeyer.fr').replace(/\/$/, '');
+const moneyToken = () => process.env.MONEY_TOKEN || '';
+/** Un grand livre d'Indy commence par l'en-tête d'un compte : « 108000;Compte de l'exploitant;Debit;Credit;Solde ». */
+export const isGrandLivre = (text: string) => /^\uFEFF?\d{3,10};[^\n]*;D[ée]bit;Cr[ée]dit;Solde/i.test(text);
+/** UTF-8, ou Windows-1252 si des caractères ne passent pas. */
+export const decode = (buf: Buffer) => { const u = buf.toString('utf8'); return u.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(buf) : u; };
+
+async function money(p: string, body?: unknown): Promise<unknown> {
+  if (moneyToken().length < 24) throw new Error('MONEY_TOKEN manquant dans le .env du Mac');
+  const res = await fetch(`${MONEY_URL()}${p}`, {
+    method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${moneyToken()}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await res.json().catch(() => { throw new Error(`Money a répondu ${res.status} sans JSON (Pangolin laisse-t-il passer /api/agent/* ?)`); }) as { error?: string };
+  if (!res.ok) throw new Error(j.error || `Money : erreur ${res.status}`);
+  return j;
+}
+
+/**
+ * Envoie à Money le dernier grand livre déposé dans le dossier d'Indy, s'il a changé depuis le dernier envoi (empreinte
+ * gardée dans `stateFile`). Money le refuse s'il ne colle pas aux totaux d'Indy. Renvoie ce qui s'est passé, ou null.
+ */
+export async function syncMoney(stateFile: string): Promise<string | null> {
+  const l = await latest(SOURCES()[0]!.dir);
+  if (!l) return null;
+  const buf = await fs.readFile(l.file);
+  const content = decode(buf);
+  if (!isGrandLivre(content)) return null;
+  const sha = crypto.createHash('sha256').update(buf).digest('hex');
+  if (await fs.readFile(stateFile, 'utf8').catch(() => '') === sha) return null;
+  const r = await money('/api/agent/import', { fileName: path.basename(l.file), content }) as { entries: number; added: number; removed: number };
+  await fs.mkdir(path.dirname(stateFile), { recursive: true });
+  await fs.writeFile(stateFile, sha);
+  return `${path.basename(l.file)} → Money : ${r.entries} écritures, ${r.added} nouvelles, ${r.removed} retirées`;
+}
+
+const eur = (c: number) => `${(c / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+interface MLine { label: string; amount: number; count: number; date?: string; detail?: MLine[] }
+interface MSummary {
+  year: string; to: string | null; lastImport: { at: string; fileName: string } | null;
+  totals: Record<'recettes' | 'autresProduits' | 'charges' | 'urssaf' | 'prelevements' | 'resultat' | 'bank' | 'bankOpening' | 'exploitant' | 'urssafRate', number>;
+  sources: MLine[]; charges: MLine[]; urssaf: MLine[]; months: { month: string; recettes: number; charges: number; urssaf: number; prelevements: number; bank: number }[];
+  checks: { ok: boolean; label: string }[];
+}
+/** La synthèse de Money mise en texte pour le Comptable (montants en euros). */
+export function moneyText(s: MSummary): string {
+  const t = s.totals;
+  const ko = s.checks.filter((c) => !c.ok);
+  return [
+    `Synthèse ${s.year} du grand livre d'Indy (Money, ${MONEY_URL()}) : écritures jusqu'au ${s.to ?? '—'}, dernier import ${s.lastImport ? `${s.lastImport.at.slice(0, 10)} (${s.lastImport.fileName})` : 'aucun'}. Contrôle contre les totaux d'Indy : ${ko.length ? `écart sur ${ko.map((c) => c.label).join(', ')}` : `${s.checks.length}/${s.checks.length} postes justes`}.`,
+    `Recettes ${eur(t.recettes)} · dépenses ${eur(t.charges)} · URSSAF ${eur(t.urssaf)} (${t.urssafRate} % des recettes) · produits reçus ${eur(t.autresProduits)} · résultat ${eur(t.resultat)} · prélèvements perso ${eur(t.prelevements)} · banque pro ${eur(t.bank)} (${eur(t.bankOpening)} au 1er janvier) · hors banque pro (compte de l'exploitant) ${eur(t.exploitant)}.`,
+    `Recettes par source : ${s.sources.map((l) => `${l.label} ${eur(l.amount)} (${l.count}×${l.detail && l.detail.length > 1 ? ` : ${l.detail.map((d) => `${d.label} ${eur(d.amount)}`).join(', ')}` : ''})`).join(' ; ')}.`,
+    `Dépenses par poste : ${s.charges.map((l) => `${l.label} ${eur(l.amount)}${l.detail?.length ? ` (${l.detail.map((d) => `${d.label} ${eur(d.amount)}`).join(', ')})` : ''}`).join(' ; ') || 'aucune'}.`,
+    `URSSAF : ${s.urssaf.map((l) => `${l.date} ${l.label} ${eur(l.amount)}`).join(' ; ') || 'rien'}.`,
+    'Mois par mois (recettes / dépenses / URSSAF / prélèvements / banque fin de mois) :',
+    ...s.months.map((m) => `- ${m.month} : ${eur(m.recettes)} / ${eur(m.charges)} / ${eur(m.urssaf)} / ${eur(m.prelevements)} / ${eur(m.bank)}`),
+  ].join('\n');
+}
+
+/** Ce que lit le Comptable : la synthèse de Money (le grand livre d'Indy), puis les autres exports et leurs lignes récentes. */
+export async function comptaBrief(now = Date.now(), stateFile?: string): Promise<string> {
   const out: string[] = [];
+  let synth = '';
+  if (stateFile) await syncMoney(stateFile).catch(() => null);
+  try { synth = moneyText(await money('/api/agent/summary') as MSummary); } catch (e) { synth = ''; out.push(`(Money injoignable : ${(e as Error).message} ; lignes brutes ci-dessous)`); }
   for (const s of SOURCES()) {
     const l = await latest(s.dir).catch((e: Error) => e);
     if (l instanceof Error) { out.push(`## ${s.label}\n${s.dir} : ${l.message}`); continue; }
-    if (!l) { out.push(`## ${s.label}\nAucun export dans ${s.dir} (Aymeric doit y déposer un CSV exporté).`); continue; }
+    if (!l) { if (!s.optional) out.push(`## ${s.label}\nAucun export dans ${s.dir} (Aymeric doit y déposer le grand livre exporté d’Indy, CSV).`); continue; }
     const age = Math.floor((now - l.at) / DAY);
-    const text = await fs.readFile(l.file, 'utf8').catch((e: Error) => `illisible : ${e.message}`);
-    out.push(`## ${s.label} : ${path.basename(l.file)} (déposé il y a ${age} jour${age > 1 ? 's' : ''}${age > 7 ? ', plus vieux qu’une semaine' : ''})\n${tailCsv(text)}`);
+    const head = `## ${s.label} : ${path.basename(l.file)} (déposé il y a ${age} jour${age > 1 ? 's' : ''}${age > 7 ? ', plus vieux qu’une semaine' : ''})`;
+    if (s.id === 'indy' && synth) { out.push(`${head}\n${synth}`); continue; }
+    const text = await fs.readFile(l.file).then(decode).catch((e: Error) => `illisible : ${e.message}`);
+    out.push(`${head}\n${tailCsv(text)}`);
   }
   return out.join('\n\n');
 }
 
-/** Les sources dont l'export a plus de 6 jours (ou manque) : de quoi rappeler Aymeric le lundi. */
+/** Les sources réclamées dont l'export a plus de 6 jours (ou manque) : de quoi rappeler Aymeric le lundi. */
 export async function staleSources(now = Date.now()): Promise<string[]> {
   const stale: string[] = [];
-  for (const s of SOURCES()) {
+  for (const s of SOURCES().filter((x) => !x.optional)) {
     const l = await latest(s.dir).catch(() => null);
     if (!l || now - l.at > 6 * DAY) stale.push(s.label.split(' ')[0]!);
   }
   return stale;
 }
-export const RAPPEL_TITLE = 'Déposer les exports de la semaine pour le Comptable';
+export const RAPPEL_TITLE = 'Exporter le grand livre d’Indy pour Money et le Comptable';

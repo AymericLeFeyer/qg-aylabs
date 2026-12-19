@@ -43,7 +43,7 @@ import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { noteSession, startSalaires } from './salaires.ts';
 import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
-import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources } from './compta.ts';
+import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
 import { startRelance } from './relance.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
@@ -284,7 +284,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
     if (c.url === 'news:') return { c, body: await lastEditions(7), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
-    if (c.url === 'compta:') return { c, body: await comptaBrief(), tasks: '' };
+    if (c.url === 'compta:') return { c, body: await comptaBrief(Date.now(), MONEY_SHA), tasks: '' };
     if (c.url === 'aynalytics:') return { c, body: await aynalyticsBrief(), tasks: '' };
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
     if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
@@ -494,6 +494,14 @@ if (telegram && /^\d{2}:\d{2}$/.test(MATIN)) {
       .then((r) => telegram.notify(r.text, 'intendant'))
       .catch((e: Error) => console.log(`${new Date().toISOString()} point du matin : ${e.message}`));
   }, 60_000);
+}
+// Money : toutes les 10 min, le grand livre déposé dans ~/Documents/Indy part vers Money s'il a changé (MONEY=off pour couper)
+const MONEY_SHA = path.join(CACHE, 'money-grand-livre.sha');
+if (process.env.MONEY !== 'off') {
+  const tick = () => void syncMoney(MONEY_SHA).then((m) => { if (m) console.log(`${new Date().toISOString()} ${m}`); })
+    .catch((e: Error) => console.log(`${new Date().toISOString()} Money : ${e.message}`));
+  setTimeout(tick, 30_000).unref();
+  setInterval(tick, 10 * 60_000).unref();
 }
 // le rappel du Comptable : le lundi à COMPTABLE_RAPPEL (09:00 par défaut, « off » pour le couper), une tâche dans Todo
 // s'il manque un export de la semaine (Indy, PayPal) et qu'aucune tâche de rappel n'est déjà ouverte

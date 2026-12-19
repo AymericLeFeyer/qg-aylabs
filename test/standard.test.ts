@@ -670,9 +670,25 @@ test('Comptable : le plus récent export de chaque source, ses dernières lignes
   assert.match(t, /^date;libellé;montant\n… \(7 lignes plus anciennes/);
   assert.match(t, /ligne 9;9$/);
   process.env.COMPTA_INDY = join(root, 'indy'); process.env.COMPTA_PAYPAL = join(root, 'paypal');
-  assert.deepEqual(await staleSources(), ['PayPal']);
-  assert.deepEqual(await staleSources(Date.now() + 8 * 86_400_000), ['Indy', 'PayPal']);
+  // PayPal est ressaisi dans Indy : seul le grand livre est réclamé
+  assert.deepEqual(await staleSources(), []);
+  assert.deepEqual(await staleSources(Date.now() + 8 * 86_400_000), ['Indy']);
   delete process.env.COMPTA_INDY; delete process.env.COMPTA_PAYPAL;
+});
+
+test('Comptable : le grand livre d’Indy reconnu, la synthèse de Money mise en texte', async () => {
+  const { isGrandLivre, moneyText } = await import('../moteur/compta.ts');
+  assert.ok(isGrandLivre('108000;Compte de l\'exploitant;Debit;Credit;Solde\n01/01/2030;x;0,00;1,00;-1,00'));
+  assert.ok(!isGrandLivre('Date;Libellé;Montant\n2030-01-01;x;1'));
+  const t = moneyText({
+    year: '2030', to: '2030-03-25', lastImport: { at: '2030-03-26T08:00:00Z', fileName: 'grand-livre_2030.csv' },
+    totals: { recettes: 190560, autresProduits: 25000, charges: 999, urssaf: 5000, prelevements: 30000, resultat: 209561, bank: 164561, bankOpening: 10000, exploitant: 25000, urssafRate: 2.6 },
+    sources: [{ label: 'Google AdSense (YouTube)', amount: 120050, count: 1 }], charges: [], urssaf: [{ label: 'Cotisations de déc. 2029', amount: 5000, count: 1, date: '2030-01-05' }],
+    months: [{ month: '2030-01', recettes: 120050, charges: 0, urssaf: 5000, prelevements: 0, bank: 125050 }], checks: [{ ok: true, label: 'Banque 1' }],
+  });
+  assert.match(t, /Recettes 1\u202f?\s?905,60 €/);
+  assert.match(t, /1\/1 postes justes/);
+  assert.match(t, /- 2030-01 : /);
 });
 
 test('Qui travaille : 2 Animateurs en parallèle dans Montage Studio restent 2, un même travail vu deux fois reste 1', async () => {

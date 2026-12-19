@@ -154,6 +154,11 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - À la main : `curl -X POST 127.0.0.1:3290/journal -d '{"theme":"homelab"}'` (`{"daily":true,"theme":null}` = récap seul).
 - Quand on lui parle : contexte spécial `news:` (ses 7 derniers numéros).
 
+## Le Comptable et Money
+- `moteur/compta.ts` : toutes les 10 min (`MONEY=off` pour couper), le dernier grand livre d'Indy déposé dans `~/Documents/Indy` (`COMPTA_INDY`) part vers Money (`~/Git/money`, stack `money` :3310, https://money.lefeyer.fr) par `POST /api/agent/import` s'il a changé (empreinte `money-grand-livre.sha` dans le cache). Contexte `compta:` du Comptable = `GET /api/agent/summary` mis en texte (repli : lignes brutes du CSV).
+- Money est joint par Pangolin : `/api/agent/*` doit passer sans la connexion Pangolin ; jeton `MONEY_TOKEN` dans le `.env` du Mac et dans l'env de la stack `money`.
+- Le lundi à `COMPTABLE_RAPPEL` : tâche Todo si le grand livre a plus de 6 jours (PayPal n'est plus réclamé : ressaisi dans Indy).
+
 ## Tech lead, Chef vidéo, Sysadmin (19/12)
 - **Tech lead** (id `developpeur`, `moteur/dev.ts`) : la session `claude -p` reçoit `--agents` (`CREW` : `developpeur`
   Opus, `testeur` Sonnet) et l'outil `Agent`. Il fait seul une tâche simple ; une tâche compliquée ou délicate, il la
