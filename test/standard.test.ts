@@ -251,7 +251,9 @@ test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse
     'cd ~/Git/todo && git status', 'sed -n 1,20p ~/.claude/memory/carte-des-projets.md',
     // 19/12 (dépôt news) : une route dans un script Python n'est pas une redirection, la classe Tailwind truncate n'efface rien
     "python3 - <<'EOF'\ns = s.replace(old, \"`GET <QG_URL>/api/team` : les agents\")\nopen('CLAUDE.md','w').write(s)\nEOF\ngit status --short",
-    "python3 - <<'EOF'\ns = s.replace(a, '<span className=\"label min-w-0 truncate\">')\nEOF\nnpm run typecheck", 'grep -n "className=\\"truncate" src/a.tsx']) {
+    "python3 - <<'EOF'\ns = s.replace(a, '<span className=\"label min-w-0 truncate\">')\nEOF\nnpm run typecheck", 'grep -n "className=\\"truncate" src/a.tsx',
+    // une doc envoyée à cat qui parle de ```sh et du .env (19/12, docs/aynalytics.md) : du texte, pas un interpréteur
+    "cat >> docs/a.md <<'EOF'\n```sh\nAJOUTE=1 # à la fin du .env du Mac\n```\nEOF\ngit add docs/a.md && git commit -q -m \"Analyste : les lignes à coller dans le .env, lancées en sh\""]) {
     assert.equal(bash(ok), 0, ok);
   }
   // un texte qu'un interpréteur exécute reste une commande ; écrire ou lancer quelque chose dans un autre dépôt reste interdit

@@ -71,12 +71,13 @@ def shell_of(command: str) -> str:
 
 
 def code_of(command: str) -> str:
-    """La commande sans le texte qu'elle transporte : corps des heredocs et message de commit (-m)."""
-    if re.search(INTERPRETER, command):
-        return command
+    """La commande sans le texte qu'elle transporte : corps des heredocs et message de commit (-m). Un interpréteur
+    se cherche dans la commande elle-même : un « ```sh » ou un « bash » dans une doc envoyée à cat n'en est pas un."""
     out = shell_of(command)
     # git commit -m "…" / --message '…' (plusieurs -m possibles)
     out = re.sub(r"(\s(?:-m|--message)(?:\s+|=))(\"(?:[^\"\\]|\\.)*\"|'[^']*')", r"\1''", out)
+    if re.search(INTERPRETER, out):
+        return command
     return out
 
 
