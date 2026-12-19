@@ -81,5 +81,10 @@
 .labo-pop-burst { animation: labo-burst .9s ease-out both; transform-box: fill-box; transform-origin: center; }
 @keyframes labo-burst { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }
 .labo-poof { animation: labo-poof .65s ease-in both; }
+/* l'escalier : il s'efface en montant (ou en descendant), puis réapparaît à l'autre étage */
+.labo-climb { animation: labo-climb .8s ease-in both; }
+@keyframes labo-climb { to { opacity: 0; transform: translate(-22px, -26px); } }
+.labo-arrive { animation: labo-arrive .6s ease-out both; }
+@keyframes labo-arrive { from { opacity: 0; transform: translate(-14px, -14px); } }
 @keyframes labo-poof { to { opacity: 0; transform: translateY(-14px); } }
-@media (prefers-reduced-motion: reduce) { .labo-ball, .labo-arcade, .labo-fish, .labo-neon, .labo-pop, .labo-pop-burst, .labo-poof { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .labo-ball, .labo-arcade, .labo-fish, .labo-neon, .labo-pop, .labo-pop-burst, .labo-poof, .labo-climb, .labo-arrive { animation: none !important; } }

@@ -27,12 +27,13 @@ export type Via = 'mcp' | 'api' | 'fichiers' | 'scripts' | 'a-faire';
 
 export interface Grant { tool: string; access: Access; via: Via; note?: string }
 
-/** Aymeric est le chef de tout le monde ; un agent `chef` pourra un jour encadrer une équipe. */
+/** Aymeric est le chef de tout le monde ; sous lui, un `chef` par domaine mène son équipe (et parle pour elle sur Telegram). */
 export type Kind = 'standard' | 'chef' | 'agent';
 
-/** Équipes de l'organigramme (et pièces du labo). */
-export type TeamId = 'video' | 'business' | 'infra' | 'maison' | 'perso';
-export const TEAM_LABEL: Record<TeamId, string> = { video: 'Vidéo', business: 'Business', infra: 'Infra', maison: 'Maison', perso: 'Perso' };
+/** Domaines de l'organigramme : une équipe, son chef, son sujet Telegram (et ses pièces du labo). */
+export type TeamId = 'video' | 'infra' | 'business' | 'maison' | 'projets' | 'videotheque';
+export const TEAM_LABEL: Record<TeamId, string> = { video: 'Vidéo', infra: 'Tech', business: 'Business', maison: 'Maison', projets: 'Projets', videotheque: 'Vidéothèque' };
+export const TEAMS: TeamId[] = ['video', 'infra', 'business', 'maison', 'projets', 'videotheque'];
 
 /**
  * Tenue d'un personnage. Aymeric la décrit à Claude (« mets une casquette rouge au Monteur »), qui la change ici.

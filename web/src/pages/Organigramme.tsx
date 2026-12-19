@@ -1,4 +1,4 @@
-// Organigramme : Aymeric en haut (c'est lui le chef), le standard s'il existe, puis une colonne par équipe.
+// Organigramme : Aymeric en haut (le chef des chefs), le Standardiste, puis une colonne par domaine : son chef, son équipe.
 import { useState } from 'react';
 import { PageHeader, Notice, Empty, Segmented, cx } from 'vibe-design';
 import { useTeam } from '@/lib/queries';
@@ -63,14 +63,14 @@ export function Organigramme() {
         <VLine />
         {standard && <><div className="mx-auto w-full max-w-sm"><AgentCard agent={standard} team={team} colorBy={colorBy} /></div><VLine /></>}
         {/* barre horizontale qui relie les équipes (écrans larges) */}
-        <div className="relative hidden xl:block" style={{ height: 1 }}>
+        <div className="relative hidden 2xl:block" style={{ height: 1 }}>
           <div className="org-line absolute h-px" style={{ left: `${50 / cols.length}%`, right: `${50 / cols.length}%` }} />
         </div>
-        <div className={cx('grid gap-5 md:grid-cols-2 xl:gap-3', cols.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>
+        <div className={cx('grid gap-5 md:grid-cols-2 xl:grid-cols-3 xl:gap-4 2xl:gap-3', cols.length >= 6 ? '2xl:grid-cols-6' : '2xl:grid-cols-5')}>
           {cols.map((b) => (
             <div key={b.key} className="flex min-w-0 flex-col">
-              <div className="hidden xl:block"><VLine h={16} /></div>
-              <div className="label mb-2 text-center">{b.title}</div>
+              <div className="hidden 2xl:block"><VLine h={16} /></div>
+              <div className="label mb-2 text-center">{b.title}{b.chef ? '' : ' · sans chef'}</div>
               {b.chef && <AgentCard agent={b.chef} team={team} colorBy={colorBy} />}
               <div className={b.chef ? 'ml-4 flex flex-col gap-2 border-l border-hud/30 pl-3 pt-2' : 'flex flex-col gap-2'}>
                 {b.members.map((a) => <AgentCard key={a.id} agent={a} team={team} colorBy={colorBy} />)}
@@ -81,7 +81,7 @@ export function Organigramme() {
       </section>
 
       <p className="text-xs text-faint">
-        Clique sur un agent pour voir sa fiche et lui donner le nom que tu veux. Le nom ne change rien à ses droits, sa mémoire ni son historique.
+        Chaque chef parle pour son domaine (et dans son sujet du groupe Telegram) ; le Standardiste aiguille tout le reste. Clique sur un agent pour voir sa fiche et lui donner le nom que tu veux. Le nom ne change rien à ses droits, sa mémoire ni son historique.
       </p>
     </div>
   );

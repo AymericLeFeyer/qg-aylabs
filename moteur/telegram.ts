@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Ask, AskCard, Turn } from '../shared/types.ts';
+import type { Ask, AskCard, TeamId, Turn } from '../shared/types.ts';
 
 export interface TelegramDeps {
   token: string;
@@ -18,11 +18,14 @@ export interface TelegramDeps {
   transcribe: (audio: Buffer, mime: string) => Promise<string>;
   /** ce que le QG sait d'un agent maintenant (bulle, sessions dans son dossier, dernier échange) : moteur/etat.ts */
   etat?: (agent: string) => Promise<string>;
+  /** les domaines (un sujet chacun dans le groupe du QG) et les noms des agents, pour signer */
+  teams?: Domaine[];
+  nameOf?: (agent: string) => string | undefined;
   log: (msg: string) => void;
 }
 
 interface TgUser { id: number; username?: string; first_name?: string }
-interface TgMessage { message_id: number; chat: { id: number }; from?: TgUser; text?: string; voice?: { file_id: string; mime_type?: string; duration: number }; audio?: { file_id: string; mime_type?: string } }
+interface TgMessage { message_id: number; chat: { id: number; type?: string; is_forum?: boolean }; message_thread_id?: number; is_topic_message?: boolean; from?: TgUser; text?: string; voice?: { file_id: string; mime_type?: string; duration: number }; audio?: { file_id: string; mime_type?: string } }
 interface TgCallback { id: string; from: TgUser; data?: string; message?: TgMessage }
 interface TgUpdate { update_id: number; message?: TgMessage; callback_query?: TgCallback }
 
@@ -65,9 +68,10 @@ export { fresh, remember };
 
 const MEMORY = join(homedir(), 'Library/Caches/qg-aylabs/telegram-conversation.json');
 const FAILED = join(homedir(), 'Library/Caches/qg-aylabs/telegram-erreurs.json');
+const GROUPE = join(homedir(), 'Library/Caches/qg-aylabs/telegram-groupe.json');
 
 /** Une demande Telegram en erreur : gardée (texte et conversation d'alors) pour la relancer d'un bouton. */
-export interface Failed { id: string; text: string; history: Turn[]; error: string; at: string; recalled?: boolean }
+export interface Failed { id: string; text: string; history: Turn[]; error: string; at: string; recalled?: boolean; key?: Where['key'] }
 /** Les demandes à garder : 20 au plus, celles des dernières 24 h. */
 export function keepFailed(list: Failed[], f: Failed, now = Date.now()): Failed[] {
   return [...list.filter((x) => now - Date.parse(x.at) < 24 * 3600_000 && x.id !== f.id), f].slice(-20);
@@ -78,19 +82,54 @@ export function toRecall(list: Failed[], now = Date.now(), hours = 6): Failed[] 
 }
 const retryButton = (id: string) => ({ reply_markup: { inline_keyboard: [[{ text: 'Relancer', callback_data: `x:${id}` }]] } });
 
+/** Le groupe Telegram du QG (forum à sujets) : un sujet par domaine, où parle son chef. */
+export interface Groupe { chat: number; topics: Partial<Record<TeamId, number>> }
+/** Où écrire : la conversation privée, le sujet Général du groupe, ou le sujet d'un domaine. */
+export interface Where { chat: number | string; thread?: number; key: 'prive' | 'general' | TeamId }
+/** Un domaine tel que Telegram le voit : son sujet, son chef, ses membres. */
+export interface Domaine { key: TeamId; title: string; chef?: string; members: string[] }
+
+/** Le domaine d'un agent (pour savoir dans quel sujet il parle) ; le Standardiste et les inconnus : Général. */
+export const domainOf = (teams: Domaine[], agent?: string | null): TeamId | undefined =>
+  agent ? teams.find((t) => t.chef === agent || t.members.includes(agent))?.key : undefined;
+/** Le sujet d'un message reçu dans le groupe : un sujet de domaine, sinon Général. */
+export function keyOfThread(g: Groupe, thread?: number): Where['key'] {
+  if (!thread) return 'general';
+  return (Object.entries(g.topics) as [TeamId, number][]).find(([, id]) => id === thread)?.[0] ?? 'general';
+}
+/** Signe un message du nom de son agent (« Sysadmin : la stack news est retombée »), sans le répéter. */
+export const signe = (text: string, name?: string) => (name && !text.startsWith(name) ? `${name} : ${text}` : text);
+
 export function startTelegram(d: TelegramDeps) {
-  let history: Turn[] = [];
-  try { history = JSON.parse(readFileSync(MEMORY, 'utf8')) as Turn[]; } catch { /* première conversation */ }
+  const prive: Where = { chat: d.chatId, key: 'prive' };
+  const readGroupe = (): Groupe | null => { try { return JSON.parse(readFileSync(GROUPE, 'utf8')) as Groupe; } catch { return null; } };
+  let groupe = readGroupe();
+  const saveGroupe = (g: Groupe) => { groupe = g; try { mkdirSync(join(GROUPE, '..'), { recursive: true }); writeFileSync(GROUPE, JSON.stringify(g), { mode: 0o600 }); } catch { /* en mémoire seulement */ } };
+  /** Le sujet d'un domaine dans le groupe (Général s'il n'en a pas) ; sans groupe, la conversation privée. */
+  const whereFor = (key?: Where['key']): Where => {
+    if (!groupe) return prive;
+    const thread = key && key !== 'prive' && key !== 'general' ? groupe.topics[key] : undefined;
+    return thread ? { chat: groupe.chat, thread, key: key! } : { chat: groupe.chat, key: 'general' };
+  };
+  const at = (w: Where) => ({ chat_id: w.chat, ...(w.thread ? { message_thread_id: w.thread } : {}) });
+
+  // la mémoire de la conversation : une par sujet (le Chef tech ne mélange pas sa conversation avec celle de la maison)
+  let history: Record<string, Turn[]> = {};
+  try {
+    const saved = JSON.parse(readFileSync(MEMORY, 'utf8')) as Turn[] | Record<string, Turn[]>;
+    history = Array.isArray(saved) ? { prive: saved, general: saved } : saved;
+  } catch { /* première conversation */ }
+  const past = (w: Where) => fresh(history[w.key] ?? []);
   const readFailed = (): Failed[] => { try { return JSON.parse(readFileSync(FAILED, 'utf8')) as Failed[]; } catch { return []; } };
   const writeFailed = (list: Failed[]) => { try { mkdirSync(join(FAILED, '..'), { recursive: true }); writeFileSync(FAILED, JSON.stringify(list), { mode: 0o600 }); } catch { /* en mémoire seulement */ } };
   /** La demande a échoué : on la garde, et le message d'erreur porte un bouton « Relancer ». */
-  const failed = async (text: string, before: Turn[], error: string) => {
-    const f: Failed = { id: Math.random().toString(36).slice(2, 10), text: text.slice(0, 4000), history: before, error: error.slice(0, 300), at: new Date().toISOString() };
+  const failed = async (text: string, before: Turn[], error: string, w: Where) => {
+    const f: Failed = { id: Math.random().toString(36).slice(2, 10), text: text.slice(0, 4000), history: before, error: error.slice(0, 300), at: new Date().toISOString(), key: w.key };
     writeFailed(keepFailed(readFailed(), f));
-    await send(`Je n’ai pas pu m’en occuper : ${esc(f.error)}\n\nQuand c’est réparé, relance-la d’un clic.`, retryButton(f.id));
+    await send(`Je n’ai pas pu m’en occuper : ${esc(f.error)}\n\nQuand c’est réparé, relance-la d’un clic.`, retryButton(f.id), w);
   };
-  const keep = (text: string, answer: string, agent: string | null) => {
-    history = remember(history, { text: text.slice(0, 4000), answer: answer.slice(0, 8000), agent, at: new Date().toISOString() });
+  const keep = (text: string, answer: string, agent: string | null, w: Where) => {
+    history[w.key] = remember(history[w.key] ?? [], { text: text.slice(0, 4000), answer: answer.slice(0, 8000), agent, at: new Date().toISOString() });
     try { mkdirSync(join(MEMORY, '..'), { recursive: true }); writeFileSync(MEMORY, JSON.stringify(history), { mode: 0o600 }); } catch { /* en mémoire seulement */ }
   };
   const api = async <T>(method: string, body: Record<string, unknown> = {}): Promise<T> => {
@@ -101,9 +140,12 @@ export function startTelegram(d: TelegramDeps) {
     if (!r.ok) throw new Error(`Telegram ${method} : ${r.description ?? res.status}`);
     return r.result;
   };
-  const send = (text: string, extra: Record<string, unknown> = {}) =>
-    api('sendMessage', { chat_id: d.chatId, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra });
+  const send = (text: string, extra: Record<string, unknown> = {}, w: Where = prive) =>
+    api('sendMessage', { ...at(w), text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra });
   const mine = (u?: TgUser) => !!d.chatId && String(u?.id) === d.chatId;
+  const nameOf = (id?: string | null) => (id ? d.nameOf?.(id) : undefined);
+  /** Dans le groupe, chaque réponse porte le nom de l'agent qui parle. */
+  const by = (w: Where, agent?: string | null) => (w.key !== 'prive' && nameOf(agent) ? `<b>${esc(nameOf(agent)!)}</b>\n` : '');
 
   async function download(fileId: string): Promise<Buffer> {
     const f = await api<{ file_path: string; file_size?: number }>('getFile', { file_id: fileId });
@@ -114,8 +156,8 @@ export function startTelegram(d: TelegramDeps) {
   }
 
   /** « en train d'écrire… » tant que la réponse se prépare (Telegram l'efface au bout de 5 s). */
-  async function typing<T>(work: () => Promise<T>): Promise<T> {
-    const tick = () => api('sendChatAction', { chat_id: d.chatId, action: 'typing' }).catch(() => {});
+  async function typing<T>(w: Where, work: () => Promise<T>): Promise<T> {
+    const tick = () => api('sendChatAction', { ...at(w), action: 'typing' }).catch(() => {});
     void tick();
     const timer = setInterval(tick, 4500);
     try { return await work(); } finally { clearInterval(timer); }
@@ -123,94 +165,140 @@ export function startTelegram(d: TelegramDeps) {
   // un lien vers localhost ne s'ouvre pas sur le téléphone (et Telegram le refuse) : pas de lien en local
   const details = (askId: string) => (/localhost|127\.0\.0\.1/.test(d.publicUrl) ? '' : `\n\n<a href="${esc(`${d.publicUrl}/demander?ask=${askId}`)}">Détails</a>`);
 
+  /**
+   * `/ici` dans un groupe à sujets : il devient le QG. Le bot (administrateur, droit « gérer les sujets ») crée un sujet
+   * par domaine qui n'en a pas encore, et chaque chef s'y présente.
+   */
+  async function adopt(m: TgMessage) {
+    if (!m.chat.is_forum) {
+      await api('sendMessage', { chat_id: m.chat.id, text: 'Active d’abord les sujets (Topics) dans les réglages du groupe, puis réécris /ici.' });
+      return;
+    }
+    const g: Groupe = { chat: m.chat.id, topics: groupe?.chat === m.chat.id ? { ...groupe.topics } : {} };
+    const made: string[] = [];
+    for (const t of d.teams ?? []) {
+      if (g.topics[t.key]) continue;
+      try {
+        const topic = await api<{ message_thread_id: number }>('createForumTopic', { chat_id: m.chat.id, name: t.title });
+        g.topics[t.key] = topic.message_thread_id;
+        made.push(t.title);
+        const chef = nameOf(t.chef) ?? nameOf(t.members[0]);
+        const team = t.members.filter((x) => x !== t.chef).map((x) => nameOf(x)).filter(Boolean);
+        await send(`${chef ? `<b>${esc(chef)}</b>\n` : ''}Ici, c’est le sujet ${esc(t.title)}. Écris-moi ici${team.length ? ` : je te réponds et je relaie ce que disent ${esc(team.join(', '))}` : ''}.`, {}, { chat: m.chat.id, thread: topic.message_thread_id, key: t.key });
+      } catch (e) {
+        await api('sendMessage', { chat_id: m.chat.id, text: `Je n’ai pas pu créer le sujet ${t.title} : ${(e as Error).message}. Mets-moi administrateur avec le droit de gérer les sujets, puis réécris /ici.` });
+        break;
+      }
+    }
+    saveGroupe(g);
+    await send(made.length ? `C’est le QG : ${made.join(', ')} ${made.length > 1 ? 'sont prêts' : 'est prêt'}. Ici, dans Général, c’est le Standardiste ; dans chaque sujet, le chef du domaine.` : 'C’est le QG, tous les sujets sont là.', {}, { chat: m.chat.id, key: 'general' });
+    d.log(`Telegram : groupe ${m.chat.id} adopté (${Object.keys(g.topics).length} sujets)`);
+  }
+
   async function onMessage(m: TgMessage) {
     if (!mine(m.from)) {
-      d.log(`Telegram : message de ${m.from?.id} (${m.from?.username ?? m.from?.first_name ?? '?'}) ignoré`);
-      if (!d.chatId) await api('sendMessage', { chat_id: m.chat.id, text: `Bot privé. Ton identifiant Telegram : ${m.from?.id}` }).catch(() => {});
+      if (m.chat.type === 'private') {
+        d.log(`Telegram : message de ${m.from?.id} (${m.from?.username ?? m.from?.first_name ?? '?'}) ignoré`);
+        if (!d.chatId) await api('sendMessage', { chat_id: m.chat.id, text: `Bot privé. Ton identifiant Telegram : ${m.from?.id}` }).catch(() => {});
+      }
       return;
     }
-    if (m.text === '/start') { await send('Salut ! Écris-moi ou envoie un vocal. /nouveau pour repartir de zéro.'); return; }
-    if (m.text === '/nouveau') {
-      history = [];
-      try { writeFileSync(MEMORY, '[]'); } catch { /* rien à oublier */ }
-      await send('C’est noté, on repart de zéro.');
+    const command = m.text?.trim().replace(/@\w+$/, '');
+    let w: Where = prive;
+    if (m.chat.type !== 'private') {
+      if (command === '/ici') { await adopt(m); return; }
+      if (groupe?.chat !== m.chat.id) { await api('sendMessage', { chat_id: m.chat.id, text: 'Écris /ici pour faire de ce groupe le QG.' }).catch(() => {}); return; }
+      const key = keyOfThread(groupe, m.is_topic_message ? m.message_thread_id : undefined);
+      w = key === 'general' ? { chat: m.chat.id, key } : { chat: m.chat.id, thread: m.message_thread_id, key };
+    }
+    if (command === '/start') { await send('Salut ! Écris-moi ou envoie un vocal. /nouveau pour repartir de zéro.', {}, w); return; }
+    if (command === '/nouveau') {
+      history[w.key] = [];
+      try { writeFileSync(MEMORY, JSON.stringify(history)); } catch { /* rien à oublier */ }
+      await send('C’est noté, on repart de zéro.', {}, w);
       return;
     }
-    await typing(async () => {
+    await typing(w, async () => {
       let text = m.text?.trim() ?? '';
       const voice = m.voice ?? m.audio;
       if (voice) text = await d.transcribe(await download(voice.file_id), voice.mime_type || 'audio/ogg');
-      if (text.length < 2) { await send(voice ? 'Je n’ai rien entendu dans ce vocal.' : 'Dis-m’en un peu plus ?'); return; }
-      const before = fresh(history);
+      if (text.length < 2) { await send(voice ? 'Je n’ai rien entendu dans ce vocal.' : 'Dis-m’en un peu plus ?', {}, w); return; }
+      const before = past(w);
       // une erreur (moteur cassé, QG injoignable) : la demande n'est pas perdue, un bouton la relance
-      await handle(text, before).catch((e: Error) => failed(text, before, e.message));
+      await handle(text, before, w).catch((e: Error) => failed(text, before, e.message, w));
     });
   }
 
-  async function handle(text: string, before: Turn[]) {
-    {
-      const { ask, cards } = await d.qg<{ ask: Ask; cards: AskCard[] }>('/api/moteur/asks', { text: text.slice(0, 4000), history: before });
-      const c = cards[0];
-      switch (plan(ask, cards)) {
-        case 'reply': {
-          const { ask: done } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/go`, { agent: c!.id, mode: 'reply', history: before });
-          keep(text, done.answer || '', c!.id);
-          const parts = chunks(done.answer || 'Je n’ai pas de réponse.');
-          // un agent qui a aussi une session : le bouton sous sa réponse, si ça demande du vrai travail
-          const session = c!.launch ? { reply_markup: { inline_keyboard: [[{ text: `Session avec ${c!.name}`, callback_data: `s:${ask.id}:${c!.id}` }]] } } : {};
-          for (const [i, part] of parts.entries()) {
-            const last = i === parts.length - 1;
-            await send(esc(part) + (last ? details(ask.id) : ''), last ? session : {});
-          }
-          return;
+  async function handle(text: string, before: Turn[], w: Where) {
+    const domain = w.key !== 'prive' && w.key !== 'general' ? w.key : undefined;
+    const { ask, cards } = await d.qg<{ ask: Ask; cards: AskCard[] }>('/api/moteur/asks', { text: text.slice(0, 4000), history: before, ...(domain ? { domain } : {}) });
+    const c = cards[0];
+    switch (plan(ask, cards)) {
+      case 'reply': {
+        const { ask: done } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/go`, { agent: c!.id, mode: 'reply', history: before });
+        keep(text, done.answer || '', c!.id, w);
+        const parts = chunks(done.answer || 'Je n’ai pas de réponse.');
+        // un agent qui a aussi une session : le bouton sous sa réponse, si ça demande du vrai travail
+        const session = c!.launch ? { reply_markup: { inline_keyboard: [[{ text: `Session avec ${c!.name}`, callback_data: `s:${ask.id}:${c!.id}` }]] } } : {};
+        for (const [i, part] of parts.entries()) {
+          const last = i === parts.length - 1;
+          await send((i === 0 ? by(w, c!.id) : '') + esc(part) + (last ? details(ask.id) : ''), last ? session : {}, w);
         }
-        case 'launch':
-        case 'open': {
-          // une question d'état (« il en est où ? ») : d'abord ce que le QG sait, puis le bouton pour le vrai travail
-          const etat = isStateQuestion(text) && d.etat ? await d.etat(c!.id).catch((e: Error) => { d.log(`Telegram : état de ${c!.id} : ${e.message}`); return ''; }) : '';
-          const button = c!.launch
-            ? { reply_markup: { inline_keyboard: [[{ text: etat ? `Session avec ${c!.name}` : 'Lancer la session', callback_data: `s:${ask.id}:${c!.id}` }]] } }
-            : { reply_markup: { inline_keyboard: [[{ text: 'Ouvrir', url: c!.open!.url }]] } };
-          // les agents de « also » qui savent répondre le font quand même (une remarque pour l'Améliorateur…)
-          let also = '';
-          if (ask.also?.length) {
-            const { ask: withAlso } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/also`, { history: before });
-            also = withAlso.answer ?? '';
-            for (const part of chunks(also)) await send(esc(part));
-          }
-          const said = etat ? `Ce que le QG sait de ${c!.name} :\n${etat}` : c!.launch ? `(propose une session de travail avec ${c!.name})` : `(propose ${c!.open!.label})`;
-          keep(text, also ? `${also}\n\n${said}` : said, c!.id);
-          if (etat) await send(`Ce que je sais de ${esc(c!.name)} maintenant :\n${esc(etat)}`, button);
-          else if (c!.launch) await send(`Ça demande une vraie session de travail (${esc(c!.name)}).`, button);
-          else await send(`Ça se fait dans ${esc(c!.open!.label)}.`, button);
-          return;
-        }
-        default:
-          if (ask.status === 'error') await failed(text, before, ask.error ?? 'erreur');
-          else await send(esc(ask.why || 'Personne ne sait faire ça pour l’instant.'));
+        return;
       }
+      case 'launch':
+      case 'open': {
+        // une question d'état (« il en est où ? ») : d'abord ce que le QG sait, puis le bouton pour le vrai travail
+        const etat = isStateQuestion(text) && d.etat ? await d.etat(c!.id).catch((e: Error) => { d.log(`Telegram : état de ${c!.id} : ${e.message}`); return ''; }) : '';
+        const button = c!.launch
+          ? { reply_markup: { inline_keyboard: [[{ text: etat ? `Session avec ${c!.name}` : 'Lancer la session', callback_data: `s:${ask.id}:${c!.id}` }]] } }
+          : { reply_markup: { inline_keyboard: [[{ text: 'Ouvrir', url: c!.open!.url }]] } };
+        // les agents de « also » qui savent répondre le font quand même (une remarque pour l'Améliorateur…)
+        let also = '';
+        if (ask.also?.length) {
+          const { ask: withAlso } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/also`, { history: before });
+          also = withAlso.answer ?? '';
+          for (const part of chunks(also)) await send(esc(part), {}, w);
+        }
+        const said = etat ? `Ce que le QG sait de ${c!.name} :\n${etat}` : c!.launch ? `(propose une session de travail avec ${c!.name})` : `(propose ${c!.open!.label})`;
+        keep(text, also ? `${also}\n\n${said}` : said, c!.id, w);
+        if (etat) await send(`Ce que je sais de ${esc(c!.name)} maintenant :\n${esc(etat)}`, button, w);
+        else if (c!.launch) await send(`Ça demande une vraie session de travail (${esc(c!.name)}).`, button, w);
+        else await send(`Ça se fait dans ${esc(c!.open!.label)}.`, button, w);
+        return;
+      }
+      default:
+        if (ask.status === 'error') await failed(text, before, ask.error ?? 'erreur', w);
+        else await send(esc(ask.why || 'Personne ne sait faire ça pour l’instant.'), {}, w);
     }
   }
 
-  /** « Relancer » : la demande gardée repart, avec la conversation d'alors. */
+  /** Où répondre à un bouton : là où est le message du bouton. */
+  const whereOf = (msg?: TgMessage): Where => {
+    if (!msg || msg.chat.type === 'private' || !groupe || msg.chat.id !== groupe.chat) return prive;
+    const key = keyOfThread(groupe, msg.is_topic_message ? msg.message_thread_id : undefined);
+    return key === 'general' ? { chat: msg.chat.id, key } : { chat: msg.chat.id, thread: msg.message_thread_id, key };
+  };
+
+  /** « Relancer » : la demande gardée repart, avec la conversation d'alors, dans le sujet d'où elle venait. */
   async function retry(c: TgCallback, id: string) {
     const list = readFailed();
     const f = list.find((x) => x.id === id);
     await api('answerCallbackQuery', { callback_query_id: c.id, text: f ? 'Je la relance…' : 'Elle n’est plus gardée (plus de 24 h).' }).catch(() => {});
     if (!f) return;
     writeFailed(list.filter((x) => x.id !== id));
-    if (c.message) await api('editMessageReplyMarkup', { chat_id: d.chatId, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
-    await send(`Je relance : « ${esc(f.text.slice(0, 300))} »`);
-    await typing(() => handle(f.text, f.history.length ? f.history : fresh(history)).catch((e: Error) => failed(f.text, f.history, e.message)));
+    const w = c.message ? whereOf(c.message) : whereFor(f.key);
+    if (c.message) await api('editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    await send(`Je relance : « ${esc(f.text.slice(0, 300))} »`, {}, w);
+    await typing(w, () => handle(f.text, f.history.length ? f.history : past(w), w).catch((e: Error) => failed(f.text, f.history, e.message, w)));
   }
 
-  /** Au démarrage du moteur : les demandes en erreur des dernières heures, chacune avec son bouton. */
+  /** Au démarrage du moteur : les demandes en erreur des dernières heures, chacune avec son bouton, dans son sujet. */
   async function recall() {
     const list = readFailed();
     const due = toRecall(list);
     if (!due.length) return;
-    await send(`${due.length > 1 ? `${due.length} demandes ont échoué` : 'Une demande a échoué'} avant le redémarrage du moteur :`);
-    for (const f of due) await send(`« ${esc(f.text.slice(0, 300))} »\n(${esc(f.error.slice(0, 160))})`, retryButton(f.id));
+    for (const f of due) await send(`Avant le redémarrage du moteur, cette demande a échoué : « ${esc(f.text.slice(0, 300))} »\n(${esc(f.error.slice(0, 160))})`, retryButton(f.id), whereFor(f.key));
     writeFailed(list.map((x) => (due.includes(x) ? { ...x, recalled: true } : x)));
   }
 
@@ -221,11 +309,12 @@ export function startTelegram(d: TelegramDeps) {
     const m = /^s:([\w-]{1,40}):([\w-]{1,40})$/.exec(c.data ?? '');
     if (!m) return;
     const [, askId, agent] = m;
+    const w = whereOf(c.message);
     await api('answerCallbackQuery', { callback_query_id: c.id, text: 'Je lance la session…' }).catch(() => {});
     // l'échange en cours (celui du bouton) fait partie de ce que la session doit savoir
-    await d.qg(`/api/moteur/asks/${askId}/go`, { agent, mode: 'launch', history: fresh(history) });
-    if (c.message) await api('editMessageReplyMarkup', { chat_id: d.chatId, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
-    await send('Session lancée. Reprends-la dans l’appli Claude, onglet Code.');
+    await d.qg(`/api/moteur/asks/${askId}/go`, { agent, mode: 'launch', history: past(w) });
+    if (c.message) await api('editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    await send('Session lancée. Reprends-la dans l’appli Claude, onglet Code.', {}, w);
   }
 
   let offset = 0;
@@ -238,7 +327,7 @@ export function startTelegram(d: TelegramDeps) {
         await new Promise((r) => setTimeout(r, wait));
       }
     }
-    d.log(`Telegram : @${me.username} écoute${d.chatId ? '' : ' (TELEGRAM_CHAT_ID vide : il ne sert personne)'}`);
+    d.log(`Telegram : @${me.username} écoute${d.chatId ? '' : ' (TELEGRAM_CHAT_ID vide : il ne sert personne)'}${groupe ? `, groupe du QG avec ${Object.keys(groupe.topics).length} sujets` : ''}`);
     if (d.chatId) void recall().catch((e: Error) => d.log(`Telegram : rappel des demandes en erreur : ${e.message}`));
     for (;;) {
       let updates: TgUpdate[] = [];
@@ -255,7 +344,8 @@ export function startTelegram(d: TelegramDeps) {
         // chaque message à part : un long « Réponds-moi ici » ne bloque pas les suivants
         void work?.catch(async (e: Error) => {
           d.log(`Telegram : ${e.message}`);
-          if (d.chatId) await send(`Ça n’a pas marché : ${esc(e.message.slice(0, 300))}`).catch(() => {});
+          const w = u.message ? whereOf(u.message) : whereOf(u.callback_query?.message);
+          if (d.chatId) await send(`Ça n’a pas marché : ${esc(e.message.slice(0, 300))}`, {}, w).catch(() => {});
         });
       }
     }
@@ -263,12 +353,16 @@ export function startTelegram(d: TelegramDeps) {
   void loop().catch((e: Error) => d.log(`Telegram arrêté : ${e.message}`));
 
   return {
-    /** Un message du QG pour Aymeric (alertes, routines). */
+    /**
+     * Un message du QG pour Aymeric (alertes, routines), signé par son agent. Avec le groupe, il part dans le sujet du
+     * domaine de l'agent (le Sysadmin dans « Tech », l'Intendant dans « Maison ») ; sinon, en privé.
+     */
     notify: async (text: string, from?: string) => {
       if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');
-      for (const part of chunks(text)) await api('sendMessage', { chat_id: d.chatId, text: part });
-      // une alerte fait partie de la conversation : « répare-le » juste après sait de quoi on parle
-      if (from) keep('(message spontané)', text, from);
+      const w = whereFor(domainOf(d.teams ?? [], from) ?? 'general');
+      for (const part of chunks(signe(text, nameOf(from)))) await api('sendMessage', { ...at(w), text: part });
+      // une alerte fait partie de la conversation de son sujet : « répare-le » juste après sait de quoi on parle
+      if (from) keep('(message spontané)', text, from, w);
       return { sent: true };
     },
   };

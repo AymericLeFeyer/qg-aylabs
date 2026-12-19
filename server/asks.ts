@@ -8,7 +8,7 @@ import { addUsage, choices, getAsk, recentAsks, saveAsk, usageSince } from './db
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
 import { ROUTER_MODEL, fresh, parseRouting, routingPrompt } from '../shared/routing.ts';
-import type { Ask, AskCard, Chantier, Turn, Working } from '../shared/types.ts';
+import { TEAMS, type Ask, type AskCard, type Chantier, type TeamId, type Turn, type Working } from '../shared/types.ts';
 
 const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
 const HISTORY = z.array(z.object({
@@ -66,9 +66,16 @@ function workingFromAsks(now: number): Working[] {
   return [...long.map(({ by: _, ...w }) => w), ...extra.map(({ by: _, ...w }) => w)].filter((w) => w.agent);
 }
 
-export async function createAsk(text: string, via: Ask['via'], history: Turn[] = []): Promise<Ask> {
+/**
+ * Une demande. `domain` : elle vient du sujet Telegram d'un domaine (« Tech », « Vidéo »…) : seule son équipe peut la
+ * prendre, et son chef quand personne d'autre ne s'impose.
+ */
+export async function createAsk(text: string, via: Ask['via'], history: Turn[] = [], domain?: TeamId): Promise<Ask> {
   if (via === 'qg' && !history.length) history = webHistory();
-  const agents = team().agents;
+  const everyone = team().agents;
+  const crew = domain ? everyone.filter((a) => a.team === domain && a.kind !== 'standard') : [];
+  const agents = crew.length ? [...everyone.filter((a) => a.kind === 'standard'), ...crew] : everyone;
+  const lead = crew.find((a) => a.kind === 'chef') ?? crew[0];
   const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], also: [], chosen: null, status: 'routed', via };
   try {
     const { system, prompt } = routingPrompt(agents, choices(), ask.text, history.slice(-3));
@@ -77,6 +84,7 @@ export async function createAsk(text: string, via: Ask['via'], history: Turn[] =
       .finally(() => inflight.delete(`${ask.id}:standard`));
     addUsage('standard', out.cost, ask.id);
     Object.assign(ask, parseRouting(out.text, agents.filter((a) => a.kind !== 'standard').map((a) => a.id)));
+    if (lead && !ask.agent) Object.assign(ask, { agent: lead.id, why: `${lead.name} s’en occupe.` });
   } catch (e) {
     ask.status = 'error';
     ask.error = (e as Error).message;
@@ -278,8 +286,8 @@ route('POST', '/api/notify', async ({ body }) => notify(fields({ text: z.string(
 // ── les mêmes, pour le moteur (Telegram) : derrière sa clé, sous /api/moteur/ ──
 export async function moteurRoute(method: string, pathname: string, body: Record<string, unknown>): Promise<unknown | undefined> {
   if (method === 'POST' && pathname === '/api/moteur/asks') {
-    const { text, history } = fields({ text: TEXT, history: HISTORY }, body);
-    const ask = await createAsk(text!, 'telegram', history ?? []);
+    const { text, history, domain } = fields({ text: TEXT, history: HISTORY, domain: z.enum(TEAMS as [TeamId, ...TeamId[]]).optional() }, body);
+    const ask = await createAsk(text!, 'telegram', history ?? [], domain);
     const list = cards(ask);
     // l'agent ne répond pas directement : Telegram propose sa session ou sa page ; tant qu'elle n'est pas lancée,
     // la demande est « proposée, pas lancée » (et non « routed » pour toujours), comptée sans réponse

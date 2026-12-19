@@ -91,7 +91,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Le Standardiste peut confier une demande à 3 agents au plus : `agent` (partie principale) + `also` (0 à 2, colonne `asks.also`). En mode réponse, ceux qui savent répondre répondent en parallèle, chacun à sa partie ; `answers` garde la réponse de chacun, `answer` les réunit (Telegram, page Demander). `others` reste « à sa place ».
 - Le labo a sa zone de demande d'une ligne (micro, texte, Demander) ; la réponse s'affiche seule (pas de boutons, sauf « Lancer la session » / « Ouvrir » si l'agent ne répond pas directement). Le Standardiste se lève, passe à chaque bureau concerné, les agents ont une bulle tant qu'ils travaillent ; ça bouge même simulation coupée.
 - Le labo est en plein cadre (`AppShell bleed`, Vibe Design 1.8.0).
-- Équipes : Maison = Ayko, Domotique ; Perso = Coach, Vidéothécaire, Cuisinier, Intendant ; Transcripteur et Interprète sont en Infra.
+- Domaines (`TEAMS`, un chef chacun, `kind: 'chef'`) : Vidéo (Chef vidéo), Tech = `infra` (Chef tech ; Tech lead, Sysadmin, Déployeur, Archiviste, Transcripteur, Interprète), Business (Chef business ; Analyste, Comptable, Juriste, Secrétaire, Journaliste), Maison (Chef maison = `domotique` ; Ayko, Cuisinier, Intendant, Coach), Projets (Chef de projet ; Améliorateur), Vidéothèque (Vidéothécaire seul). Aymeric reste le chef des chefs ; le champ `chef` n'est pas utilisé.
 
 ## Le Développeur (modifie les applis, tout seul)
 - `work: 'code'` dans l'annuaire, « À la demande ». Le Standardiste lui confie toute modif d'appli (code, interface, le
@@ -166,7 +166,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **Sysadmin** (id `mecano`, ex-Veilleur + Mécano) : rondes du Veilleur (veille 10 min, CI 30 min) ; une alerte
   « Ça ne va pas » part aussitôt en réponse au Sysadmin, qui répare s'il le peut (`veilleAlert`, une tentative au plus
   toutes les 20 min, garde-fous de `vet`), puis Telegram dit l'alerte et ce qu'il a fait. `AUTO_REPARE=off` pour couper.
-- Domotique s'appelle **Domoticien** (id `domotique` inchangé).
+- Domotique s'appelle **Chef maison** (id `domotique` inchangé).
 
 ## Le labo vivant (19/12)
 - `web/src/pages/Labo.tsx` : bâtiment 48 × 22 + terrasse (x 34–48, y 22–29). Nouvelles pièces : **Espace détente**
@@ -180,3 +180,16 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **Vie du labo** (interrupteur, allumé par défaut) : en pause, ils changent de coin, jouent au ping-pong ou au babyfoot,
   vont au café, regardent les poissons, papotent, se réunissent. Chemins : `route()` (allée centrale, allée de la salle
   de jeux, allée de la terrasse) ; une place = siège + chemin depuis l'allée (`Place`).
+
+## Chefs de domaine, groupe Telegram, labo à deux étages (19/12)
+- **Groupe Telegram du QG** (`moteur/telegram.ts`) : un groupe à sujets ; Aymeric y écrit `/ici` (bot administrateur,
+  droit « gérer les sujets »), le bot crée un sujet par domaine (`TEAM_LABEL`) et garde le groupe dans
+  `~/Library/Caches/qg-aylabs/telegram-groupe.json`. Général = le Standardiste ; un sujet de domaine = la demande part
+  avec `domain` (`/api/moteur/asks`) : seule l'équipe du domaine peut la prendre, son chef par défaut. Chaque message
+  spontané (`notify(text, from)`) part dans le sujet du domaine de `from`, signé de son nom. Sans groupe : tout en privé
+  comme avant. Une conversation (mémoire des 3 derniers échanges) par sujet.
+- Contexte `atelier:` : un chef voit l'état de tout son domaine.
+- **Labo** : rez-de-chaussée = travail (une salle par domaine, bureau du chef en tête), 1er étage = pauses (café, sieste,
+  détente, bibliothèque, salon télé, jeux, terrasse) ; l'escalier (x 12–15.4, pied en 15.8 sur l'allée) relie les deux
+  (`trip()`, étape `floor`). Zoom molette / pincement / double-clic / boutons, glisser pour se déplacer (`View`).
+- Fiche d'un agent : bouton « Avatar » = son personnage en PNG 512 × 512 (photo de bot ou de groupe).

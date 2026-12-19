@@ -174,12 +174,12 @@ export const AGENTS: AgentDef[] = [
     with: ['montage'],
   },
   {
-    id: 'chef-video', name: 'Chef vidéo', role: 'Mène chaque vidéo au bout', kind: 'agent', team: 'video', color: '#f0782f',
+    id: 'chef-video', name: 'Chef vidéo', role: 'Mène chaque vidéo au bout', kind: 'chef', team: 'video', color: '#f0782f',
     look: { hat: { kind: 'casquette', color: '#f0782f' }, glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#1f2937', motif: 'logo', motifColor: '#f0782f' }, neck: { kind: 'echarpe', color: '#f0782f' }, shoes: '#f4f6fb' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Pilote chaque vidéo de bout en bout : il sait où elle en est (script, montage, animations, miniature, publication), fait travailler le bon agent à chaque étape et relance ceux qui bloquent. Il te demande seulement ce qui est à toi : valider, choisir, tourner.',
     launch: { cwd: '~/Git/aylabs-remotion' },
-    reply: { context: [{ label: 'Où en est le montage maintenant (bulles de Montage Studio, sessions Claude Code dans aylabs-remotion, dernier échange)', url: 'atelier:' }] },
+    reply: { context: [{ label: 'Où en est son équipe maintenant (bulles de Montage Studio, sessions Claude Code, dernier échange de chacun)', url: 'atelier:' }] },
     grants: [
       { tool: 'remotion', access: 'lecture', via: 'fichiers', note: 'l’état des montages dans Montage Studio' },
       { tool: 'creator-studio', access: 'lecture', via: 'mcp' },
@@ -301,6 +301,31 @@ export const AGENTS: AgentDef[] = [
     with: ['deploiement', 'developpeur'],
   },
   {
+    id: 'chef-tech', name: 'Chef tech', role: 'Mène l’équipe tech', kind: 'chef', team: 'infra', color: '#7bd88f',
+    look: { hat: { kind: 'casque-audio', color: '#111827' }, glasses: { kind: 'carrees', color: '#7bd88f' }, shirt: { color: '#0f172a', motif: 'logo', motifColor: '#7bd88f' }, shoes: '#7bd88f' },
+    llm: 'claude-sonnet', internet: false,
+    mission: 'Chef de la tech : il sait ce que font le Tech lead, le Sysadmin, le Déployeur, l’Archiviste, le Transcripteur et l’Interprète, dit où en sont les chantiers et l’infra, et confie le code au Tech lead. Sur Telegram, sujet « Tech » : il te répond et relaie ce que dit son équipe.',
+    reply: { context: [{ label: 'Où en est son équipe maintenant (bulles, chantiers de code, sessions, dernier échange de chacun)', url: 'atelier:' }, { label: 'État du homelab (Dockhand, ce qui va mal)', url: 'homelab:' }], relay: ['developpeur'] },
+    grants: [
+      { tool: 'dockhand', access: 'lecture', via: 'api', note: 'l’état des stacks ; réparer, c’est le Sysadmin' },
+      { tool: 'github', access: 'lecture', via: 'api' },
+    ],
+    running: 'demande',
+    today: 'Répond sur Telegram (sujet « Tech »), dans « Demander » et dans le labo ; passe le code au Tech lead.',
+    with: ['developpeur', 'mecano', 'deploiement', 'archiviste', 'transcripteur', 'interprete'],
+  },
+  {
+    id: 'chef-business', name: 'Chef business', role: 'Mène l’équipe business', kind: 'chef', team: 'business', color: '#e9c46a',
+    look: { glasses: { kind: 'rondes', color: '#1f2937' }, shirt: { color: '#1f2937', motif: 'rayures', motifColor: '#e9c46a' }, neck: { kind: 'noeud-pap', color: '#e9c46a' }, shoes: '#3b2416' },
+    llm: 'claude-sonnet', internet: false,
+    mission: 'Chef du business : il sait ce que font l’Analyste, le Comptable, le Juriste, la Secrétaire et le Journaliste, fait le point (chiffres, contrats, mails des marques, newsletter) et dit qui doit s’y mettre. Sur Telegram, sujet « Business » : il te répond et relaie ce que dit son équipe.',
+    reply: { context: [{ label: 'Où en est son équipe maintenant (bulles, sessions, dernier échange de chacun)', url: 'atelier:' }] },
+    grants: [{ tool: 'creator-studio', access: 'lecture', via: 'mcp' }],
+    running: 'demande',
+    today: 'Répond sur Telegram (sujet « Business »), dans « Demander » et dans le labo.',
+    with: ['analyste', 'comptable', 'contrats', 'secretaire', 'journaliste'],
+  },
+  {
     id: 'developpeur', name: 'Tech lead', role: 'Mène les chantiers de code', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { glasses: { kind: 'carrees', color: '#111827' }, hat: { kind: 'casque-audio', color: '#334155' }, shirt: { color: '#3730a3', motif: 'logo', motifColor: '#a5b4fc' }, shoes: '#f8fafc' },
     llm: 'claude-opus', internet: true,
@@ -328,21 +353,22 @@ export const AGENTS: AgentDef[] = [
 
   // ─── Maison et perso ───
   {
-    id: 'domotique', name: 'Domoticien', role: 'Maison connectée', kind: 'agent', team: 'maison', color: '#ffd166',
+    id: 'domotique', name: 'Chef maison', role: 'La maison et la domotique', kind: 'chef', team: 'maison', color: '#ffd166',
     look: { hat: { kind: 'casquette', color: '#0ea5e9' }, shirt: { color: '#1f2937', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#0ea5e9' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Lumières, chauffage, scènes, afficheurs et puces NFC. Caméras jamais en direct : seulement par ha-mcp.',
+    mission: 'Chef de la maison : il fait lui-même la domotique (lumières, chauffage, scènes, afficheurs, puces NFC ; caméras jamais en direct, seulement par ha-mcp) et parle pour Ayko, le Cuisinier, l’Intendant et le Coach. Sur Telegram, sujet « Maison ».',
     launch: { cwd: '~/Git/qg-aylabs/agents/domotique', mcp: 'app-claude' },
+    reply: { context: [{ label: 'Où en est son équipe maintenant (bulles, sessions, dernier échange de chacun)', url: 'atelier:' }] },
     grants: [
       { tool: 'home-assistant', access: 'ecriture', via: 'mcp', note: 'serveur MCP « home-assistant » (ha-mcp) de l’app Claude ; éteint pour l’instant' },
       { tool: 'awtrix', access: 'ecriture', via: 'api' },
       { tool: 'nfc', access: 'ecriture', via: 'api' },
     ],
     today: 'Le MCP Home Assistant est branché dans l’app Claude : l’agent travaille en session avec toi.', running: 'session',
-    with: ['ayko'],
+    with: ['ayko', 'cuisinier', 'intendant', 'coach'],
   },
   {
-    id: 'coach', name: 'Coach', role: 'Coach sportif', kind: 'agent', team: 'perso', color: '#34d399',
+    id: 'coach', name: 'Coach', role: 'Coach sportif', kind: 'agent', team: 'maison', color: '#34d399',
     look: { hat: { kind: 'casquette', color: '#ef4444' }, shirt: { color: '#ef4444', motif: 'coeur', motifColor: '#f4f6fb' }, neck: { kind: 'collier', color: '#d1d5db' }, shoes: '#f4f6fb' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Lit toutes tes données de santé (bague, sorties, sommeil, alimentation, poids) et te conseille : entraînement, récupération, objectifs.',
@@ -372,7 +398,7 @@ export const AGENTS: AgentDef[] = [
 
   // ─── Rôles proposés : à brancher plus tard (ils dorment dans le labo) ───
   {
-    id: 'videothecaire', name: 'Vidéothécaire', role: 'Plex, films et séries', kind: 'agent', team: 'perso', color: '#e5a00d',
+    id: 'videothecaire', name: 'Vidéothécaire', role: 'Plex, films et séries', kind: 'agent', team: 'videotheque', color: '#e5a00d',
     look: { glasses: { kind: 'soleil', color: '#111827' }, shirt: { color: '#111827', motif: 'rayures', motifColor: '#e5a00d' }, shoes: '#e5a00d' },
     llm: 'claude-haiku', internet: true,
     mission: 'Suit les sorties (Radarr, Sonarr), ajoute un film ou une série quand tu le demandes, te dit ce qui est prêt à regarder et ce qui bloque au téléchargement.',
@@ -384,7 +410,7 @@ export const AGENTS: AgentDef[] = [
     today: 'Proposé : il faut d’abord savoir où tournent Plex et les *arr, puis leurs clés API.',
   },
   {
-    id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'perso', color: '#f48fb1',
+    id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'maison', color: '#f48fb1',
     look: { hat: { kind: 'bonnet', color: '#f4f6fb' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'echarpe', color: '#ef4444' }, shoes: '#1f2937' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Te dit ce qu’on mange, repère les repas pas encore prévus, propose des idées tirées de tes recettes Bonap et modifie le planning quand tu le demandes (inverser, décaler, ajouter un repas).',
@@ -402,7 +428,7 @@ export const AGENTS: AgentDef[] = [
     with: ['coach'],
   },
   {
-    id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'perso', color: '#b39ddb',
+    id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'maison', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
     mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), pose tes rendez-vous dans ton agenda (resto, appel, médecin), organise ton planning (place tes tâches Todo à une heure, déplace ou pose des créneaux de travail), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
@@ -476,7 +502,7 @@ export const AGENTS: AgentDef[] = [
     with: ['comptable', 'contrats', 'referenceur'],
   },
   {
-    id: 'chef-projet', name: 'Chef de projet', role: 'Projets et tâches à dépiler', kind: 'agent', team: 'business', color: '#7bd88f',
+    id: 'chef-projet', name: 'Chef de projet', role: 'Projets et tâches à dépiler', kind: 'chef', team: 'projets', color: '#7bd88f',
     look: { glasses: { kind: 'carrees', color: '#0f172a' }, shirt: { color: '#14532d', motif: 'rayures', motifColor: '#86efac' }, neck: { kind: 'cravate', color: '#16a34a' }, shoes: '#3b2416' },
     llm: 'claude-sonnet', internet: false,
     mission: 'Tient l’appli Projets : note tes idées dans le bon projet (« note pour le labo : … », « mets ça dans les tâches »), les range dans une story, les date (elles partent alors dans Todo), change leur statut, et fait le point sur ce qui reste par projet. Pour FAIRE les tâches d’un projet (« dépile les tâches du labo »), c’est le Développeur.',
@@ -505,7 +531,7 @@ export const AGENTS: AgentDef[] = [
     with: ['secretaire', 'contrats'],
   },
   {
-    id: 'ameliorateur', name: 'Améliorateur', role: 'Tes retours sur l’équipe', kind: 'agent', team: 'infra', color: '#38bdf8',
+    id: 'ameliorateur', name: 'Améliorateur', role: 'Tes retours sur l’équipe', kind: 'agent', team: 'projets', color: '#38bdf8',
     look: { glasses: { kind: 'rondes', color: '#0f172a' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#7dd3fc' }, neck: { kind: 'echarpe', color: '#f59e0b' }, shoes: '#1f2937' },
     llm: 'claude-opus', internet: false,
     mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par le Chef de projet. De lui-même, toutes les heures, il relit les nouveaux échanges, repère les freins et te propose des améliorations dans la story « Suggestions d’amélioration » ; chaque soir, récap et analyse de toute la journée.',

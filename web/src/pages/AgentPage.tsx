@@ -1,7 +1,7 @@
 // Fiche d'un agent : mission, accès, modèle, équipe, mémoire, tâches, coût ; nom et phrase modifiables.
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, ExternalLink, MessageCircle, Pencil, RotateCcw, TerminalSquare } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, MessageCircle, Pencil, RotateCcw, TerminalSquare } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Panel, Notice, Empty, StatusDot, cx } from 'vibe-design';
@@ -13,6 +13,7 @@ import { StateChip } from '@/components/StateChip';
 import { LlmChip, llmOf } from '@/components/LlmChip';
 import { Composer, type ComposerAction } from '@/components/Composer';
 import { api } from '@/lib/api';
+import { downloadAvatar } from '@/lib/avatarPng';
 import { useMoteur } from './Demander';
 
 /** Lui parler directement, au clavier ou au micro : il répond ici, ou une session s'ouvre avec lui. */
@@ -84,6 +85,7 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 
 function Sheet({ agent, team }: { agent: Agent; team: Team }) {
   const [editing, setEditing] = useState(false);
+  const face = useRef<HTMLSpanElement>(null);
   const chef = team.agents.find((a) => a.id === agent.chef);
   const llm = llmOf(team.llms, agent.llm);
   const reports = reportsTo(team.agents, agent.id);
@@ -94,7 +96,13 @@ function Sheet({ agent, team }: { agent: Agent; team: Team }) {
       <Link to="/" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted hover:text-text"><ArrowLeft size={14} /> L’équipe</Link>
 
       <header className="flex flex-wrap items-center gap-4">
-        <Avatar agent={agent} size={96} />
+        <div className="flex flex-col items-center gap-1">
+          <span ref={face}><Avatar agent={agent} size={96} /></span>
+          <button type="button" className="inline-flex items-center gap-1 text-xs text-muted hover:text-text" title="Son personnage en image carrée (photo de bot ou de groupe Telegram)"
+            onClick={() => { const svg = face.current?.querySelector('svg'); if (svg) void downloadAvatar(svg, agent.name, agent.color).catch((e: Error) => toast.error(e.message)); }}>
+            <Download size={12} /> Avatar
+          </button>
+        </div>
         <div className="min-w-0 flex-1">
           <div className="label !text-hud/80">{agent.role}</div>
           <h1 className="truncate text-2xl font-semibold text-text md:text-3xl">{agent.name}</h1>

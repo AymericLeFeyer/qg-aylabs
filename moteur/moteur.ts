@@ -29,7 +29,7 @@ import { startTelegram } from './telegram.ts';
 import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, PAS_INTERVIEW, commitsSince, daysBefore, deepAsk, exchangesBetween, interviewAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, publish, runClaude, themeSystem, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
-import type { Ask, Turn } from '../shared/types.ts';
+import { TEAMS, TEAM_LABEL, type Ask, type Turn } from '../shared/types.ts';
 import { HOMELAB_RULES, homelabReport, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
 import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
@@ -270,8 +270,8 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
       return { c, body: b, tasks: '' };
     }
     if (c.url === 'atelier:') {
-      // le Chef vidéo voit où en est toute son équipe, pas seulement lui
-      const qui = agent.id === 'chef-video' ? [agent.id, ...(agent.with ?? [])] : [agent.id];
+      // un chef voit où en est toute son équipe (tout son domaine), pas seulement lui
+      const qui = agent.kind === 'chef' ? [agent.id, ...AGENTS.filter((x) => x.team === agent.team && x.id !== agent.id && x.kind !== 'standard').map((x) => x.id)] : [agent.id];
       const parts = await Promise.all(qui.map(async (q) => `### ${AGENTS.find((x) => x.id === q)?.name ?? q}\n${await etatDe(q)}`));
       return { c, body: qui.length > 1 ? parts.join('\n\n') : await etatDe(agent.id), tasks: '' };
     }
@@ -443,6 +443,9 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       publicUrl: (process.env.QG_PUBLIC_URL || (QG_URL.includes('localhost') ? 'http://localhost:5180' : QG_URL)).replace(/\/$/, ''),
       transcribe: (audio, mime) => whisper(audio, mime),
       etat: etatDe,
+      // un sujet par domaine dans le groupe du QG : son chef y parle, son équipe y relaie ses messages
+      teams: TEAMS.map((key) => ({ key, title: TEAM_LABEL[key], chef: AGENTS.find((a) => a.team === key && a.kind === 'chef')?.id, members: AGENTS.filter((a) => a.team === key && a.kind !== 'standard').map((a) => a.id) })),
+      nameOf: (id) => AGENTS.find((a) => a.id === id)?.name,
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;
@@ -869,12 +872,8 @@ startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/mo
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
 const ciNow = telegram && process.env.CI !== 'off' ? startCi((text) => telegram.notify(text, 'mecano'), (msg) => console.log(`${new Date().toISOString()} ${msg}`)) : null;
-// un message d'une appli du Mac (Montage Studio) signé par son agent : « Chef vidéo : le Monteur a fini le dérush… »
-const signed = (text: string, from?: string) => {
-  const name = from ? AGENTS.find((a) => a.id === from)?.name : undefined;
-  return name && !text.startsWith(name) ? `${name} : ${text}` : text;
-};
-startLocal({ notify: telegram ? (text, from) => telegram.notify(signed(text, from), from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+// un message d'une appli du Mac (Montage Studio) : Telegram le signe de son agent (« Chef vidéo : le Monteur a fini… »)
+startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
 setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
 

@@ -2,14 +2,35 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENTS, LLMS, TOOLS } from '../shared/team.ts';
 import { checkTeam, initials, stateOf, withOverrides } from '../shared/org.ts';
+import { TEAMS } from '../shared/types.ts';
 
 test('l’équipe est cohérente (ids uniques, chefs, outils et collègues connus, pas de boucle)', () => {
   assert.deepEqual(checkTeam(AGENTS, TOOLS, LLMS), []);
 });
 
-test('Aymeric est le seul chef : aucun agent n’en commande un autre, Ayko compris', () => {
+test('un chef par domaine (la Vidéothèque n’en a pas) ; Aymeric reste le chef des chefs', () => {
   for (const a of AGENTS) assert.equal(a.chef, undefined, a.id);
+  const chefs = Object.fromEntries(TEAMS.map((t) => [t, AGENTS.filter((a) => a.team === t && a.kind === 'chef').map((a) => a.id)]));
+  assert.deepEqual(chefs, { video: ['chef-video'], infra: ['chef-tech'], business: ['chef-business'], maison: ['domotique'], projets: ['chef-projet'], videotheque: [] });
   assert.equal(AGENTS.find((a) => a.id === 'ayko')!.team, 'maison');
+  for (const id of ['transcripteur', 'interprete']) assert.equal(AGENTS.find((a) => a.id === id)!.team, 'infra');
+  for (const id of ['cuisinier', 'intendant', 'coach']) assert.equal(AGENTS.find((a) => a.id === id)!.team, 'maison');
+  // chaque chef sait répondre (il parle pour son équipe dans son sujet Telegram)
+  for (const a of AGENTS.filter((x) => x.kind === 'chef')) assert.ok(a.reply, a.id);
+});
+
+test('Telegram : le sujet d’un agent, le domaine d’un sujet, la signature', async () => {
+  const { domainOf, keyOfThread, signe } = await import('../moteur/telegram.ts');
+  const teams = [{ key: 'infra' as const, title: 'Tech', chef: 'chef-tech', members: ['chef-tech', 'mecano'] }, { key: 'maison' as const, title: 'Maison', chef: 'domotique', members: ['domotique', 'intendant'] }];
+  assert.equal(domainOf(teams, 'mecano'), 'infra');
+  assert.equal(domainOf(teams, 'intendant'), 'maison');
+  assert.equal(domainOf(teams, 'standard'), undefined);
+  const g = { chat: -100, topics: { infra: 12, maison: 14 } };
+  assert.equal(keyOfThread(g, 12), 'infra');
+  assert.equal(keyOfThread(g, undefined), 'general');
+  assert.equal(keyOfThread(g, 99), 'general');
+  assert.equal(signe('la stack news est retombée', 'Sysadmin'), 'Sysadmin : la stack news est retombée');
+  assert.equal(signe('Sysadmin : déjà signé', 'Sysadmin'), 'Sysadmin : déjà signé');
 });
 
 test('checkTeam repère un outil inconnu et une boucle', () => {
