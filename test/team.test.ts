@@ -133,3 +133,25 @@ test('Sysadmin : une intervention se prépare, et ne part qu’après le GO d’
   assert.equal(goNow({ ...base, description: 'autre', comments: [{ author: 'Aymeric', text: 'GO', at: '' }] }), false);
   assert.equal(parseIntervention('```intervention\n{"titre":"x"}\n```').intervention, null);
 });
+
+test('Salaires : chaque session va à son agent (ou à Aymeric), et le forfait se partage au prorata', async () => {
+  const { attribute, costOf } = await import('../moteur/salaires.ts');
+  const { calcul } = await import('../server/salaires.ts');
+  const names = [{ id: 'animations', name: 'Animateur' }, { id: 'montage', name: 'Monteur' }, { id: 'chef-video', name: 'Chef vidéo' }];
+  const none = new Map<string, string>();
+  assert.equal(attribute('sdk-cli', 'Tu es l’Animateur de l\'équipe vidéo du QG AyLabs', names, none, 's'), 'animations');
+  assert.equal(attribute('sdk-cli', 'Tu es le Chef vidéo de l\'équipe vidéo AyLabs.', names, none, 's'), 'chef-video');
+  assert.equal(attribute('sdk-cli', 'Tu es lancé par l\'outil « montage ». Une animation 16:9 d\'une vidéo, short', names, none, 's'), 'animations');
+  assert.equal(attribute('sdk-cli', 'Tu es lancé par l\'outil « montage ». Propose UN SEUL short vertical', names, none, 's'), 'montage');
+  assert.equal(attribute('claude-desktop', 'fais-moi un outil', names, none, 's'), 'aymeric');
+  assert.equal(attribute('qg-aylabs-moteur', '## Conteneurs', names, none, 's'), '_moteur');
+  assert.equal(attribute('qg-aylabs-moteur', '## Conteneurs', names, new Map([['s', 'mecano']]), 's'), 'mecano');
+  assert.equal(attribute('qg-aylabs-developpeur', '[QG AyLabs]', names, none, 's'), 'developpeur');
+  // Opus 5.5 : 1 M en entrée = 4 $, 1 M en sortie = 20 $, 1 M lu en cache = 0,20 $
+  assert.equal(Math.round(costOf('claude-opus-5-5', { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6 }) * 100) / 100, 24.2);
+  const cell = (cost: number) => ({ cost, tokens: cost * 1000, output: cost * 10, sessions: 1 });
+  const days = { '2026-12-01': { aymeric: cell(80), animations: cell(10) }, '2026-12-18': { _moteur: cell(10) }, '2026-11-01': { animations: cell(999) } };
+  const { total, rows } = calcul(days, [{ agent: 'mecano', cost: 3 }, { agent: 'standard', cost: 1 }, { agent: 'developpeur', cost: 50 }], '2026-12-01');
+  assert.equal(total, 100);
+  assert.deepEqual(rows.map((r) => [r.who, r.cost]), [['aymeric', 80], ['animations', 10], ['mecano', 7.5], ['standard', 2.5]]);
+});

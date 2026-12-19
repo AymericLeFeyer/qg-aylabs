@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { route, fields, notFound, bad } from './http.ts';
+import { recevoir } from './salaires.ts';
 import { addUsage, choices, getAsk, recentAsks, saveAsk, usageSince } from './db.ts';
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
@@ -300,6 +301,7 @@ export async function moteurRoute(method: string, pathname: string, body: Record
     reportWorking(list ?? []);
     return { ok: true };
   }
+  if (method === 'POST' && pathname === '/api/moteur/salaires') return recevoir(body);
   if (method === 'POST' && pathname === '/api/moteur/chantiers') {
     const C = z.object({ dossier: z.string().max(300), depot: z.string().max(120), session: z.string().max(64), depuis: z.number().min(0).max(86400), quoi: z.string().max(200) });
     const { list } = fields({ list: z.array(C).max(30) }, body);

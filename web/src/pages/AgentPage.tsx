@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Panel, Notice, Empty, StatusDot, cx } from 'vibe-design';
 import { STATE_HELP, VIA_LABEL, exists, type Agent, type Ask, type Team } from '@shared/types';
 import { reportsTo } from '@shared/org';
-import { HEALTH_LABEL, HEALTH_TONE, dollars, healthOf, useRename, useTeam, useUsage } from '@/lib/queries';
+import { HEALTH_LABEL, HEALTH_TONE, dollars, euros, healthOf, pourcent, tokens, useRename, useSalaires, useTeam } from '@/lib/queries';
 import { Avatar } from '@/components/Avatar';
 import { StateChip } from '@/components/StateChip';
 import { LlmChip, llmOf } from '@/components/LlmChip';
@@ -215,15 +215,15 @@ function RenameForm({ agent, onDone }: { agent: Agent; onDone: () => void }) {
   );
 }
 
-/** Ce qu'il a consommé : estimation en dollars (équivalent API), inclus dans l'abonnement Claude. */
+/** Son salaire : sa part de l'abonnement Claude sur 30 jours (voir la page Salaires). */
 function AgentCost({ id }: { id: string }) {
-  const { data } = useUsage();
-  const cur = data?.current.find((u) => u.agent === id), prev = data?.previous.find((u) => u.agent === id);
+  const { data } = useSalaires('30j');
+  const r = data?.rows.find((x) => x.who === id);
+  if (!data) return <span className="text-muted">…</span>;
   return (
     <div className="flex flex-col gap-0.5">
-      <span>{cur ? <>≈ <span className="num">{dollars(cur.cost)}</span> ce mois-ci, {cur.jobs} travail{cur.jobs > 1 ? 'x' : ''}</> : 'Rien ce mois-ci'}
-        {prev && <span className="text-muted"> · {dollars(prev.cost)} le mois dernier</span>}</span>
-      <span className="text-xs text-muted">Inclus dans l’abonnement Claude : c’est ce que ça coûterait via l’API, pour voir qui consomme le plus.</span>
+      <span>{r ? <><span className="num font-semibold text-text">{euros(r.euros)}</span> sur 30 jours · {pourcent(r.part)} de l’abonnement · <span className="num">{tokens(r.tokens)}</span> tokens{r.sessions ? `, ${r.sessions} session${r.sessions > 1 ? 's' : ''}` : ''}</> : 'Rien sur 30 jours'}</span>
+      <span className="text-xs text-muted">Sa part du forfait de {euros(data.forfait)} par mois, selon ce qu’il consomme (≈ {dollars(r?.cost ?? 0)} au prix de l’API). <Link to="/salaires" className="text-hud">Tous les salaires</Link></span>
     </div>
   );
 }

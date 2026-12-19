@@ -1,7 +1,7 @@
 // Mise en page : le cadre commun de Vibe Design (AppShell).
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
-import { Network, KeyRound, Wrench, BrainCircuit, Building2, MessageSquareText } from 'lucide-react';
+import { Network, KeyRound, Wrench, BrainCircuit, Building2, MessageSquareText, Wallet } from 'lucide-react';
 import { AppShell, SidebarSection, StatusRow, type NavItem } from 'vibe-design';
 import { healthOf, useTeam } from '@/lib/queries';
 import { useMoteur } from '@/pages/Demander';
@@ -17,6 +17,7 @@ export function Layout({ children }: { children: ReactNode }) {
     { to: '/demander', label: 'Demander', icon: MessageSquareText },
     { to: '/organigramme', label: 'Organigramme', short: 'Équipe', icon: Network },
     { to: '/llm', label: 'LLM', icon: BrainCircuit },
+    { to: '/salaires', label: 'Salaires', icon: Wallet },
     { to: '/acces', label: 'Accès', icon: KeyRound },
     { to: '/outils', label: 'Outils', icon: Wrench },
   ];

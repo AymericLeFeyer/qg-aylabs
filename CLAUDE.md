@@ -208,3 +208,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   GO d'Aymeric en commentaire → la ronde (1 min) le lance seul (claude -p, garde-fou `intervention-guard.py` : SSH root
   vers les 3 nœuds seulement) → compte rendu, « à valider ». L'optiplex (LXC 125 = toute l'IA) attend que personne ne
   travaille. Contexte `noeuds:` : paquets à mettre à jour de chaque nœud (SSH, lecture). `INTERVENTIONS=off` coupe.
+- Salaires (19/12, page /salaires, fiche agent « Coût ») : `moteur/salaires.ts` relit tous les journaux Claude du Mac
+  (~/.claude/projects, sous-agents compris), attribue chaque session (entrypoint `qg-aylabs-*`, « Tu es le Monteur… »,
+  registre `salaires-sessions.jsonl` des réponses du moteur via `think({ agent })`, sessions de l'app = Aymeric), compte
+  tokens et prix API par jour → POST /api/moteur/salaires toutes les 15 min. `server/salaires.ts` : part de chacun ×
+  forfait (FORFAIT_EUROS, 100 €/mois). Les anciennes réponses non notées (`_moteur`) se répartissent selon la table usage.

@@ -40,6 +40,7 @@ import { startVeille } from './veille.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
+import { noteSession, startSalaires } from './salaires.ts';
 import { INTERVENTION_RULES, createIntervention, nodesReport, parseIntervention, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources } from './compta.ts';
@@ -96,7 +97,7 @@ function claudeBin(): string {
 }
 
 /** Un appel à Claude sans outils : la consigne, la demande, le texte de la réponse. */
-function think({ model, system, prompt }: { model: string; system: string; prompt: string }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
+function think({ model, system, prompt, agent }: { model: string; system: string; prompt: string; agent?: string }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(claudeBin(), ['-p', '--model', model, '--output-format', 'json', '--tools', '', '--system-prompt', system], {
       cwd: CACHE, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-moteur' },
@@ -109,7 +110,9 @@ function think({ model, system, prompt }: { model: string; system: string; promp
     child.on('close', (code) => {
       clearTimeout(timer);
       try {
-        const r = JSON.parse(out) as { result?: string; is_error?: boolean; total_cost_usd?: number };
+        const r = JSON.parse(out) as { result?: string; is_error?: boolean; total_cost_usd?: number; session_id?: string };
+        // pour les salaires : cette session a travaillé pour cet agent (moteur/salaires.ts)
+        if (agent) noteSession(CACHE, r.session_id, agent);
         if (r.is_error || typeof r.result !== 'string') return reject(new Error(r.result || 'Claude n’a pas répondu'));
         resolve({ text: r.result, cost: r.total_cost_usd ?? null });
       } catch {
@@ -292,7 +295,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
       // d'abord : de quelle vidéo parle-t-il ? (Haiku, sur la liste des vidéos en cours)
       const list = await openProductions();
       const ask = whichPrompt(list, String(text), conversation(history));
-      const id = parseWhich((await think({ model: 'claude-haiku-5-5', ...ask }, 60_000)).text, list.map((p) => p.id));
+      const id = parseWhich((await think({ model: 'claude-haiku-5-5', ...ask, agent: agent.id }, 60_000)).text, list.map((p) => p.id));
       if (!id) {
         const b = `Aucune vidéo précise identifiée. Vidéos en cours :\n${list.map((p) => `- ${p.title} (${p.status})`).join('\n')}\nS'il parle d'un script, demande-lui de quelle vidéo.`;
         return { c, body: b, tasks: '' };
@@ -344,7 +347,7 @@ Tu n'as aucun outil : seulement ce que tu sais${agent.reply.context.length ? ' e
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
 Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
-  const out = await think({ model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
+  const out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
   if (relayTo.length) { const r = parseRelay(out.text, relayTo.map((a) => a.id)); out.text = r.text; held.relay = r.relay; }
   // une interview du Journaliste : l'agent ne fait rien, même si sa réponse contient un bloc d'action
@@ -755,7 +758,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   const known = await repoFromProjets(String(text), repos).catch(() => null);
   let { repo, why } = known ? { repo: known, why: `C’est le projet ${known} dans Projets.` } : { repo: null as string | null, why: '' };
   for (let i = 0; !repo && i < 2; i++) {
-    const raw = (await think({ model: 'claude-haiku-5-5', ...repoPrompt(repos, carte, String(text), history) }, 60_000)).text;
+    const raw = (await think({ model: 'claude-haiku-5-5', agent: 'developpeur', ...repoPrompt(repos, carte, String(text), history) }, 60_000)).text;
     const r = parseRepo(raw, repos);
     ({ repo, why } = r);
     if (!r.unreadable) break;
@@ -846,7 +849,7 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
 /** Le Chef de projet fait le point quand le Développeur n'a pas rendu compte d'une tâche : quel commit la fait, qu'est-ce qui reste. */
 async function reconcile(tasks: ProjetItem[], commits: string[], devText: string): Promise<Report> {
   const out = await think({
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-5', agent: 'chef-projet',
     system: `Tu es le Chef de projet du QG AyLabs. Le Développeur vient de travailler sur ces tâches mais son compte rendu n'en dit rien. À partir de ses commits et de son texte, dis pour CHAQUE tâche où elle en est, sans rien inventer. Réponds seulement par des lignes, une par tâche :
 TACHE_FAITE: <id> | <ce qui a été fait et le commit>   (seulement si un commit ci-dessous la fait clairement)
 TACHE_A_VERIFIER: <id> | <ce qui a été fait, ce qui reste à Aymeric (un réglage, un token, une décision)>
@@ -862,7 +865,7 @@ async function handleJob({ id, type, payload }: { id: string; type: string; payl
   const actif = type === 'reply' && payload?.agent ? track({ agent: payload.agent, text: payload.text, step: 'répond' }) : null;
   let body: unknown;
   try {
-    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p) => think(p), launch, transcribe, reply, notify, develop: startDevelop };
+    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p: { model: string; system: string; prompt: string; agent?: string }) => think({ ...p, agent: p.agent ?? 'standard' }), launch, transcribe, reply, notify, develop: startDevelop };
     const data = run[type] ? await run[type]!(payload as never) : null;
     if (data === null) throw new Error(`Travail inconnu : ${type}`);
     body = { ok: true, data };
@@ -902,6 +905,8 @@ async function connect() {
 startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/moteur/working', { list }));
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
+// les salaires : la consommation de chaque agent, relevée dans les journaux de Claude, envoyée au QG toutes les 15 min
+startSalaires(CACHE, () => AGENTS.map((a) => ({ id: a.id, name: a.name })), (body) => qg('/api/moteur/salaires', body), (m) => console.log(`${new Date().toISOString()} ${m}`));
 // les interventions du Sysadmin validées par GO dans Projets (moteur/intervention.ts)
 if (process.env.INTERVENTIONS !== 'off') startInterventions({
   claude: claudeBin, cache: CACHE, root: ROOT,

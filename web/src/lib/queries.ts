@@ -38,3 +38,12 @@ export function healthOf(tool: Tool, probes: Record<string, Probe>): ToolHealth 
 }
 export const HEALTH_LABEL: Record<ToolHealth, string> = { up: 'En ligne', down: 'Injoignable', blind: 'Pas vérifiable d’ici', pending: 'Sondage…', none: 'Non surveillé' };
 export const HEALTH_TONE = { up: 'good', down: 'bad', blind: 'none', pending: 'none', none: 'none' } as const;
+
+// ─── les salaires : la part de chacun dans l'abonnement Claude (voir server/salaires.ts) ───
+export type Periode = '7j' | '30j' | 'mois';
+export interface Salaire { who: string; cost: number; tokens: number | null; output: number | null; sessions: number; part: number; euros: number }
+export interface Salaires { periode: Periode; depuis: string; forfait: number; budget: number; total: number; at: string | null; rows: Salaire[] }
+export const useSalaires = (periode: Periode) => useQuery({ queryKey: ['salaires', periode], queryFn: () => api<Salaires>(`/api/salaires?periode=${periode}`), refetchInterval: 5 * 60_000 });
+export const euros = (n: number) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+export const pourcent = (p: number) => `${(p * 100).toLocaleString('fr-FR', { maximumFractionDigits: p < 0.01 ? 2 : 1 })} %`;
+export const tokens = (n: number | null) => n === null ? '—' : n >= 1e9 ? `${(n / 1e9).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Md` : n >= 1e6 ? `${(n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n);

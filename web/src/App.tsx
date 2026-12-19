@@ -1,3 +1,4 @@
+import { Salaires } from './pages/Salaires';
 import { Navigate, Route, Routes } from 'react-router';
 import { Layout } from './components/Layout';
 import { Organigramme } from './pages/Organigramme';
@@ -17,6 +18,7 @@ export function App() {
         <Route path="/organigramme" element={<Organigramme />} />
         <Route path="/agents/:id" element={<AgentPage />} />
         <Route path="/llm" element={<Llms />} />
+        <Route path="/salaires" element={<Salaires />} />
         <Route path="/acces" element={<Acces />} />
         <Route path="/outils" element={<Outils />} />
         <Route path="*" element={<Navigate to="/" replace />} />
