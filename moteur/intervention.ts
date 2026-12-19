@@ -108,9 +108,10 @@ export interface RunDeps {
 
 const isGo = (c: { author: string; text: string }) => /aymeric/i.test(c.author) && /^\s*go\b/i.test(c.text);
 
-/** Une tâche à faire maintenant : préparée par le Sysadmin, « à vérifier », et le dernier mot d'Aymeric est GO. */
+/** Une tâche à faire maintenant : préparée par le Sysadmin, ni commencée ni faite, et Aymeric y a répondu GO. */
 export function goNow(item: ProjetItem): boolean {
-  if (item.status !== 'a_verifier' || !item.description.includes(MARK)) return false;
+  // répondre GO dans Projets peut repasser la tâche « à faire » : les deux valent
+  if ((item.status !== 'a_verifier' && item.status !== 'a_faire') || !item.description.includes(MARK)) return false;
   const cs = item.comments ?? [];
   const lastGo = cs.map((c, n) => (isGo(c) ? n : -1)).filter((n) => n >= 0).pop();
   if (lastGo === undefined) return false;

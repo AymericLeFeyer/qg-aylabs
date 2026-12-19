@@ -129,6 +129,8 @@ test('Sysadmin : une intervention se prépare, et ne part qu’après le GO d’
   assert.equal(goNow({ ...base, comments: [] }), false);
   assert.equal(goNow({ ...base, comments: [{ author: 'Aymeric', text: 'GO', at: '' }] }), true);
   assert.equal(goNow({ ...base, comments: [{ author: 'Tom', text: 'go', at: '' }] }), false);
+  assert.equal(goNow({ ...base, status: 'a_faire', comments: [{ author: 'Aymeric', text: 'GO', at: '' }] }), true);
+  assert.equal(goNow({ ...base, status: 'a_valider', comments: [{ author: 'Aymeric', text: 'GO', at: '' }] }), false);
   assert.equal(goNow({ ...base, comments: [{ author: 'Aymeric', text: 'GO', at: '' }, { author: 'Sysadmin', text: 'GO reçu, je m’y mets.', at: '' }] }), false);
   assert.equal(goNow({ ...base, description: 'autre', comments: [{ author: 'Aymeric', text: 'GO', at: '' }] }), false);
   assert.equal(parseIntervention('```intervention\n{"titre":"x"}\n```').intervention, null);
