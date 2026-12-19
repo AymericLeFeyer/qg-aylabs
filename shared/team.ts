@@ -413,9 +413,11 @@ export const AGENTS: AgentDef[] = [
     grants: [
       { tool: 'dockhand', access: 'lecture', via: 'api' },
       { tool: 'mac-admin', access: 'lecture', via: 'api' },
+      { tool: 'github', access: 'lecture', via: 'api', note: 'gh run list / view sur tes dépôts (ronde CI)' },
       { tool: 'proxmox', access: 'lecture', via: 'api', note: 'token en lecture seule ; éteint tant qu’il n’est pas réglé sur le Mac' },
     ],
-    schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante, si un service du Mac s’arrête, ou si Proxmox va mal (nœud, VM/LXC arrêtée, stockage ou RAM pleins)' }],
+    schedules: [{ label: 'Ronde', when: 'toutes les 10 min : un message Telegram si une stack plante, si un service du Mac s’arrête, ou si Proxmox va mal (nœud, VM/LXC arrêtée, stockage ou RAM pleins)' },
+      { label: 'Ronde CI', when: 'toutes les 30 min : les GitHub Actions de tous tes dépôts ; une pipeline cassée = un message Telegram et une tâche dans son projet (story « Pipelines en échec »)' }],
     reply: { context: [
       { label: 'Conteneurs du homelab (Dockhand)', url: 'http://192.168.68.87:3000/api/containers?env=1',
         pick: (d: any) => d.map((c: any) => ({ nom: c.name, etat: c.state, statut: c.status, sante: c.health, redemarrages: c.restartCount })) },

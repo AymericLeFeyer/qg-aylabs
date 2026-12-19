@@ -135,6 +135,9 @@ const comment = (id: string, author: string, text: string, status?: ProjetItem['
   projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(id)}/comments`, { author, text: text.slice(0, 20_000), ...(status ? { status } : {}) });
 export const listProjets = () => projets<ProjetProject[]>('GET', '/api/projects');
 export const listItems = (q = 'status=open') => projets<ProjetItem[]>('GET', `/api/items?${q}`);
+/** Une tâche ou une story notée par un agent (le Veilleur pour une pipeline cassée). */
+export const addTask = (n: { projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string }) => projets<ProjetItem>('POST', '/api/items', n);
+export const commentItem = (id: string, author: string, text: string, status?: ProjetItem['status']) => comment(id, author, text, status);
 
 const STATUS_WORD = { a_faire: 'à faire', en_cours: 'en cours', a_verifier: 'à vérifier', a_valider: 'à valider', fait: 'fait' } as const;
 function changeLabel(c: ItemChange): string {

@@ -37,6 +37,7 @@ import { expandUrl } from './context.ts';
 import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
 import { PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
 import { startVeille } from './veille.ts';
+import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { CARTE, GIT, deploy, develop, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
@@ -771,7 +772,9 @@ async function connect() {
 // Qui travaille vraiment (travaux en cours, sessions Terminal) : envoyé au QG pour les bulles du labo
 startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/moteur/working', { list }));
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
-startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+// la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
+const ciNow = telegram && process.env.CI !== 'off' ? startCi((text) => telegram.notify(text, 'veilleur'), (msg) => console.log(`${new Date().toISOString()} ${msg}`)) : null;
+startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
 setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
 
