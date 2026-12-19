@@ -349,6 +349,15 @@ test('Chantier : la story nommée est retrouvée, et « chantier » / « story �
   const ask = 'Dans le projet QG AyLabs, dépile la story « Suggestions d’amélioration » : les 7 tâches encore « à faire »';
   assert.equal(namedStory(ask, qg)?.title, 'Suggestions d’amélioration');
   assert.equal(namedStory('les suggestions d’amélioration du QG', qg), null);
+  // un projet nommé (pas une story) : toutes les stories, même si un mot d'un titre traîne dans la phrase
+  assert.equal(namedStory('dépile le projet QG, les améliorations notées', qg), null);
+  const { tasksBrief } = await import('../moteur/projets.ts');
+  type It = import('../moteur/projets.ts').ProjetItem;
+  const it = (id: string, kind: 'story' | 'tache', title: string, parentId: string | null = null): It => ({ id, projectId: 'qg-aylabs', parentId, kind, title, description: '', status: 'a_faire', dueDate: null });
+  const brief = tasksBrief({ project: { id: 'qg-aylabs', name: 'QG AyLabs' } as never, stories: [it('a', 'story', 'Proxmox'), it('b', 'story', 'Labo')],
+    tasks: [it('t1', 'tache', 'Bulle', 'b'), it('t2', 'tache', 'Sonde', 'a'), it('t3', 'tache', 'Bureau', 'b')] });
+  assert.match(brief, /\[t2\][^\n]*\n- \[t1\][^\n]*\n- \[t3\]/);
+  assert.match(brief, /toutes ses stories ouvertes, story après story/);
   assert.ok(WANTS_TASKS.test('lance un chantier sur le labo'));
   assert.ok(WANTS_TASKS.test('fais la story Proxmox'));
   assert.ok(!WANTS_TASKS.test('enlève la bibliothèque de la salle serveurs'));

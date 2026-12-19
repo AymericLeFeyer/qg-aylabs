@@ -175,6 +175,8 @@ export function namedStory<T extends { title: string }>(text: string, stories: T
     const hit = quoted.length ? stories.find((s) => same(stems(s.title), quoted)) : undefined;
     if (hit) return hit;
   }
+  // « dépile le projet QG » : un projet nommé sans le mot story = toutes ses stories, même si un titre s'y glisse
+  if (/\bprojets?\b/i.test(text) && !/\bstor(?:y|ies|ys)\b/i.test(text)) return null;
   const said = new Set(stems(text));
   let best: T | null = null, score = 0, tie = false;
   for (const s of stories) {
@@ -209,14 +211,17 @@ export async function repoFromProjets(text: string, repos: string[]): Promise<st
 /** La liste donnée au Développeur (avec les questions déjà posées et les réponses d'Aymeric), et comment rendre compte. */
 export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[]; story?: ProjetItem | null }): string {
   const story = (id: string | null) => p.stories.find((s) => s.id === id)?.title;
-  const lines = p.tasks.slice(0, 40).map((t) => {
+  // story après story (dans l'ordre de Projets), les tâches sans story à la fin
+  const rank = (t: ProjetItem) => { const i = p.stories.findIndex((s) => s.id === t.parentId); return i < 0 ? p.stories.length : i; };
+  const tasks = p.story ? p.tasks : [...p.tasks].sort((a, b) => rank(a) - rank(b));
+  const lines = tasks.slice(0, 40).map((t) => {
     const thread = (t.comments ?? []).map((c) => `  > ${c.author} : ${c.text.replace(/\s+/g, ' ').slice(0, 800)}`).join('\n');
     return `- [${t.id}] ${t.title}${story(t.parentId) ? ` (story « ${story(t.parentId)} »)` : ''}${t.description ? `\n  ${t.description.replace(/\s+/g, ' ').slice(0, 800)}` : ''}${thread ? `\n  Échanges précédents (tiens compte des réponses d'Aymeric) :\n${thread}` : ''}`;
   });
   return `Les tâches prêtes du projet « ${p.project.name} » dans l'appli Projets :
 ${lines.join('\n') || '(aucune)'}
 
-${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : 'Fais celles que la demande vise (toutes si elle dit « toutes », sinon celles d’un thème qu’elle nomme), une par une, avec un commit par tâche si c’est naturel.'}
+${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : `C'est le chantier du projet « ${p.project.name} » : toutes ses stories ouvertes, story après story, une tâche à la fois, avec un commit par tâche (si la demande ne vise qu’un thème, seulement les tâches de ce thème).`}
 Une tâche qui touche une autre appli que ce dépôt, un accès ou un service extérieur : fais ce qui est possible ici, puis mets-la à vérifier avec tes questions.
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
 À la toute fin de ton compte rendu, une ligne par tâche prise, exactement sous l'une de ces formes :
