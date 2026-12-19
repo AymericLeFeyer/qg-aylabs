@@ -181,3 +181,12 @@ test('Sysadmin : résumé court pour Telegram, une intervention faite ne se refa
   const two = '```intervention\n{"titre":"A","plan":["x"],"risques":"r"}\n```\n```intervention\n{"titre":"B","plan":["y"],"risques":"r"}\n```';
   assert.deepEqual(parseInterventions(two).list.map((x) => x.titre), ['A', 'B']);
 });
+
+test('Aynalytics : https sur internet, http seulement vers une adresse privée du tunnel Pangolin', async () => {
+  const { aynalyticsConfig } = await import('../moteur/aynalytics.ts');
+  const read = 'x'.repeat(64);
+  assert.equal(aynalyticsConfig({ AYNALYTICS_URL: 'http://stats.aynalytics.internal:8081', AYNALYTICS_READ_TOKEN: read })?.url, 'http://stats.aynalytics.internal:8081');
+  assert.equal(aynalyticsConfig({ AYNALYTICS_URL: 'http://100.90.1.5:8081', AYNALYTICS_READ_TOKEN: read })?.pangolin, null);
+  assert.throws(() => aynalyticsConfig({ AYNALYTICS_URL: 'http://aynalytics.aycorp.dev', AYNALYTICS_READ_TOKEN: read }));
+  assert.equal(aynalyticsConfig({ AYNALYTICS_URL: 'https://aynalytics.aycorp.dev', AYNALYTICS_READ_TOKEN: read })?.url, 'https://aynalytics.aycorp.dev');
+});

@@ -113,3 +113,14 @@ alors « pas encore branché ».
 2. **Pangolin** : le jeton d'accès de la ressource `aynalytics.aycorp.dev` (voir plus haut), ses deux valeurs dans
    `AYNALYTICS_PANGOLIN_TOKEN_ID` et `AYNALYTICS_PANGOLIN_TOKEN` du `.env` du Mac.
 3. Le moteur relit le `.env` à son prochain redémarrage (fait au calme, quand aucun agent ne travaille).
+
+## Changement (19/12, soir) : la ressource du dashboard est **privée** dans Pangolin
+Une ressource privée n'a ni lien de partage ni jeton d'accès : on la joint par un **client Pangolin**. Le Mac devient
+donc un *machine client* (Clients → Machines), avec le CLI `pangolin` en service launchd :
+`sudo pangolin service install client --id <ID> --secret <SECRET> --endpoint <URL de Pangolin>`. Split tunnel : seules
+les ressources accordées à ce client passent par le tunnel ; le sens reste Mac → VPS.
+- Dans Pangolin : la ressource privée du dashboard (cible : le conteneur `aynalytics-dashboard`, port 8081, sur le site
+  du VPS), un alias (ex. `stats.aynalytics.internal`), et l'accès donné au machine client (onglet Access).
+- Sur le Mac : `AYNALYTICS_URL=http://stats.aynalytics.internal:8081` (http accepté seulement vers une adresse privée :
+  le tunnel chiffre déjà) ; les lignes `AYNALYTICS_PANGOLIN_TOKEN*` restent vides.
+- Le `READ_TOKEN` d'Aynalytics reste le second verrou : même dans le tunnel, rien que de la lecture.

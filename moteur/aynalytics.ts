@@ -3,13 +3,25 @@
 // ressource du dashboard, puis le jeton en LECTURE SEULE d'Aynalytics (GET sur /api/stats/* et /api/sites seulement).
 // Rien n'est réglé tant que AYNALYTICS_URL et AYNALYTICS_READ_TOKEN ne sont pas dans le .env du Mac : tout reste éteint.
 
+/** Une adresse qu'on ne joint que par le tunnel : alias Pangolin (.internal, .home.arpa) ou IP privée. */
+export function privateHost(h: string): boolean {
+  if (/\.(internal|home\.arpa)$/i.test(h)) return true;
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
 export interface AynalyticsConfig { url: string; read: string; pangolin: { id: string; token: string } | null }
 
 export function aynalyticsConfig(env: Record<string, string | undefined> = process.env): AynalyticsConfig | null {
   const url = (env.AYNALYTICS_URL || '').trim().replace(/\/+$/, '');
   const read = (env.AYNALYTICS_READ_TOKEN || '').trim();
   if (!url || !read) return null;
-  if (!/^https:\/\//.test(url)) throw new Error('AYNALYTICS_URL doit commencer par https://');
+  // https:// sur internet ; http:// seulement vers une adresse privée, jointe par le client Pangolin du Mac (tunnel chiffré)
+  if (!/^https:\/\//.test(url) && !(/^http:\/\//.test(url) && privateHost(new URL(url).hostname))) {
+    throw new Error('AYNALYTICS_URL doit commencer par https://, ou http:// vers une adresse privée (alias .internal, 10.x, 100.x…)');
+  }
   const id = (env.AYNALYTICS_PANGOLIN_TOKEN_ID || '').trim(), token = (env.AYNALYTICS_PANGOLIN_TOKEN || '').trim();
   return { url, read, pangolin: id && token ? { id, token } : null };
 }
