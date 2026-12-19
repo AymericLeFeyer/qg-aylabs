@@ -29,7 +29,9 @@ tu prépares l'intervention et tu termines ta réponse par :
  "risques": "ce qui peut casser, ce qui est coupé et combien de temps, ce qui tourne sur la machine",
  "retour": "comment revenir en arrière (snapshot, ancien noyau au démarrage…)"}
 \`\`\`
-- Le moteur en fait une tâche dans le projet Homelab de Projets ; Aymeric répond GO en commentaire ; alors seulement tu la fais, exactement ce plan.
+- Le moteur en fait une tâche dans le projet Homelab de Projets ; Aymeric répond GO, en commentaire de la tâche OU directement ici
+  (Telegram, QG) : le moteur la lance aussitôt, sans attendre de ronde. Alors seulement tu la fais, exactement ce plan.
+- N'invente jamais d'horaire de ronde ni de délai : un GO part dans la minute.
 - Le plan : des commandes exactes, une machine à la fois. Snapshot d'abord avant de toucher une VM/LXC.
 - Un nœud ne redémarre que si /var/run/reboot-required existe, et seulement si le plan le dit (dis-le dans les risques).
 - L'optiplex porte le LXC 125 (toute l'IA, le QG) : il passe en dernier, et le moteur attend qu'aucun agent ne travaille pour y toucher.
@@ -144,6 +146,29 @@ function runClaude(d: RunDeps, prompt: string, persona: string): Promise<{ ok: b
 
 let running = false;
 const waited = new Set<string>();
+let deps: RunDeps | null = null;
+
+/** Les interventions préparées qui attendent encore leur GO. */
+const pending = (items: ProjetItem[]) => items.filter((i) => (i.status === 'a_verifier' || i.status === 'a_faire') && i.description.includes(MARK) && !goNow(i));
+
+/** Un GO dit au Sysadmin dans la conversation (Telegram, QG) : sur une seule intervention en attente, ou celle que la
+ *  demande nomme, il vaut le GO en commentaire ; la tâche part tout de suite. Renvoie la réponse, ou null si ce n'est pas un GO. */
+export function isChatGo(text: string): boolean {
+  return /(^|[\s,.!])go([\s,.!]|$)/i.test(text) && /^\s*(oui|ok|vas[- ]y|c'?est bon|d'accord)?[\s,!.]*go\b|\bGO\b|\b(go|fais[- ]le|lance)\b.*\b(maintenant|tout de suite|direct)/i.test(text);
+}
+export async function goFromChat(text: string): Promise<string | null> {
+  if (!isChatGo(text)) return null;
+  const list = pending(await projets<ProjetItem[]>('GET', '/api/items?status=open'));
+  if (!list.length) return null;
+  const words = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) ?? []);
+  const asked = words(text);
+  const scored = list.map((i) => ({ i, n: [...words(i.title)].filter((w) => asked.has(w)).length })).sort((a, b) => b.n - a.n);
+  const pick = list.length === 1 ? list[0]! : scored[0]!.n > (scored[1]?.n ?? 0) ? scored[0]!.i : null;
+  if (!pick) return `Il y a ${list.length} interventions qui attendent ton GO : ${list.map((i) => `« ${i.title} »`).join(', ')}. Laquelle ? Redis GO avec son nom.`;
+  await projets('POST', `/api/items/${encodeURIComponent(pick.id)}/comments`, { author: 'Aymeric', text: `GO (donné dans la conversation) : ${text.slice(0, 500)}` });
+  if (deps) setTimeout(() => void rondeGo(deps!).catch(() => {}), 500);
+  return `GO reçu pour « ${pick.title} » : je m’y mets maintenant. Le compte rendu arrive dans la tâche et ici.`;
+}
 
 export async function rondeGo(d: RunDeps): Promise<void> {
   if (running) return;
@@ -172,7 +197,7 @@ Ne redémarre un nœud que si le plan le dit et que /var/run/reboot-required exi
 À la fin, un compte rendu court en français pour Aymeric : ce qui a été fait, ce qui a changé (paquets, noyau, redémarrage), l'état de la machine maintenant, et s'il reste quelque chose à faire.
 
 # ${item.title}
-${item.description.replace(MARK, '').trim()}`;
+${item.description.replace(MARK, '').trim()}${(() => { const go = [...(item.comments ?? [])].reverse().find(isGo); const extra = go?.text.replace(/^\s*(GO\b[^:]*:?)/i, '').trim(); return extra ? `\n\nCe qu'Aymeric a ajouté avec son GO : « ${extra} »` : ''; })()}`;
     const r = await runClaude(d, prompt, persona);
     const text = (r.text || 'Pas de compte rendu.').slice(0, 15_000);
     await comment(item.id, `${r.ok ? 'Fait.' : 'Pas terminé.'}\n\n${text}`, r.ok ? 'a_valider' : 'a_verifier');
@@ -184,6 +209,7 @@ ${item.description.replace(MARK, '').trim()}`;
 }
 
 export function startInterventions(d: RunDeps): void {
+  deps = d;
   const tick = () => void rondeGo(d).catch((e: Error) => d.log(`interventions : ${e.message}`));
   setTimeout(tick, 30_000);
   setInterval(tick, 60_000).unref();

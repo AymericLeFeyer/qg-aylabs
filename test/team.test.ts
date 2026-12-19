@@ -157,3 +157,9 @@ test('Salaires : chaque session va à son agent (ou à Aymeric), et le forfait s
   assert.equal(total, 100);
   assert.deepEqual(rows.map((r) => [r.who, r.cost]), [['aymeric', 80], ['animations', 10], ['mecano', 7.5], ['standard', 2.5]]);
 });
+
+test('Sysadmin : un GO dans la conversation (Telegram, QG) vaut le GO dans la tâche', async () => {
+  const { isChatGo } = await import('../moteur/intervention.ts');
+  for (const s of ['GO', 'go', 'oui GO regarde pour mes backups', 'ok go', 'vas-y go', 'GO pour minix', 'corrige maintenant, go']) assert.ok(isChatGo(s), s);
+  for (const s of ['c’est quand la prochaine ronde', 'regarde pour les backups', 'j’ai mis mon GO là-bas ?'.replace('GO', 'commentaire'), 'go-pro est en panne']) assert.ok(!isChatGo(s), s);
+});

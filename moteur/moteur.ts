@@ -41,7 +41,7 @@ import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { noteSession, startSalaires } from './salaires.ts';
-import { INTERVENTION_RULES, createIntervention, nodesReport, parseIntervention, startInterventions } from './intervention.ts';
+import { INTERVENTION_RULES, createIntervention, goFromChat, nodesReport, parseIntervention, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources } from './compta.ts';
 import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
@@ -245,6 +245,8 @@ async function reply(p: { agent: string; name: string; role: string; text: strin
 async function replyCore({ agent: id, name, role, text, history = [], dry = false }: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean }, held: { relay?: Relay | null }): Promise<{ text: string; cost: number | null }> {
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
+  // un GO dit au Sysadmin dans la conversation lance tout de suite l'intervention qui l'attend (moteur/intervention.ts)
+  if (agent.reply.actions === 'homelab' && !dry) { const go = await goFromChat(String(text)).catch(() => null); if (go) return { text: go, cost: null }; }
   // la conversation : les 3 derniers échanges, 5 pour l'Améliorateur (il relit ce qui s'est passé)
   history = history.slice(id === AMELIORATEUR ? -RECENT : -3);
   // ses consignes : agents/<id>/CLAUDE.md, ou le CLAUDE.md du dossier de sa session
