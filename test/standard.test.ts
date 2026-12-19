@@ -354,19 +354,19 @@ test('Développeur : arrêter un processus, les contournements shell restent ref
     'KILL -0 @F', 'KILL -s KILL @F', 'KILL -n 9 @F', 'KILL -SIGKILL @F', 'KILL -KILL @F', 'KILL 0', 'KILL -9 0', 'KILL -s 9 -1',
     'KILL -s TERM @M -1', 'KILL -- -@M', 'KILL -9 @M -1', 'KILL -s TERM -s KILL @F', 'KILL -9 -9 @F', 'KILL @M -s 9 @F', 'KILL -9 @M @F',
     'KILL $(echo @F)', 'KILL $(lsof -ti tcp:22 && echo @F)', 'KILL $(lsof -ti tcp:22 | head -1)',
-    'lsof -t /etc/hosts | xargs KILL', 'lsof -ti tcp:22 | sudo xargs KILL', 'sudo KILL @F',
+    'lsof -t @R | xargs KILL', 'lsof -ti tcp:22 | sudo xargs KILL', 'sudo KILL @F',
     'pKILL -P 1', 'pKILL -g 0', 'pKILL -u root', 'pKILL -x sleep', 'pKILL -f @T', 'pKILL -9 -f @T',
-    'pKILL -f -- -x', "pKILL -f ''", "pKILL ''", "pKILL -f 'sleep|launchd'", 'pKILL -t ttys000', 'pKILL -s 1', 'pKILL -G 0',
+    'pKILL -f -- @T', "pKILL -f ''", "pKILL ''", "pKILL -f 'sleep|launchd'", ...(process.platform === 'darwin' ? ['pKILL -t ttys000'] : []),'pKILL -s 1', 'pKILL -G 0',
     'pKILL -o -f @T', 'pKILL -I -f @T', 'pKILL -U 0 -f @T', 'KILLall sleep', 'KILLall -9 sleep', 'KILLall -u root sleep',
     'KILL @F; echo hi', 'echo hi &KILL @F', 'echo hi;KILL @F', 'true |KILL @F', 'KILL\t@F', 'echo @F | xargs -t KILL', 'KILL @F>/dev/null', 'KILL @F&', 'KILL @M&&KILL @F',
     'KILL 0@F', 'KILL +@F', 'KILL @F.0', 'KILL ${@F}', 'KILL ~', 'KILL *', 'KILL $((0+@F))', 'KILL %1 @F', 'KILL $!', 'KILL $$', 'KILL $PPID',
     'KILL -9 $PPID', 'KILL 1 @M', 'KILL @M -- @F', 'KILL -9 -- @F', 'KILL -9 -- -1', 'KILL -s 0 @F', 'KILL @F -s 9',
-    'xargs KILL <<< @F', 'KILL -sigterm @F', 'KILL -s sigterm @F', 'KILL $(pgrep -f launchd)', 'pgrep -f launchd | xargs KILL',
-  ];
+    'xargs KILL <<< @F', 'KILL -sigterm @F', 'KILL -s sigterm @F', 'KILL $(pgrep -f @T)', 'pgrep -f @T | xargs KILL',
+  ]; // chacune vise un étranger (F), sur le Mac comme sur Linux (CI) : une commande qui ne vise rien est permise
   const wrong: string[] = [];
   try {
     for (const f of forms) {
-      const cmd = f.replaceAll('KILL', 'kill').replaceAll('@T', tag).replaceAll('@F', F).replaceAll('@M', M);
+      const cmd = f.replaceAll('KILL', 'kill').replaceAll('@T', tag).replaceAll('@R', root).replaceAll('@F', F).replaceAll('@M', M);
       const code = bash(cmd);
       if (code !== 2) wrong.push(`${code} ${cmd.replaceAll(F, 'F').replaceAll(M, 'M')}`);
     }
