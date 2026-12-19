@@ -319,6 +319,14 @@ export function readReport(report: string, given: Set<string>): Report {
   }
   return out;
 }
+/** Ajoute au compte rendu ce que le Chef de projet a établi pour les tâches dont le Développeur n'a rien dit. */
+export function mergeReport(r: Report, extra: Report, hasCommits: boolean): void {
+  const known = (id: string) => r.done.includes(id) || r.check.some((c) => c.id === id) || r.already.some((a) => a.id === id) || r.skipped.some((x) => x.id === id);
+  if (hasCommits) for (const id of extra.done) if (!known(id)) { r.done.push(id); if (extra.notes[id]) r.notes[id] = `${extra.notes[id]} (établi par le Chef de projet)`; }
+  for (const c of extra.check) if (!known(c.id)) r.check.push({ id: c.id, text: `${c.text} (établi par le Chef de projet)` });
+  for (const x of extra.skipped) if (!known(x.id)) r.skipped.push(x);
+}
+
 /** Le compte rendu, sans ces lignes. */
 export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER|DEJA_FAITE|PAS_FAITE)\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 

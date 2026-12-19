@@ -45,7 +45,7 @@ import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources } from './compta.ts';
 import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
 import { startRelance } from './relance.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
-import { PROJETS_RULES, WANTS_TASKS, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
+import { PROJETS_RULES, WANTS_TASKS, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -734,8 +734,16 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [] as string[], shipped: 'non' as const }));
     if (backlog) {
       // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
-      const report = readReport(out.text, new Set(backlog.tasks.map((t) => t.id)));
+      const report = readReport(`${out.text}\n${'said' in out && out.said ? out.said : ''}`, new Set(backlog.tasks.map((t) => t.id)));
       if (!out.commits.length) report.done = [];
+      // le compte rendu ne dit rien de certaines tâches (coupé, illisible) : le Chef de projet tient le board lui-même,
+      // en rapprochant les commits de ce travail et le texte du Développeur de chaque tâche, avant d'y toucher
+      const silent = backlog.tasks.filter((t) => ![...report.done, ...report.check.map((c) => c.id), ...report.already.map((a) => a.id), ...report.skipped.map((x) => x.id)].includes(t.id));
+      if (silent.length) {
+        await step('chef-projet', `fait le point sur ${silent.length} tâche${silent.length > 1 ? 's' : ''} sans compte rendu`);
+        const fixed = await reconcile(silent, out.commits, out.text).catch((e: Error) => { log(`point du Chef de projet : ${e.message}`); return null; });
+        if (fixed) mergeReport(report, fixed, out.commits.length > 0);
+      }
       // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
       for (const a of report.already) if (await commitExists(path.join(GIT, repo), a.commit) && !report.done.includes(a.id)) report.done.push(a.id);
       const shippedLine = out.commits.length ? `Commits : ${out.commits.map((c) => c.split(' ')[0]).join(', ')} · ${out.shipped === 'ok' ? 'mis en ligne (pipeline verte, Dockhand)' : out.shipped === 'ko' ? 'mise en ligne ratée' : 'pas mis en ligne'}.` : '';
@@ -774,6 +782,19 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
     log(`développeur ${repo} : ${done}`);
   })().finally(() => { busyRepos.delete(repo); actif.done(); forget(EN_COURS, String(ask)); });
   return { repo, why };
+}
+
+/** Le Chef de projet fait le point quand le Développeur n'a pas rendu compte d'une tâche : quel commit la fait, qu'est-ce qui reste. */
+async function reconcile(tasks: ProjetItem[], commits: string[], devText: string): Promise<Report> {
+  const out = await think({
+    model: 'claude-sonnet-5-5',
+    system: `Tu es le Chef de projet du QG AyLabs. Le Développeur vient de travailler sur ces tâches mais son compte rendu n'en dit rien. À partir de ses commits et de son texte, dis pour CHAQUE tâche où elle en est, sans rien inventer. Réponds seulement par des lignes, une par tâche :
+TACHE_FAITE: <id> | <ce qui a été fait et le commit>   (seulement si un commit ci-dessous la fait clairement)
+TACHE_A_VERIFIER: <id> | <ce qui a été fait, ce qui reste à Aymeric (un réglage, un token, une décision)>
+TACHE_PAS_FAITE: <id> | <pourquoi, en une phrase>   (aucun commit ni texte ne la touche)`,
+    prompt: `## Les tâches\n${tasks.map((t) => `- [${t.id}] ${t.title}${t.description ? ` — ${t.description.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`).join('\n')}\n\n## Les commits de ce travail\n${commits.join('\n') || '(aucun)'}\n\n## Le texte du Développeur\n${devText.slice(-4000)}`,
+  }, 120_000);
+  return readReport(out.text, new Set(tasks.map((t) => t.id)));
 }
 
 async function handleJob({ id, type, payload }: { id: string; type: string; payload: Record<string, string> }) {

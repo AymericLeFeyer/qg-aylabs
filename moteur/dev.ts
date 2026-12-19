@@ -149,7 +149,8 @@ export interface DevDeps {
   log: (msg: string) => void;
 }
 
-export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'ko' | 'non'; cost?: number | null }
+/** `said` : tout ce que le Développeur a écrit pendant le travail (ses lignes TACHE_ peuvent être dans un message d'avant). */
+export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'ko' | 'non'; cost?: number | null; said?: string }
 
 /** Le travail lui-même : Claude Code seul dans le dépôt, puis ship si un commit est sorti. */
 export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string; suite?: boolean }): Promise<DevResult> {
@@ -160,7 +161,7 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
   const settingsFile = path.join(d.cache, `${stamp}.settings.json`);
   fs.writeFileSync(settingsFile, devSettings(d.hook), { mode: 0o600 });
   const persona = fs.readFileSync(path.join(path.dirname(d.hook), '../../agents/developpeur/CLAUDE.md'), 'utf8');
-  let verified = false, cost: number | null = null;
+  let verified = false, cost: number | null = null, said = '';
   const code = await new Promise<{ ok: boolean; text: string }>((resolve) => {
     const child = spawn(d.claude, ['-p', '--model', o.model, '--output-format', 'stream-json', '--verbose',
       '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
@@ -180,6 +181,7 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
           if (ev.type === 'result' && typeof ev.result === 'string') result = ev.result;
           if (ev.type === 'result' && typeof ev.total_cost_usd === 'number') cost = ev.total_cost_usd;
           for (const part of ev.message?.content ?? []) {
+            if (ev.type === 'assistant' && part.type === 'text' && typeof (part as { text?: unknown }).text === 'string') said += `${(part as unknown as { text: string }).text}\n`;
             const cmd = part.type === 'tool_use' && part.name === 'Bash' ? String(part.input?.command ?? '') : '';
             if (!verified && /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|typecheck|lint|build|check)\b|\btsc\b|\bpytest\b|\bcargo\s+test\b/.test(cmd)) {
               verified = true;
@@ -204,17 +206,17 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
   if (!commits.length) commits = (await git(cwd, 'log', '--format=%h %s', '@{u}..HEAD').catch(() => '')).split('\n').filter(Boolean);
   if (!commits.length) {
     d.log(`développeur ${o.repo} : aucun commit`);
-    return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost };
+    return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost, said };
   }
   await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}`);
   if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) {
-    return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost };
+    return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost, said };
   }
   const dirty = await git(cwd, 'status', '--porcelain').catch(() => '');
-  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non', cost };
+  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non', cost, said };
 
   const shipped = await deploy(d, o.repo, commits);
-  return { text: `${code.text}\n\nLe Déployeur : ${shipped.text}`, commits, shipped: shipped.ok ? 'ok' : 'ko', cost };
+  return { text: `${code.text}\n\nLe Déployeur : ${shipped.text}`, commits, shipped: shipped.ok ? 'ok' : 'ko', cost, said };
 }
 
 /** Le Déployeur prend la main : ship pousse, attend la pipeline, redéploie si elle est verte. */

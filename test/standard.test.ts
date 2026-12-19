@@ -304,6 +304,15 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   const ps = [{ name: 'Projets' }, { name: 'Vibe Design' }];
   assert.equal(byQuotedProject('Déplace le chemin Git avec Vibe Design.\n\nLa demande d’origine d’Aymeric : « Dans le projet « Projets » : fais la tâche « X » »', ps)?.name, 'Projets', 'le projet nommé entre guillemets gagne');
   assert.equal(byQuotedProject('Utilise Vibe Design', ps), null);
+  const { mergeReport } = await import('../moteur/projets.ts');
+  const base = readReport('TACHE_FAITE: t1 | fait', new Set(['t1', 't2', 't3']));
+  mergeReport(base, readReport('TACHE_FAITE: t1 | autre\nTACHE_FAITE: t2 | commit abc\nTACHE_A_VERIFIER: t3 | token à créer', new Set(['t1', 't2', 't3'])), true);
+  assert.deepEqual(base.done, ['t1', 't2'], 'le point du Chef de projet complète sans écraser');
+  assert.equal(base.notes.t1, 'fait');
+  assert.equal(base.check[0]!.id, 't3');
+  const none = readReport('', new Set(['t2']));
+  mergeReport(none, readReport('TACHE_FAITE: t2 | x', new Set(['t2'])), false);
+  assert.deepEqual(none.done, [], 'sans commit, rien n’est déclaré fait');
   const noted = readReport('TACHE_FAITE: t1 | Bouton ajouté, commit abc1234', new Set(['t1']));
   assert.deepEqual(noted.notes, { t1: 'Bouton ajouté, commit abc1234' }, 'ce qui a été fait part en commentaire');
   const left = readReport('TACHE_FAITE: t1\nTACHE_PAS_FAITE: t1 | doublon\nTACHE_PAS_FAITE: t2 | Plus le temps', new Set(['t1', 't2']));

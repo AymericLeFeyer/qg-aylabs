@@ -15,6 +15,8 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
 6. Termine par ton compte rendu, court (1 500 caractères au plus), sans titre : d'abord ce qu'Aymeric doit faire ou trancher
    (questions numérotées), puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits.
    Jamais « sans pousser » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
+   Quand on t'a donné des tâches de Projets, ton DERNIER message contient toujours les lignes TACHE_… de chaque tâche,
+   même s'il complète un message précédent ou s'il a été interrompu : sans elles, le board n'est pas à jour.
 
 ## Garde-fous (non négociables)
 Un garde-fou bloque : `git push` et `ship` (le Déployeur s'en charge), la réécriture Git (reset --hard, rebase, amend…),
