@@ -157,8 +157,8 @@ export const AGENTS: AgentDef[] = [
       { tool: 'nas', access: 'lecture', via: 'fichiers' },
       { tool: 'creator-studio', access: 'lecture', via: 'mcp' },
     ],
-    memory: REMOTION, today: 'Montage Studio (workflow guidé, ~/Git/aylabs-remotion/montage) : il prépare, dérushe et habille la timeline DaVinci, puis passe la main à l’Animateur. Sa bulle s’allume quand il y travaille ; sur Telegram, il dit où en est le montage.', running: 'session',
-    with: ['animations'],
+    memory: REMOTION, today: 'Montage Studio (workflow guidé, ~/Git/aylabs-remotion/montage) : il prépare, dérushe et habille la timeline DaVinci, puis passe la main à l’Animateur. Sa bulle s’allume quand il y travaille ; sur Telegram, il dit où en est le montage. Il peut demander au Développeur de construire un composant Remotion tiré d’un site AyLabs.', running: 'session',
+    with: ['animations', 'developpeur'],
   },
   {
     id: 'animations', name: 'Animateur', role: 'Animations', kind: 'agent', team: 'video', color: '#f0782f',

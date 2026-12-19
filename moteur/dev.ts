@@ -66,14 +66,17 @@ export function devSettings(hook: string): string {
 }
 
 /** La consigne de la session : sa persona, et le cadre de cette fois. */
-export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[] }): string {
+export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[]; busy?: string[] }): string {
   const before = opts.history?.length ? `Ce qu'on s'est dit juste avant (Telegram) :\n${conversation(opts.history)}\n\n` : '';
   return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Développeur. Tu travailles seul dans ~/Git/${opts.repo} (tu y es), sur main.
 Fais la modification, vérifie-la, commite tes fichiers sur main. Ne pousse pas et ne lance pas ship : le Déployeur met en ligne juste après toi.
 Termine par ton compte rendu, court (1 500 caractères au plus) : d'abord ce qu'Aymeric doit faire ou trancher (questions numérotées),
 s'il y en a ; puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits ou la doc.
 N'écris pas « sans pousser » ni « pas en ligne » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
-
+${opts.busy?.length ? `\nD'autres agents (Monteur, Animateur…) travaillent en ce moment dans ce dépôt. Ces fichiers sont à eux, en cours : n'y touche pas
+et ne les commite pas ; ajoute seulement tes propres fichiers (git add <tes fichiers>, jamais -A ni .) :
+${opts.busy.slice(0, 40).map((f) => `- ${f}`).join('\n')}
+` : ''}
 ${before}La demande :
 ${opts.text.slice(0, 4000)}`;
 }
@@ -94,11 +97,16 @@ const git = (cwd: string, ...args: string[]) => new Promise<string>((resolve, re
   execFile('git', args, { cwd, timeout: 20_000 }, (e, out) => (e ? reject(new Error(`git ${args[0]} : ${e.message}`)) : resolve(String(out).trim()))));
 
 /** Ce qu'on vérifie avant de laisser le Développeur entrer : main, rien qui traîne (quelqu'un d'autre y travaille). */
+/** Dépôts où des sessions d'agents travaillent en continu (Montage Studio) : le Développeur y vient quand même, à côté
+ *  d'eux, sans toucher à leurs fichiers en cours. Ils n'ont pas de pipeline Release : rien n'y est poussé. */
+export const SHARED_REPOS = new Set(['aylabs-remotion']);
+const busyFiles = async (cwd: string) => (await git(cwd, 'status', '--porcelain').catch(() => '')).split('\n').filter(Boolean).map((l) => l.slice(3));
+
 export async function precheck(cwd: string): Promise<void> {
   const branch = await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
   if (branch !== 'main') throw new Error(`${path.basename(cwd)} est sur la branche ${branch}, pas main : je n’y touche pas`);
   const dirty = await git(cwd, 'status', '--porcelain');
-  if (dirty) throw new Error(`quelqu’un travaille déjà dans ${path.basename(cwd)} (modifications non commitées : ${dirty.split('\n').slice(0, 4).map((l) => l.slice(3)).join(', ')}) : je n’y touche pas pour l’instant`);
+  if (dirty && !SHARED_REPOS.has(path.basename(cwd))) throw new Error(`quelqu’un travaille déjà dans ${path.basename(cwd)} (modifications non commitées : ${dirty.split('\n').slice(0, 4).map((l) => l.slice(3)).join(', ')}) : je n’y touche pas pour l’instant`);
 }
 
 /** Un texte trop long pour Telegram ou le QG : le début et la fin restent (les questions et les listes de fin ne se perdent pas). */
@@ -128,6 +136,7 @@ export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'k
 export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string }): Promise<DevResult> {
   const cwd = path.join(GIT, o.repo);
   const start = await git(cwd, 'rev-parse', 'HEAD');
+  const busy = SHARED_REPOS.has(o.repo) ? await busyFiles(cwd) : [];
   const stamp = `dev-${o.repo}-${Date.now()}`;
   const settingsFile = path.join(d.cache, `${stamp}.settings.json`);
   fs.writeFileSync(settingsFile, devSettings(d.hook), { mode: 0o600 });
@@ -163,7 +172,7 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
     });
     child.stderr.on('data', (c) => { err += c; });
     child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, text: e.message }); });
-    child.stdin.end(devPrompt(o));
+    child.stdin.end(devPrompt({ ...o, busy }));
     child.on('close', (status) => {
       clearTimeout(timer);
       fs.rmSync(settingsFile, { force: true });
@@ -179,11 +188,11 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
     return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost };
   }
   await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}`);
-  const dirty = await git(cwd, 'status', '--porcelain').catch(() => '');
-  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non', cost };
   if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) {
     return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost };
   }
+  const dirty = await git(cwd, 'status', '--porcelain').catch(() => '');
+  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non', cost };
 
   const shipped = await deploy(d, o.repo, commits);
   return { text: `${code.text}\n\nLe Déployeur : ${shipped.text}`, commits, shipped: shipped.ok ? 'ok' : 'ko', cost };

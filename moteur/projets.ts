@@ -18,7 +18,9 @@ export interface NewProject { ref: string; name: string; description?: string }
 export interface NewItem { newProject?: true; projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string; dueDate?: string; ref?: string; parentRef?: string }
 export interface ItemChange { id: string; title?: string; description?: string; status?: ProjetItem['status']; dueDate?: string | null; parentId?: string | null; parentRef?: string }
 /** `skipped` : ce que l'agent a demandé mais que le moteur n'a pas pu faire (dit sous sa réponse, jamais en silence). */
-export interface ProjetActions { projects: NewProject[]; add: NewItem[]; update: ItemChange[]; skipped: string[] }
+/** Un commentaire sur une tâche (une question pour Aymeric, en général avec le statut « à vérifier »). */
+export interface ItemComment { id: string; text: string; status?: ProjetItem['status'] }
+export interface ProjetActions { projects: NewProject[]; add: NewItem[]; update: ItemChange[]; comments: ItemComment[]; skipped: string[] }
 
 export const PROJETS_RULES = `## Agir sur Projets
 Tu peux créer un projet, noter des tâches et des stories dans un projet, et modifier celles qui existent : uniquement quand Aymeric le demande
@@ -27,7 +29,8 @@ Tu peux créer un projet, noter des tâches et des stories dans un projet, et mo
 {"add": [{"projectId": "qg-aylabs", "title": "Enlever la bibliothèque de la salle des serveurs", "description": "…", "parentId": "<id d'une story>"},
          {"projectId": "qg-aylabs", "kind": "story", "ref": "s1", "title": "Proxmox pour le Veilleur"},
          {"projectId": "qg-aylabs", "title": "Créer un token API en lecture", "parentId": "s1"}],
- "update": [{"id": "<id d'une tâche>", "status": "fait"}]}
+ "update": [{"id": "<id d'une tâche>", "status": "fait"}],
+ "comments": [{"id": "<id d'une tâche>", "text": "1. … ? 2. … ?", "status": "a_verifier"}]}
 \`\`\`
 - projectId : l'identifiant d'un projet de la liste ci-dessus (le labo, l'organigramme, les agents = qg-aylabs). Pas de projet évident : demande.
 - Nouveau projet (seulement s'il le demande, et s'il n'existe pas déjà dans la liste) : "projects": [{"ref": "p1", "name": "Domotique", "description": "…"}]
@@ -37,7 +40,7 @@ Tu peux créer un projet, noter des tâches et des stories dans un projet, et mo
 - parentId : la story où ranger la tâche, si une story ouverte du même projet colle clairement. Une story que tu crées dans ce même bloc : donne-lui un "ref" court ("s1") et mets ce ref en parentId de ses tâches. Une tâche qui découle d'une story est TOUJOURS rangée dedans.
 - dueDate : AAAA-MM-JJ, seulement s'il donne un jour (la tâche part alors dans Todo). Une idée « pour plus tard » n'a pas de date.
 - update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "a_verifier" | "a_valider" | "fait", dueDate, null retire la date, parentId).
-- « À vérifier » : une tâche commencée mais bloquée, avec des questions pour Aymeric (elles sont dans ses échanges).
+- « À vérifier » : une tâche bloquée ou pas assez claire, avec des questions pour Aymeric : pose-les dans "comments" (numérotées, précises) avec "status": "a_verifier". Il répond dans la tâche et la repasse « à faire ».
 - « À valider » : finie par un agent, Aymeric regarde avant de la passer « fait ». Ne la passe « fait » que s'il le dit.
 - Une story suit ses tâches toute seule (Projets calcule son statut) : ne change pas son statut à la main si elle a des tâches.
 Ne supprime jamais rien. N'annonce pas toi-même le résultat : le QG confirme sous ta réponse ce que Projets a vraiment accepté.`;
@@ -47,11 +50,11 @@ const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'a_valider', 'fait'
 
 /** Sépare la réponse de son bloc ```projets``` et ne garde que des actions valides (projets et éléments connus). */
 export function parseProjetActions(raw: string, projects: Set<string>, items: Map<string, ProjetItem>): { text: string; actions: ProjetActions } {
-  const actions: ProjetActions = { projects: [], add: [], update: [], skipped: [] };
+  const actions: ProjetActions = { projects: [], add: [], update: [], comments: [], skipped: [] };
   const m = /```projets\s*([\s\S]*?)```/i.exec(raw);
   const text = raw.replace(/```projets\s*[\s\S]*?```/gi, '').trim();
   if (!m) return { text, actions };
-  let o: { projects?: unknown; add?: unknown; update?: unknown };
+  let o: { projects?: unknown; add?: unknown; update?: unknown; comments?: unknown };
   try { o = JSON.parse(m[1]!) as typeof o; } catch { return { text, actions }; }
   const refs = new Map<string, string>(); // ref d'une story nouvelle → son projet
   const newProjects = new Set<string>(); // ref d'un projet nouveau
@@ -99,6 +102,13 @@ export function parseProjetActions(raw: string, projects: Set<string>, items: Ma
     else if (typeof x.parentId === 'string') actions.skipped.push(`« ${cur.title} » pas rangée : story introuvable ou d’un autre projet (${x.parentId})`);
     if (Object.keys(c).length > 1) actions.update.push(c);
   }
+  for (const k of Array.isArray(o.comments) ? o.comments.slice(0, 20) : []) {
+    const x = (k && typeof k === 'object' ? k : {}) as Record<string, unknown>;
+    const cur = typeof x.id === 'string' ? items.get(x.id) : undefined;
+    const body = typeof x.text === 'string' ? x.text.trim().slice(0, 20_000) : '';
+    if (!cur || !body) { actions.skipped.push(`commentaire ${cur ? 'vide' : `sur un élément introuvable (${String(x.id)})`}`); continue; }
+    actions.comments.push({ id: cur.id, text: body, ...(typeof x.status === 'string' && STATUS.has(x.status) ? { status: x.status as ItemComment['status'] } : {}) });
+  }
   return { text, actions };
 }
 
@@ -121,6 +131,8 @@ async function projets<T>(method: string, p: string, body?: unknown): Promise<T>
     return JSON.parse(text) as T;
   }
 }
+const comment = (id: string, author: string, text: string, status?: ProjetItem['status']) =>
+  projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(id)}/comments`, { author, text: text.slice(0, 20_000), ...(status ? { status } : {}) });
 export const listProjets = () => projets<ProjetProject[]>('GET', '/api/projects');
 export const listItems = (q = 'status=open') => projets<ProjetItem[]>('GET', `/api/items?${q}`);
 
@@ -136,7 +148,7 @@ function changeLabel(c: ItemChange): string {
 }
 
 /** Fait les actions et dit ce qui a vraiment été fait. */
-export async function runProjets(a: ProjetActions, names: Map<string, string>, items: Map<string, ProjetItem>): Promise<string> {
+export async function runProjets(a: ProjetActions, names: Map<string, string>, items: Map<string, ProjetItem>, author = 'Chef de projet'): Promise<string> {
   const lines: string[] = [];
   const made = new Map<string, string>(); // ref → id de la story créée
   const madeProjects = new Map<string, string>(); // ref → id du projet créé (ou déjà là sous ce nom)
@@ -165,6 +177,12 @@ export async function runProjets(a: ProjetActions, names: Map<string, string>, i
     if (parentRef) { if (!made.has(parentRef)) { lines.push(`✗ ${items.get(c.id)?.title ?? c.id} : pas rangée (sa story n’a pas pu être créée)`); continue; } c.parentId = made.get(parentRef); }
     const { id, ...patch } = c;
     try { await projets('PATCH', `/api/items/${encodeURIComponent(id)}`, patch); lines.push(`✓ ${items.get(id)?.title ?? id} : ${changeLabel(c)}`); } catch (e) { lines.push(`✗ ${items.get(id)?.title ?? id} : pas fait (${(e as Error).message})`); }
+  }
+  for (const k of a.comments) {
+    try {
+      await comment(k.id, author, k.text, k.status);
+      lines.push(`✓ ${items.get(k.id)?.title ?? k.id} : commentaire ajouté${k.status ? `, ${STATUS_WORD[k.status]}` : ''}`);
+    } catch (e) { lines.push(`✗ ${items.get(k.id)?.title ?? k.id} : commentaire pas ajouté (${(e as Error).message})`); }
   }
   for (const s of a.skipped) lines.push(`✗ Ignoré : ${s}`);
   return lines.join('\n');
@@ -286,8 +304,6 @@ export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER
 
 const patch = (id: string, body: unknown) => projets<ProjetItem>('PATCH', `/api/items/${encodeURIComponent(id)}`, body);
 /** Le Développeur les prend : « en cours ». */
-const comment = (id: string, author: string, text: string, status?: ProjetItem['status']) =>
-  projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(id)}/comments`, { author, text: text.slice(0, 20_000), ...(status ? { status } : {}) });
 /** Le Développeur les prend : « en cours », avec un commentaire qui dit quelle demande il traite. Rend les échecs. */
 export async function startTasks(ids: string[], author = 'Développeur', ask = ''): Promise<string[]> {
   const failed: string[] = [];
