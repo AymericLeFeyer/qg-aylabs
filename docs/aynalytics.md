@@ -124,3 +124,13 @@ les ressources accordées à ce client passent par le tunnel ; le sens reste Mac
 - Sur le Mac : `AYNALYTICS_URL=http://stats.aynalytics.internal:8081` (http accepté seulement vers une adresse privée :
   le tunnel chiffre déjà) ; les lignes `AYNALYTICS_PANGOLIN_TOKEN*` restent vides.
 - Le `READ_TOKEN` d'Aynalytics reste le second verrou : même dans le tunnel, rien que de la lecture.
+
+## En place (19/12, 16 h 15) : la solution retenue
+- Pangolin du **VPS** : ressource **publique** « Aynalytics API » `https://aynalytics-api.aycorp.dev` → `aynalytics-dashboard:8081`,
+  authentification Pangolin coupée, règles : 1) IP `82.67.0.18` (la maison) → outrepasser ; 2) chemin `*` → bloquer.
+  La ressource privée « Aynalytics » (le dashboard pour Aymeric) ne change pas. Pas de client Pangolin vers le VPS sur le
+  Mac : il a déjà celui du homelab (qg.lefeyer.fr passe par lui), deux clients se gêneraient.
+- Dockhand du VPS, stack Git `aynalytics` : variable `READ_TOKEN` (pas de fichier `.env` pour une stack Git).
+- Mac : `AYNALYTICS_URL=https://aynalytics-api.aycorp.dev` + `AYNALYTICS_READ_TOKEN` ; lignes Pangolin vides.
+- Vérifié : sans jeton 401, avec jeton lecture 200 (sites, vue générale, pages, sources, pays, engagement), écriture 401.
+- Si l'IP publique de la maison change, mettre à jour la règle 1.
