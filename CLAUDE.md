@@ -167,3 +167,16 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   « Ça ne va pas » part aussitôt en réponse au Sysadmin, qui répare s'il le peut (`veilleAlert`, une tentative au plus
   toutes les 20 min, garde-fous de `vet`), puis Telegram dit l'alerte et ce qu'il a fait. `AUTO_REPARE=off` pour couper.
 - Domotique s'appelle **Domoticien** (id `domotique` inchangé).
+
+## Le labo vivant (19/12)
+- `web/src/pages/Labo.tsx` : bâtiment 48 × 22 + terrasse (x 34–48, y 22–29). Nouvelles pièces : **Espace détente**
+  (arcade, télé, poufs, lecture), **Salle de jeux** (ping-pong, babyfoot, aquarium, salon), **Terrasse** (parasols,
+  transats, hamac). Mobilier dans `web/src/lib/detente.tsx`.
+- **Flex office** : un agent ne va à un bureau (`FLEX`, par salle ; le sien s'il est libre, sinon un de réserve, sinon un
+  autre) que quand `/api/working` le dit au travail ; il y court (`RUN`), puis rentre en pause. Le Standardiste reste
+  à l'accueil. Les proposés font la sieste (transats, hamac).
+- **Copies** : N entrées d'un même agent dans `/api/working` = N personnages (« Animateur 2 » apparaît à côté de lui avec
+  des étincelles, file à un bureau, puis disparaît quand il a fini).
+- **Vie du labo** (interrupteur, allumé par défaut) : en pause, ils changent de coin, jouent au ping-pong ou au babyfoot,
+  vont au café, regardent les poissons, papotent, se réunissent. Chemins : `route()` (allée centrale, allée de la salle
+  de jeux, allée de la terrasse) ; une place = siège + chemin depuis l'allée (`Place`).

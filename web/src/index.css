@@ -66,3 +66,20 @@
 @keyframes labo-dot { 0%, 100% { transform: translateY(0); opacity: 0.45; } 40% { transform: translateY(-3px); opacity: 1; } }
 @keyframes labo-zzz { 0% { opacity: 0; transform: translate(0, 3px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
 @keyframes labo-screen { 0%, 100% { opacity: 1; } 50% { opacity: 0.82; } }
+
+/* labo vivant : ping-pong, arcade, aquarium, néon, copies qui apparaissent et disparaissent */
+.labo-ball { animation: labo-ball 0.9s ease-in-out infinite alternate; }
+@keyframes labo-ball { 0% { transform: translate(0, 0); } 50% { transform: translate(calc(var(--bx) * .5), calc(var(--by) * .5 - 9px)); } 100% { transform: translate(var(--bx), var(--by)); } }
+.labo-arcade { animation: labo-arcade 1.3s steps(3, jump-none) infinite; }
+@keyframes labo-arcade { 0% { opacity: 1; } 33% { opacity: .7; } 66% { opacity: .9; } 100% { opacity: .6; } }
+.labo-fish { animation: labo-fish 5s ease-in-out infinite alternate; transform-box: fill-box; }
+@keyframes labo-fish { from { transform: translateX(0); } to { transform: translateX(26px); } }
+.labo-neon { filter: drop-shadow(0 0 4px currentColor); animation: labo-neon 4s infinite; }
+@keyframes labo-neon { 0%, 92%, 100% { opacity: 1; } 93% { opacity: .35; } 95% { opacity: 1; } 96% { opacity: .5; } }
+.labo-pop { animation: labo-pop .7s cubic-bezier(.3, 1.6, .5, 1) both; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes labo-pop { from { transform: scale(.1); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.labo-pop-burst { animation: labo-burst .9s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes labo-burst { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }
+.labo-poof { animation: labo-poof .65s ease-in both; }
+@keyframes labo-poof { to { opacity: 0; transform: translateY(-14px); } }
+@media (prefers-reduced-motion: reduce) { .labo-ball, .labo-arcade, .labo-fish, .labo-neon, .labo-pop, .labo-pop-burst, .labo-poof { animation: none !important; } }
