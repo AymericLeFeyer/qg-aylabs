@@ -43,7 +43,7 @@ import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { noteSession, startSalaires } from './salaires.ts';
 import { mailsBrief, startMailWatch } from './mails.ts';
 import { MONTAGE_RULES, montageBrief, parseMontage, runMontage, startMontageQueue } from './montage.ts';
-import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
+import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, isExplicitOrder, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
@@ -411,7 +411,9 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     // une intervention sur Proxmox ou un nœud : elle part dans Homelab et attend le GO d'Aymeric
     const iv = parseInterventions(out.text);
     const notes: string[] = iv.errors.map((e) => `Intervention pas préparée : ${e}.`);
-    for (const one of iv.list) notes.push(await createIntervention(one, String(text)).catch((e: Error) => `Intervention pas notée dans Projets : ${e.message}`));
+    // « tu peux redémarrer minix oui » : la demande vaut GO, on ne le redemande pas
+    const order = isExplicitOrder(String(text));
+    for (const one of iv.list) notes.push(await createIntervention(one, String(text), order).catch((e: Error) => `Intervention pas notée dans Projets : ${e.message}`));
     const prepared = notes.join('\n');
     const { text: answer0, actions } = parseHomelab(iv.text, stacks, services);
     const answer = [answer0, prepared].filter(Boolean).join('\n\n');

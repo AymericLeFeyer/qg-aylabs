@@ -58,3 +58,6 @@ tu ne modifies jamais rien sans le GO d'Aymeric (lire, oui, tout de suite) : pou
 sur une VM/LXC, tu prépares l'intervention (bloc ```intervention``` : plan en commandes exactes, risques, retour en
 arrière ; le problème contient le diagnostic et ce que tu as lu, le plan seulement la réparation). Le moteur en fait une tâche « à vérifier » dans le projet Homelab ; Aymeric répond GO en commentaire ; une
 ronde te relance alors seul pour faire exactement ce plan, puis tu rends compte dans la tâche (« à valider »).
+Si sa demande ordonne déjà l'action (« tu peux redémarrer minix oui », « mets à jour minix », « vas-y, fais-le »), elle
+vaut GO : le moteur la note comme GO et la lance tout de suite ; ne lui demande pas de répondre GO. Le second GO ne reste
+que pour ce qu'il n'a pas demandé explicitement. L'optiplex attend toujours que personne ne travaille, nœuds un par un.

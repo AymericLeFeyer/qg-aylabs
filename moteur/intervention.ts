@@ -42,6 +42,10 @@ action sur une VM/LXC, tu prépares l'intervention et tu termines ta réponse pa
 - Une réponse type : « Le job vzdump échoue parce que … (log du 18/12, invité X). Je propose de … : réponds GO. »
 - Le moteur en fait une tâche dans le projet Homelab de Projets ; Aymeric répond GO, en commentaire de la tâche OU directement ici
   (Telegram, QG) : le moteur la lance aussitôt, sans attendre de ronde. Alors seulement tu la fais, exactement ce plan.
+- Si sa demande ordonne déjà l'action (« tu peux redémarrer minix oui », « mets à jour minix », « vas-y, fais-le »), elle
+  vaut GO : le moteur la note comme GO et la lance tout de suite. Ne lui demande PAS de répondre GO ; dis « Tu l'as
+  demandé, je m'y mets. » Le second GO ne reste que pour ce qu'il n'a pas demandé explicitement (une question, un
+  rapport, une réparation que tu proposes toi-même). L'optiplex attend toujours que personne ne travaille.
 - N'invente jamais d'horaire de ronde ni de délai : un GO part dans la minute.
 - Le plan : des commandes exactes, une machine à la fois. Snapshot d'abord avant de toucher une VM/LXC.
 - Un nœud ne redémarre que si /var/run/reboot-required existe, et seulement si le plan le dit (dis-le dans les risques).
@@ -110,12 +114,33 @@ async function homelabProject(): Promise<string> {
   return (await projets<ProjetProject>('POST', '/api/projects', { name: 'Homelab', description: 'Le homelab : nœuds Proxmox, VM et LXC, stacks. Les interventions du Sysadmin attendent ici le GO d’Aymeric.' })).id;
 }
 
-/** Crée la tâche « à vérifier » dans Homelab ; renvoie la ligne à mettre sous la réponse. */
-export async function createIntervention(i: Intervention, request: string): Promise<string> {
+/**
+ * La demande ordonne elle-même l'action (« tu peux redémarrer minix oui », « mets à jour minix », « vas-y, fais-le ») :
+ * elle vaut GO, on ne le redemande pas. Une question sans accord (« tu peux redémarrer minix ? »), une lecture ou un
+ * refus (« ne redémarre pas », « attends ») ne valent pas GO. Décidé par Aymeric le 19/12.
+ */
+export function isExplicitOrder(text: string): boolean {
+  const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+  if (/\b(ne|n')\s*\S+\s+(pas|rien|jamais)\b|\b(pas maintenant|attends|attendons|plus tard|surtout pas|non merci)\b|^non\b/.test(t)) return false;
+  // un accord net, même avec un point d'interrogation
+  const accord = /\b(vas[- ]y|fais[- ]le|fais[- ]la|go|lance[- ]la|lance[- ]le|c'?est bon|ok pour|je valide|on y va)\b|\boui\b/.test(t);
+  if (t.includes('?') && !accord) return false;
+  // un impératif ou « tu peux … » en tête de phrase
+  const ordre = /(^|[.!,;] ?)(tu peux |peux[- ]tu |stp |s'il te plait )?(le |la |les )?(redemarre|reboote|mets a jour|mettre a jour|upgrade|relance|repare|reparer|applique|installe|nettoie|nettoyer|redemarrer|rebooter|relancer|appliquer|installer)\b/.test(t);
+  return accord || ordre;
+}
+
+/** Crée la tâche « à vérifier » dans Homelab ; renvoie la ligne à mettre sous la réponse. `order` : la demande
+ *  ordonnait déjà l'action, elle est notée comme GO et part tout de suite (mêmes règles que tout GO : l'optiplex attend). */
+export async function createIntervention(i: Intervention, request: string, order = false): Promise<string> {
   const projectId = await homelabProject();
   const item = await projets<ProjetItem>('POST', '/api/items', { projectId, title: i.titre, description: describe(i, request) });
-  await comment(item.id, 'Préparé. Réponds GO en commentaire et je le fais, exactement ce plan.', 'a_verifier');
-  return `Tâche créée dans Homelab : « ${i.titre} » (${PROJETS_URL}/p/${projectId}?t=${item.id}). Réponds GO en commentaire et je m’y mets.`;
+  await comment(item.id, order ? 'Préparé. Ta demande vaut GO : je le fais, exactement ce plan.' : 'Préparé. Réponds GO en commentaire et je le fais, exactement ce plan.', 'a_verifier');
+  const link = `${PROJETS_URL}/p/${projectId}?t=${item.id}`;
+  if (!order) return `Tâche créée dans Homelab : « ${i.titre} » (${link}). Réponds GO en commentaire et je m’y mets.`;
+  await projets('POST', `/api/items/${encodeURIComponent(item.id)}/comments`, { author: 'Aymeric', text: `GO (dans la demande même) : ${request.slice(0, 500)}` });
+  if (deps) setTimeout(() => void rondeGo(deps!).catch(() => {}), 500);
+  return `Tâche créée dans Homelab : « ${i.titre} » (${link}). Tu l’as demandé, ça vaut GO : je m’y mets${toucheIA(i) ? ' dès que plus aucun agent ne travaille (l’optiplex porte toute l’IA)' : ' maintenant'}. Le compte rendu arrive dans la tâche et ici.`;
 }
 
 // ─── la ronde : le GO d'Aymeric ───

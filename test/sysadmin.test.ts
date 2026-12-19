@@ -128,3 +128,16 @@ test('Sysadmin : consignes, lire et rapporter sans GO, le GO seulement pour ce q
   assert.match(persona, /quelle lecture a échoué et pourquoi/);
   assert.ok(!persona.includes('\0'));
 });
+
+// ── Sysadmin : un ordre explicite d'Aymeric vaut GO ──
+import { isExplicitOrder } from '../moteur/intervention.ts';
+
+test('Sysadmin : « tu peux redémarrer minix oui » vaut GO ; une question, un rapport ou un refus non', () => {
+  for (const t of ['tu peux redemarrer minix oui', 'Tu peux redémarrer minix, vas-y', 'Redémarre minix', 'mets à jour minix',
+    'vas-y fais-le', 'oui', 'GO', 'ok pour la mise à jour', 'mets à jour beelink puis minix', 'relance la sauvegarde de la 105'])
+    assert.ok(isExplicitOrder(t), t);
+  for (const t of ['tu peux redémarrer minix ?', 'faut-il mettre à jour minix ?', 'regarde les backups', 'fais-moi un rapport sur minix',
+    'ne redémarre pas minix', 'non', 'attends avant de mettre à jour', 'pourquoi la sauvegarde échoue', 'il y a des paquets à mettre à jour ?'])
+    assert.ok(!isExplicitOrder(t), t);
+  assert.match(INTERVENTION_RULES, /vaut GO : le moteur la note comme GO et la lance tout de suite/);
+});
