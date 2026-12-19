@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diff, errorLines, latestByWorkflow, type Run } from '../moteur/ci.ts';
+import { TRANSIENT, diff, errorLines, latestByWorkflow, mark, type Run } from '../moteur/ci.ts';
 
 const run = (id: number, wf: string, conclusion: string, at: string, branch = 'main'): Run =>
   ({ databaseId: id, workflowName: wf, headBranch: branch, status: 'completed', conclusion, displayTitle: `commit ${id}`, createdAt: at, url: `https://x/${id}` });
@@ -30,6 +30,12 @@ test('ronde CI : signale une fois, puis le retour au vert', () => {
   assert.deepEqual(ok.now, {});
   const gone = diff(a.now, []);
   assert.deepEqual(gone.now, a.now, 'un dépôt injoignable garde son état');
+  const retried = diff(a.now, [{ repo: 'news', run: { ...run(7, 'Release', 'failure', '2026-12-19T10:00:00Z'), attempt: 2 } }]);
+  assert.equal(retried.broken.length, 1, 'un run relancé qui échoue encore est signalé');
+  assert.equal(diff({ 'news/Release': 7 }, [{ repo: 'news', run: run(7, 'Release', 'failure', '2026-12-19T10:00:00Z') }]).broken.length, 1, 'ancien état numérique : revu une fois');
+  assert.equal(mark(run(7, 'R', 'failure', 'x')), '7.1');
+  assert.ok(TRANSIENT.test('unexpected status from GET request to https://registry-1.docker.io: 502 Bad Gateway'));
+  assert.ok(!TRANSIENT.test("src/app.ts(12,3): error TS2322: Type 'string' is not assignable"));
 });
 
 test('ronde CI : le log garde les lignes d’erreur', () => {
