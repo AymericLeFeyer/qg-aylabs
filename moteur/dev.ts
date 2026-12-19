@@ -185,13 +185,31 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
     return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost };
   }
 
-  // le Déployeur prend la main : ship pousse, attend la pipeline, redéploie si elle est verte
-  await d.step('deploiement', `met en ligne ${o.repo} (pipeline Release, puis Dockhand)`);
+  const shipped = await deploy(d, o.repo, commits);
+  return { text: `${code.text}\n\nLe Déployeur : ${shipped.text}`, commits, shipped: shipped.ok ? 'ok' : 'ko', cost };
+}
+
+/** Le Déployeur prend la main : ship pousse, attend la pipeline, redéploie si elle est verte. */
+export async function deploy(d: Pick<DevDeps, 'step'>, repo: string, commits: string[]): Promise<{ ok: boolean; text: string }> {
+  const cwd = path.join(GIT, repo);
+  await d.step('deploiement', `met en ligne ${repo} (pipeline Release, puis Dockhand)`);
   const ship = await run(SHIP, [cwd], { cwd, ms: SHIP_MS, env: IDENTITY });
   const ok = ship.code === 0;
   const pipeline = /✓ pipeline verte/.test(ship.out) ? 'pipeline verte' : /✗ pipeline : (\S+)/.exec(ship.out)?.[1] ? `pipeline ${/✗ pipeline : (\S+)/.exec(ship.out)![1]}` : 'pipeline ?';
   const deployed = ok ? 'redéployé sur Dockhand' : 'pas redéployé';
   await d.step('deploiement', ok ? `en ligne : ${pipeline}, ${deployed}` : `échec : ${pipeline}, ${deployed}`);
   const line = `Commit ${commits.map((c) => c.split(' ')[0]).join(', ')} · ${pipeline} · ${deployed}`;
-  return { text: `${code.text}\n\nLe Déployeur : ${line}.${ok ? '' : `\n${tail(ship.out, 4)}`}`, commits, shipped: ok ? 'ok' : 'ko', cost };
+  return { ok, text: `${line}.${ok ? '' : `\n${tail(ship.out, 4)}`}` };
+}
+
+/** Un chantier coupé (moteur redémarré pendant le travail) : ses commits pas encore en ligne, et s'ils peuvent l'être. */
+export async function leftovers(repo: string): Promise<{ commits: string[]; canShip: boolean; why: string }> {
+  const cwd = path.join(GIT, repo);
+  const commits = (await git(cwd, 'log', '--format=%h %s', '@{u}..HEAD').catch(() => '')).split('\n').filter(Boolean);
+  if (!commits.length) return { commits, canShip: false, why: 'aucun commit en attente' };
+  const branch = await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '?');
+  if (branch !== 'main') return { commits, canShip: false, why: `${repo} est sur ${branch}` };
+  if (await git(cwd, 'status', '--porcelain').catch(() => 'x')) return { commits, canShip: false, why: `des modifications non commitées traînent dans ${repo}` };
+  if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) return { commits, canShip: false, why: `pas de pipeline Release dans ${repo}` };
+  return { commits, canShip: true, why: '' };
 }

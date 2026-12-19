@@ -81,7 +81,7 @@ export const notedTitles = (report: string): string[] =>
 
 /** Les échanges arrivés depuis sa dernière ronde (pas les siens, seulement ceux qui sont terminés, ou restés sans réponse). */
 export function newSince(asks: Ask[], since: string, now = Date.now()): Ask[] {
-  return asks.filter((a) => a.at > since && (a.chosen ?? a.agent) !== AMELIORATEUR && (a.status === 'answered' || a.status === 'error' || sansReponse(a, now)));
+  return asks.filter((a) => a.at > since && (a.chosen ?? a.agent) !== AMELIORATEUR && (a.status === 'answered' || a.status === 'cut' || a.status === 'error' || sansReponse(a, now)));
 }
 
 /** La demande de sa ronde de la journée : relire ce qui vient de se passer et proposer, sans qu'on le lui demande. */

@@ -39,7 +39,8 @@ import { PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCal
 import { startVeille } from './veille.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
-import { CARTE, GIT, develop, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
+import { CARTE, GIT, deploy, develop, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
+import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,6 +58,8 @@ const auth = { Authorization: `Bearer ${TOKEN}` };
 const CACHE = path.join(os.homedir(), 'Library/Caches/qg-aylabs');
 /** Les tâches que l'Améliorateur a fait noter (pour son récap du soir). */
 const NOTED = path.join(CACHE, 'ameliorateur-taches.json');
+/** Les chantiers du Développeur en cours : ce qui y reste au démarrage a été coupé par un redémarrage. */
+const EN_COURS = path.join(CACHE, 'chantiers-en-cours.json');
 fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 });
 
 // --- Claude Code : le CLI de l'app Claude, sinon l'installation native ---
@@ -683,7 +686,8 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   busyRepos.add(repo);
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   const actif = track({ agent: agent.id, ask: String(ask), text: String(text), step: `s’y met dans ${repo}` });
-  const step = (who: string, t: string) => { actif.step(t, who); return qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4); };
+  note(EN_COURS, { ask: String(ask), repo, name: String(name).slice(0, 40), agent: agent.id, text: String(text).slice(0, 200), at: new Date().toISOString(), last: `s’y met dans ${repo}` });
+  const step = (who: string, t: string) => { actif.step(t, who); noteStep(EN_COURS, String(ask), t); return qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4); };
   void (async () => {
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
     if (backlog) {
@@ -712,7 +716,7 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
     await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: shorten(out.text, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });
     if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${shorten(out.text, 6800)}`, agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));
     log(`développeur ${repo} : ${done}`);
-  })().finally(() => { busyRepos.delete(repo); actif.done(); });
+  })().finally(() => { busyRepos.delete(repo); actif.done(); forget(EN_COURS, String(ask)); });
   return { repo, why };
 }
 
@@ -764,6 +768,25 @@ startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/mo
 startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
 setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
+
+// Chantiers coupés par le redémarrage : l'échange passe « coupé », Aymeric est prévenu, les commits restés repartent en ligne
+async function recoverCut() {
+  for (const e of takeOrphans(EN_COURS)) {
+    const log = (m: string) => console.log(`${new Date().toISOString()} chantier coupé ${e.repo} : ${m}`);
+    const left = await leftovers(e.repo).catch((err: Error) => ({ commits: [], canShip: false, why: err.message }));
+    log(left.commits.length ? `${left.commits.length} commit(s) en attente` : 'aucun commit en attente');
+    let shipped: { ok: boolean; text: string } | null = null;
+    if (left.canShip && !busyRepos.has(e.repo)) {
+      busyRepos.add(e.repo);
+      const step = (who: string, t: string) => qgSure(`/api/moteur/asks/${e.ask}/step`, { agent: who, text: t.slice(0, 300) }, 8);
+      try { shipped = await deploy({ step }, e.repo, left.commits); } finally { busyRepos.delete(e.repo); }
+    }
+    const answer = cutMessage(e, left, shipped);
+    await qgSure(`/api/moteur/asks/${e.ask}/step`, { agent: shipped ? 'deploiement' : 'developpeur', text: shipped?.ok ? 'coupé, puis remis en ligne' : 'coupé', done: true, cut: true, answer }, 8);
+    if (telegram) await telegram.notify(`${e.name} — ${e.repo}\n« ${e.text.slice(0, 120)} »\n\n${answer}`, e.agent).catch((err: Error) => log(`Telegram : ${err.message}`));
+  }
+}
+void recoverCut();
 
 // Reconnexion sans fin : redéploiement du QG, Mac qui sort de veille, coupure réseau.
 let delay = 1000;

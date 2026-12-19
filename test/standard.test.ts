@@ -538,3 +538,19 @@ test('Telegram : une demande pour un agent qui n’a qu’une session passe « p
   const out = await moteurRoute('POST', '/api/moteur/asks', { text: 'Il en est où le montage ?' }) as { ask: { status: string } };
   assert.equal(out.ask.status, 'error');
 });
+
+test('Chantier coupé : ce qui reste noté au démarrage est coupé, avec ses commits remis en ligne ou la raison', async () => {
+  const { note, step, forget, takeOrphans, cutMessage } = await import('../moteur/coupes.ts');
+  const file = join(realpathSync(mkdtempSync(join(tmpdir(), 'coupes-'))), 'en-cours.json');
+  const e = { ask: 'a1', repo: 'projets', name: 'Développeur', agent: 'developpeur', text: 'lance un dev', at: '2026-12-18T16:00:00Z', last: 's’y met dans projets' };
+  note(file, e); note(file, { ...e, ask: 'a2' }); forget(file, 'a2'); step(file, 'a1', 'a commité e09a2f3 dans projets');
+  const orphans = takeOrphans(file);
+  assert.deepEqual(orphans.map((o) => [o.ask, o.last]), [['a1', 'a commité e09a2f3 dans projets']]);
+  assert.deepEqual(takeOrphans(file), [], 'vidé après lecture');
+  const relance = cutMessage(orphans[0]!, { commits: ['e09a2f3 Favoris'], canShip: true, why: '' }, { ok: true, text: 'Commit e09a2f3 · pipeline verte · redéployé.' });
+  assert.match(relance, /coupé[\s\S]*« a commité e09a2f3 dans projets »[\s\S]*e09a2f3\) : mise en ligne relancée/);
+  assert.match(cutMessage(e, { commits: ['abc1234 x'], canShip: false, why: 'des modifications non commitées traînent dans projets' }, null), /pas remis en ligne : des modifications/);
+  assert.match(cutMessage(e, { commits: [], canShip: false, why: '' }, null), /Aucun commit en attente/);
+  const { statutDemande } = await import('../shared/routing.ts');
+  assert.match(statutDemande({ status: 'cut', at: e.at, answer: 'x' }), /coupé/);
+});

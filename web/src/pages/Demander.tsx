@@ -95,7 +95,7 @@ export function Demander() {
                       <span className="block truncate text-sm text-text">{a.text}</span>
                       <span className="text-xs text-muted">
                         {a.via === 'telegram' && 'Telegram · '}
-                        {a.status === 'error' ? `Erreur : ${a.error}` : who ? `${who.name}${a.status === 'launched' ? ' · lancé' : a.status === 'opened' ? ' · ouvert' : a.status === 'answered' ? ' · a répondu' : a.status === 'working' ? ' · au travail' : a.status === 'proposed' ? ' · proposé, pas lancé' : ' · proposé'}` : 'Personne'}
+                        {a.status === 'error' ? `Erreur : ${a.error}` : who ? `${who.name}${a.status === 'launched' ? ' · lancé' : a.status === 'opened' ? ' · ouvert' : a.status === 'answered' ? ' · a répondu' : a.status === 'working' ? ' · au travail' : a.status === 'cut' ? ' · coupé' : a.status === 'proposed' ? ' · proposé, pas lancé' : ' · proposé'}` : 'Personne'}
                         {corrected && ` · corrigé (il proposait ${byId(a.agent)?.name ?? a.agent})`}
                       </span>
                     </span>
@@ -128,7 +128,7 @@ export function Answer({ ask, agents, byId, busy, onGo }: {
   const [other, setOther] = useState('');
   if (ask.status === 'error') return <Notice tone="warn">Le Standardiste n’a pas pu répondre : {ask.error}</Notice>;
   const agent = byId(ask.agent);
-  const done = ask.status === 'launched' || ask.status === 'opened' || ask.status === 'answered' || ask.status === 'working';
+  const done = ask.status === 'launched' || ask.status === 'opened' || ask.status === 'answered' || ask.status === 'working' || ask.status === 'cut';
   const candidates = agents.filter((a) => a.kind !== 'standard' && (a.launch || a.open));
   return (
     <Panel>

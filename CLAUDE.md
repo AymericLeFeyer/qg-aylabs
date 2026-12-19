@@ -106,6 +106,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Garde-fou (testé) : pas de push ni de ship en session, pas de réécriture Git ni de changement de branche, ni docker,
   Dockhand, ssh, sudo, launchctl ; rien hors du dépôt (cd, rm -r, redirections, Write/Edit) ; pas de `.env` ni de clés.
 - Bureau dans le labo : salle Infra, en face du Mécano (`DESKS.developpeur`).
+- Chantier coupé (`moteur/coupes.ts`) : le moteur note chaque chantier dans `~/Library/Caches/qg-aylabs/chantiers-en-cours.json`
+  tant qu'il dure ; au démarrage, ce qui y reste est coupé : l'échange passe `cut` (« coupé », avec la dernière étape), les
+  commits restés sur le Mac repartent en ligne (`leftovers` + `deploy` de `moteur/dev.ts`), Telegram prévient Aymeric.
 
 ## L'Améliorateur (tes retours sur l'équipe)
 - `ameliorateur` (infra, Opus) répond avec le contexte spécial `echanges:` (`moteur/ameliorateur.ts` : tous les échanges du jour lus à `/api/asks`, et au moins les 5 derniers presque entiers, sans les siens) plus `projets:`. Il lit les 5 derniers échanges de la conversation (les autres agents : 3 ; la mémoire de Telegram et du labo en garde 5).

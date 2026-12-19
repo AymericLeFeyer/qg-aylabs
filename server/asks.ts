@@ -204,12 +204,13 @@ export async function answerAlso(id: string, history: Turn[] = []): Promise<Ask>
 }
 
 /** Une étape d'un travail autonome, envoyée par le moteur ; `done` = le compte rendu final. */
-export function stepAsk(id: string, step: { agent: string; text: string; done?: boolean; answer?: string; cost?: number }): Ask {
+export function stepAsk(id: string, step: { agent: string; text: string; done?: boolean; cut?: boolean; answer?: string; cost?: number }): Ask {
   const ask = getAsk(id);
   if (!ask) throw notFound();
   if (step.done) addUsage(ask.chosen ?? 'developpeur', step.cost, ask.id);
   ask.steps = [...(ask.steps ?? []), { at: new Date().toISOString(), agent: step.agent, text: step.text }].slice(-30);
-  if (step.done) Object.assign(ask, { status: 'answered', answer: step.answer ?? ask.answer });
+  // coupé : le moteur a redémarré pendant le travail (il le dit à son retour)
+  if (step.done) Object.assign(ask, { status: step.cut ? 'cut' : 'answered', answer: step.answer ?? ask.answer });
   else if (ask.status !== 'answered') ask.status = 'working';
   saveAsk(ask);
   return ask;
@@ -296,8 +297,8 @@ export async function moteurRoute(method: string, pathname: string, body: Record
   }
   const st = /^\/api\/moteur\/asks\/([\w-]{1,64})\/step$/.exec(pathname);
   if (method === 'POST' && st) {
-    const s = fields({ agent: z.string().max(60), text: z.string().trim().min(1).max(300), done: z.boolean().optional(), answer: z.string().max(8000).optional(), cost: z.number().min(0).max(1000).optional() }, body);
-    return stepAsk(st[1]!, { agent: s.agent!, text: s.text!, done: s.done, answer: s.answer, cost: s.cost });
+    const s = fields({ agent: z.string().max(60), text: z.string().trim().min(1).max(300), done: z.boolean().optional(), cut: z.boolean().optional(), answer: z.string().max(8000).optional(), cost: z.number().min(0).max(1000).optional() }, body);
+    return stepAsk(st[1]!, { agent: s.agent!, text: s.text!, done: s.done, cut: s.cut, answer: s.answer, cost: s.cost });
   }
   const al = /^\/api\/moteur\/asks\/([\w-]{1,64})\/also$/.exec(pathname);
   if (method === 'POST' && al) return { ask: await answerAlso(al[1]!, fields({ history: HISTORY }, body).history ?? []) };

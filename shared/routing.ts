@@ -72,6 +72,7 @@ export function sansReponse(a: Pick<Ask, 'status' | 'at' | 'answer'>, now = Date
 export function statutDemande(a: Pick<Ask, 'status' | 'at' | 'answer'>, now = Date.now()): string {
   if (sansReponse(a, now)) return 'sans réponse : session ou page proposée, pas lancée';
   if (a.status === 'proposed') return 'session ou page proposée, pas lancée';
+  if (a.status === 'cut') return 'coupé (moteur redémarré pendant le travail)';
   return a.status;
 }
 

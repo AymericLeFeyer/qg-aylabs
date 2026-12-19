@@ -207,7 +207,8 @@ export interface Ask {
   chosen: string | null;
   /** working : un travail autonome est en cours (Développeur, puis Déployeur) ; `steps` dit où il en est.
    *  proposed : Telegram a proposé une session ou une page, pas encore lancée (une demande sans réponse) */
-  status: 'routed' | 'proposed' | 'launched' | 'opened' | 'working' | 'answered' | 'error';
+  /** cut = travail autonome coupé (moteur redémarré pendant le travail) */
+  status: 'routed' | 'proposed' | 'launched' | 'opened' | 'working' | 'answered' | 'cut' | 'error';
   /** les étapes d'un travail autonome, dans l'ordre : qui fait quoi */
   steps?: Step[] | null;
   error?: string | null;
