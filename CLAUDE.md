@@ -49,6 +49,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **Questions d'état** : contexte spécial `atelier:` (`moteur/etat.ts` : bulle, sessions Claude Code dans le dossier de l'agent, dernier échange). Le Monteur répond avec (`agents/montage/CLAUDE.md`) ; pour un agent qui n'a qu'une session, Telegram répond à « il en est où ? » (`isStateQuestion`) avec cet état, puis le bouton de session.
 - Les agents de `also` qui savent répondre répondent même si l'agent principal n'a qu'une session ou une appli (`answerAlso`, `POST /api/moteur/asks/:id/also`).
 - Une demande Telegram dont l'agent n'a ni réponse directe ni travail passe `proposed` (« proposée, pas lancée ») ; `sansReponse` / `statutDemande` (`shared/routing.ts`) la font compter sans réponse par le journal et l'Améliorateur, comme une demande restée `routed` plus de 10 min.
+- **Demande en erreur** (moteur cassé, QG injoignable) : gardée 24 h dans `telegram-erreurs.json` (cache), bouton « Relancer »
+  (`x:<id>`) qui la refait avec la conversation d'alors ; au démarrage du moteur, celles de moins de 6 h sont rappelées une fois.
 - **Notifications** : `POST /api/notify {text}` → travail `notify` → Telegram. Pour les routines et alertes (Veilleur).
 
 ## L'Intendant (Todo)

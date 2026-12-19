@@ -64,10 +64,31 @@ import { fresh, remember } from '../shared/routing.ts';
 export { fresh, remember };
 
 const MEMORY = join(homedir(), 'Library/Caches/qg-aylabs/telegram-conversation.json');
+const FAILED = join(homedir(), 'Library/Caches/qg-aylabs/telegram-erreurs.json');
+
+/** Une demande Telegram en erreur : gardée (texte et conversation d'alors) pour la relancer d'un bouton. */
+export interface Failed { id: string; text: string; history: Turn[]; error: string; at: string; recalled?: boolean }
+/** Les demandes à garder : 20 au plus, celles des dernières 24 h. */
+export function keepFailed(list: Failed[], f: Failed, now = Date.now()): Failed[] {
+  return [...list.filter((x) => now - Date.parse(x.at) < 24 * 3600_000 && x.id !== f.id), f].slice(-20);
+}
+/** Au redémarrage : celles des dernières heures pas encore rappelées. */
+export function toRecall(list: Failed[], now = Date.now(), hours = 6): Failed[] {
+  return list.filter((x) => !x.recalled && now - Date.parse(x.at) < hours * 3600_000);
+}
+const retryButton = (id: string) => ({ reply_markup: { inline_keyboard: [[{ text: 'Relancer', callback_data: `x:${id}` }]] } });
 
 export function startTelegram(d: TelegramDeps) {
   let history: Turn[] = [];
   try { history = JSON.parse(readFileSync(MEMORY, 'utf8')) as Turn[]; } catch { /* première conversation */ }
+  const readFailed = (): Failed[] => { try { return JSON.parse(readFileSync(FAILED, 'utf8')) as Failed[]; } catch { return []; } };
+  const writeFailed = (list: Failed[]) => { try { mkdirSync(join(FAILED, '..'), { recursive: true }); writeFileSync(FAILED, JSON.stringify(list), { mode: 0o600 }); } catch { /* en mémoire seulement */ } };
+  /** La demande a échoué : on la garde, et le message d'erreur porte un bouton « Relancer ». */
+  const failed = async (text: string, before: Turn[], error: string) => {
+    const f: Failed = { id: Math.random().toString(36).slice(2, 10), text: text.slice(0, 4000), history: before, error: error.slice(0, 300), at: new Date().toISOString() };
+    writeFailed(keepFailed(readFailed(), f));
+    await send(`Je n’ai pas pu m’en occuper : ${esc(f.error)}\n\nQuand c’est réparé, relance-la d’un clic.`, retryButton(f.id));
+  };
   const keep = (text: string, answer: string, agent: string | null) => {
     history = remember(history, { text: text.slice(0, 4000), answer: answer.slice(0, 8000), agent, at: new Date().toISOString() });
     try { mkdirSync(join(MEMORY, '..'), { recursive: true }); writeFileSync(MEMORY, JSON.stringify(history), { mode: 0o600 }); } catch { /* en mémoire seulement */ }
@@ -121,6 +142,13 @@ export function startTelegram(d: TelegramDeps) {
       if (voice) text = await d.transcribe(await download(voice.file_id), voice.mime_type || 'audio/ogg');
       if (text.length < 2) { await send(voice ? 'Je n’ai rien entendu dans ce vocal.' : 'Dis-m’en un peu plus ?'); return; }
       const before = fresh(history);
+      // une erreur (moteur cassé, QG injoignable) : la demande n'est pas perdue, un bouton la relance
+      await handle(text, before).catch((e: Error) => failed(text, before, e.message));
+    });
+  }
+
+  async function handle(text: string, before: Turn[]) {
+    {
       const { ask, cards } = await d.qg<{ ask: Ask; cards: AskCard[] }>('/api/moteur/asks', { text: text.slice(0, 4000), history: before });
       const c = cards[0];
       switch (plan(ask, cards)) {
@@ -158,13 +186,38 @@ export function startTelegram(d: TelegramDeps) {
           return;
         }
         default:
-          await send(esc(ask.status === 'error' ? `Je n’ai pas pu m’en occuper : ${ask.error ?? 'erreur'}` : ask.why || 'Personne ne sait faire ça pour l’instant.'));
+          if (ask.status === 'error') await failed(text, before, ask.error ?? 'erreur');
+          else await send(esc(ask.why || 'Personne ne sait faire ça pour l’instant.'));
       }
-    });
+    }
+  }
+
+  /** « Relancer » : la demande gardée repart, avec la conversation d'alors. */
+  async function retry(c: TgCallback, id: string) {
+    const list = readFailed();
+    const f = list.find((x) => x.id === id);
+    await api('answerCallbackQuery', { callback_query_id: c.id, text: f ? 'Je la relance…' : 'Elle n’est plus gardée (plus de 24 h).' }).catch(() => {});
+    if (!f) return;
+    writeFailed(list.filter((x) => x.id !== id));
+    if (c.message) await api('editMessageReplyMarkup', { chat_id: d.chatId, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    await send(`Je relance : « ${esc(f.text.slice(0, 300))} »`);
+    await typing(() => handle(f.text, f.history.length ? f.history : fresh(history)).catch((e: Error) => failed(f.text, f.history, e.message)));
+  }
+
+  /** Au démarrage du moteur : les demandes en erreur des dernières heures, chacune avec son bouton. */
+  async function recall() {
+    const list = readFailed();
+    const due = toRecall(list);
+    if (!due.length) return;
+    await send(`${due.length > 1 ? `${due.length} demandes ont échoué` : 'Une demande a échoué'} avant le redémarrage du moteur :`);
+    for (const f of due) await send(`« ${esc(f.text.slice(0, 300))} »\n(${esc(f.error.slice(0, 160))})`, retryButton(f.id));
+    writeFailed(list.map((x) => (due.includes(x) ? { ...x, recalled: true } : x)));
   }
 
   async function onCallback(c: TgCallback) {
     if (!mine(c.from)) return;
+    const x = /^x:([a-z0-9]{1,12})$/.exec(c.data ?? '');
+    if (x) { await retry(c, x[1]!); return; }
     const m = /^s:([\w-]{1,40}):([\w-]{1,40})$/.exec(c.data ?? '');
     if (!m) return;
     const [, askId, agent] = m;
@@ -186,6 +239,7 @@ export function startTelegram(d: TelegramDeps) {
       }
     }
     d.log(`Telegram : @${me.username} écoute${d.chatId ? '' : ' (TELEGRAM_CHAT_ID vide : il ne sert personne)'}`);
+    if (d.chatId) void recall().catch((e: Error) => d.log(`Telegram : rappel des demandes en erreur : ${e.message}`));
     for (;;) {
       let updates: TgUpdate[] = [];
       try {

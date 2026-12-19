@@ -608,3 +608,12 @@ test('Relance du moteur : seulement sur un commit mis en ligne (sur origin/main)
   assert.equal(await newCode(dir, from), null); // quelqu'un modifie le dépôt
   assert.equal(await noClaudeChild(), true);
 });
+
+test('Telegram : une demande en erreur est gardée 24 h pour « Relancer », rappelée une fois au redémarrage si elle a moins de 6 h', async () => {
+  const { keepFailed, toRecall } = await import('../moteur/telegram.ts');
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  const f = (id: string, h: number, recalled = false) => ({ id, text: id, history: [], error: 'spawn claude ENOENT', at: new Date(now - h * 3600_000).toISOString(), recalled });
+  const list = keepFailed([f('vieille', 30), f('a', 2), f('b', 8)], f('c', 0), now);
+  assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(toRecall([...list, f('d', 1, true)], now).map((x) => x.id), ['a', 'c']);
+});
