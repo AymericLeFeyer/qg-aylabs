@@ -29,13 +29,14 @@ import { CharacterArt, type Mood, type Posture } from '@/components/CharacterArt
 // 1er étage, où l'on fait sa pause (café, sieste, détente, bibliothèque, salon, jeux, terrasse). L'escalier relie
 // les deux, au même endroit à chaque étage.
 const W = 48, D = 22;
+const UP_X0 = 12;
 export type Floor = 0 | 1;
-const TERRASSE = { x: 34, y: 22, w: 14, d: 7 };
+const TERRASSE = { x: UP_X0, y: 22, w: 48 - UP_X0, d: 7 }; // le jardin, sur toute la longueur de l'étage
 const CORRIDOR = 9.1;
 const DOOR_X = 41.1; // l'allée de la salle de jeux, qui mène à la porte de la terrasse
 const LANE_JEUX = 15, LANE_TERRASSE = 23.2;
 /** L'étage ne couvre pas tout : il commence en x = UP_X (à gauche, le toit du rez-de-chaussée). */
-const UP_X = 12;
+const UP_X = UP_X0;
 /** L'escalier : ses marches (x 12.2 → 15.4, juste sous l'allée), et le point de l'allée où l'on monte ou descend. */
 const STAIRS = { x: 12.2, y: 9.75, w: 3.2, d: 1.15 };
 const STAIRS_FOOT: Pt = { x: 15.8, y: CORRIDOR };
@@ -171,6 +172,10 @@ const PLACE_LIST: Place[] = [
   spot('deck-1', 35.3, 26.1, { posture: 'stand', via: terrasse(34.9), zone: 'terrasse' }), spot('deck-2', 36.3, 26.4, { posture: 'stand', via: terrasse(34.9, { x: 34.9, y: 26.4 }), zone: 'terrasse', flip: true }),
   spot('deck-3', 37.8, 26.2, { posture: 'stand', via: terrasse(37.8), zone: 'terrasse' }),
   ...[42.6, 43.7, 44.8, 45.9].map((x, i) => spot(`transat-${i}`, x + 0.35, 24.5, { via: terrasse(x + 0.35), zone: 'terrasse', nap: true })),
+  spot('jardin-transat-1', 19.95, 25.0, { via: terrasse(19.95), zone: 'terrasse', nap: true }), spot('jardin-transat-2', 21.15, 25.0, { via: terrasse(21.15), zone: 'terrasse', nap: true }),
+  spot('jardin-table-1', 25.7, 25.0, { via: terrasse(25.7), zone: 'terrasse' }), spot('jardin-table-2', 27.1, 25.0, { via: terrasse(27.1), zone: 'terrasse', flip: true }),
+  spot('jardin-table-3', 29.9, 24.6, { via: terrasse(29.9), zone: 'terrasse' }), spot('jardin-table-4', 31.3, 24.6, { via: terrasse(31.3), zone: 'terrasse', flip: true }),
+  spot('jardin-mare', 15.4, 25.2, { posture: 'stand', via: terrasse(15.4), zone: 'terrasse' }),
   spot('hamac', 44.6, 27.6, { via: terrasse(DOOR_X, { x: DOOR_X, y: 26.6 }, { x: 44.6, y: 26.6 }), zone: 'terrasse', nap: true }),
   // les jeux (pas des places où l'on reste) : ping-pong, babyfoot, aquarium
   spot('pingpong-g', 34.9, 11.95, { posture: 'stand', zone: 'jeux', home: false }),
@@ -182,20 +187,58 @@ const PLACE_LIST: Place[] = [
 const PLACES: Record<string, Place> = Object.fromEntries([...PLACE_LIST, stairsAt(0), stairsAt(1)].map((p) => [p.id, p]));
 const HOMES = PLACE_LIST.filter((p) => p.home && p.floor === 1);
 
-/** L'escalier : des marches qui montent vers la gauche au rez-de-chaussée ; à l'étage, la trémie et sa rampe. */
+/**
+ * L'escalier. Au rez-de-chaussée : un escalier en bois qui monte vers la gauche et file dans le plafond, garde-corps en
+ * verre et main courante. À l'étage : la trémie, ses marches qui descendent, et une rambarde vitrée autour.
+ */
 function stairs(floor: Floor): Item[] {
-  const { x, y, w, d } = STAIRS, n = 6, sw = w / n;
-  const rail = (z: number) => <line x1={P(x, y + d, z)[0]} y1={P(x, y + d, z)[1]} x2={P(x + w, y + d, z)[0]} y2={P(x + w, y + d, z)[1]} stroke="#475569" strokeWidth="2" />;
+  const { x, y, w, d } = STAIRS, n = 8, sw = w / n, rise = 0.24;
+  const wood = '#b77a47', tread = '#d9a066', glassC = '#bfe3ff';
+  if (floor === 0) {
+    const top = n * rise;
+    const slope = (dy: number, dz: number) => [P(x + w, dy, rise + dz), P(x, dy, top + dz)] as const;
+    const [a0, a1] = slope(y + d, 0.05), [b0, b1] = slope(y + d, 0.95);
+    return [{
+      key: 'escalier-0', depth: x + w / 2 + y + d / 2 - 0.4,
+      node: (
+        <g>
+          {/* le mur qui monte avec l'escalier jusqu'au plafond */}
+          {boxFaces({ x: x - 0.18, y: y - 0.05, w: 0.18, d: d + 0.1, h: 3, color: '#e9e2d6' })}
+          {Array.from({ length: n }, (_, i) => <g key={i}>{boxFaces({ x: x + w - (i + 1) * sw, y, w: sw + 0.01, d, h: rise * (i + 1), color: wood, top: tread })}</g>)}
+          {/* nez de marche, plus clair */}
+          {Array.from({ length: n }, (_, i) => <line key={`n${i}`} x1={P(x + w - i * sw, y, rise * (i + 1))[0]} y1={P(x + w - i * sw, y, rise * (i + 1))[1]} x2={P(x + w - i * sw, y + d, rise * (i + 1))[0]} y2={P(x + w - i * sw, y + d, rise * (i + 1))[1]} stroke="#f3d3a8" strokeWidth="1.2" />)}
+          {/* garde-corps vitré et main courante */}
+          <polygon points={[a0, a1, b1, b0].map(([u, v]) => `${u.toFixed(1)},${v.toFixed(1)}`).join(' ')} style={{ fill: glassC, opacity: 0.35 }} />
+          <line x1={b0[0]} y1={b0[1]} x2={b1[0]} y2={b1[1]} stroke="#64748b" strokeWidth="2.5" strokeLinecap="round" />
+          {[0, 0.5, 1].map((k) => { const px = x + w - k * w, pz = rise + k * (top - rise); return <line key={k} x1={P(px, y + d, pz)[0]} y1={P(px, y + d, pz)[1]} x2={P(px, y + d, pz + 0.95)[0]} y2={P(px, y + d, pz + 0.95)[1]} stroke="#64748b" strokeWidth="2" />; })}
+          {/* le panneau, au pied */}
+          {boxFaces({ x: x + w + 0.25, y: y + d - 0.1, w: 0.06, d: 0.06, h: 1.1, color: '#475569' })}
+          <rect transform={wallMatrix(x + w + 0.05, y + d - 0.1, 1.45)} width={1.6 * T} height={0.42 * T} rx="4" fill="#0f766e" />
+          <text transform={wallMatrix(x + w + 0.12, y + d - 0.1, 1.17)} fontSize="8.5" fontWeight="700" fill="white">↑ 1er étage</text>
+        </g>
+      ),
+    }];
+  }
+  const clip = 'tremie-clip';
+  const rail = (spec: { x: number; y: number; w: number; d: number }) => boxFaces({ ...spec, h: 0.9, color: glassC, top: '#94a3b8', opacity: 0.45 });
   return [{
-    key: `escalier-${floor}`, depth: x + w / 2 + y + d / 2 - 0.6,
-    node: floor === 0 ? (
-      <g>{Array.from({ length: n }, (_, i) => <g key={i}>{boxFaces({ x: x + w - (i + 1) * sw, y, w: sw, d, h: 0.28 * (i + 1), color: '#cbb894', top: '#e2d2b4' })}</g>)}
-        <line x1={P(x + w, y + d, 0.9)[0]} y1={P(x + w, y + d, 0.9)[1]} x2={P(x, y + d, 0.9 + 0.28 * n)[0]} y2={P(x, y + d, 0.9 + 0.28 * n)[1]} stroke="#475569" strokeWidth="2" />
-        <FloorText x={x + 0.2} y={y + d + 0.45} size={9} fill="#6b5b3e">↑ 1ER ÉTAGE</FloorText></g>
-    ) : (
-      <g><polygon points={flat(x, y, w, d, 0.004)} style={{ fill: '#3b3328' }} />
-        {Array.from({ length: 3 }, (_, i) => <polygon key={i} points={flat(x + w - (i + 1) * sw, y + 0.08, sw - 0.04, d - 0.16, 0.006 - 0.0)} style={{ fill: i % 2 ? '#6b5b3e' : '#7d6a4a' }} />)}
-        {rail(0.9)}<FloorText x={x + 0.2} y={y + d + 0.45} size={9} fill="#6b5b3e">↓ REZ-DE-CHAUSSÉE</FloorText></g>
+    key: 'escalier-1', depth: x + w / 2 + y + d / 2 + 0.2,
+    node: (
+      <g>
+        <defs><clipPath id={clip}><polygon points={flat(x, y, w, d, 0)} /></clipPath></defs>
+        <polygon points={flat(x - 0.08, y - 0.08, w + 0.16, d + 0.16, 0.004)} style={{ fill: '#8a6a4a' }} />
+        <polygon points={flat(x, y, w, d, 0.005)} style={{ fill: '#2b2420' }} />
+        {/* les marches qui descendent, vues par la trémie */}
+        <g clipPath={`url(#${clip})`}>
+          {Array.from({ length: n }, (_, i) => <g key={i}>{boxFaces({ x: x + i * sw, y, w: sw + 0.01, d, h: 0.06, z: -(i + 1) * rise, color: wood, top: i % 2 ? tread : '#c98f5a' })}</g>)}
+        </g>
+        {rail({ x, y: y - 0.05, w, d: 0.05 })}
+        {rail({ x: x - 0.05, y, w: 0.05, d })}
+        {rail({ x, y: y + d, w, d: 0.05 })}
+        <rect transform={wallMatrix(x + w + 0.05, y + d - 0.1, 1.45)} width={2.3 * T} height={0.42 * T} rx="4" fill="#0f766e" />
+        <text transform={wallMatrix(x + w + 0.12, y + d - 0.1, 1.17)} fontSize="8.5" fontWeight="700" fill="white">↓ Rez-de-chaussée</text>
+        {boxFaces({ x: x + w + 0.25, y: y + d - 0.1, w: 0.06, d: 0.06, h: 1.1, color: '#475569' })}
+      </g>
     ),
   }];
 }
@@ -295,12 +338,33 @@ function decor1(): Item[] {
   [['#f43f5e', 42.6], ['#38bdf8', 43.7], ['#facc15', 44.8], ['#22c55e', 45.9]].forEach(([c, x]) => add(Dt.deckchair(x as number, 23.4, c as string)));
   add(Dt.hammock(43.0, 27.6, 3.2, '#f59e0b')); add(Dt.tree(42.2, 28.2, 1.1)); add(Dt.tree(47.2, 26.6, 1.2)); add(Dt.tree(35.0, 28.2, 1.3)); add(Dt.tree(38.4, 28.4, 1));
   add(Dt.bush(36.7, 28.6)); add(Dt.bush(40.0, 28.4, 1.1)); add(Dt.bush(47.4, 23.0, 0.9));
-  add(Dt.fence(34.2, 28.95, 13.7, 'x')); add(Dt.fence(47.95, 22.2, 6.8, 'y'));
+  add(Dt.fence(12.2, 28.95, 35.7, 'x')); add(Dt.fence(47.95, 22.2, 6.8, 'y')); add(Dt.fence(12.05, 22.2, 6.8, 'y'));
+  // le jardin, côté gauche : la mare et ses transats, une table sous un parasol, des massifs, des arbres
+  add(Dt.deckchair(19.6, 23.9, '#fb7185')); add(Dt.deckchair(20.8, 23.9, '#a78bfa'));
+  add(Dt.parasol(26.4, 25.0, '#22c55e')); add(F.stool(25.7, 25.0)); add(F.stool(27.1, 25.0));
+  add(Dt.parasol(30.6, 24.6, '#f43f5e')); add(F.stool(29.9, 24.6)); add(F.stool(31.3, 24.6));
+  [[14.6, 28.2, 1.3], [22.4, 28.3, 1.1], [29.0, 28.4, 1.3], [33.0, 28.2, 1.0], [12.9, 24.6, 0.9]].forEach(([x, y, s]) => add(Dt.tree(x!, y!, s)));
+  [[16.0, 28.6], [19.2, 28.5], [25.0, 28.6], [31.2, 28.6], [21.6, 26.4, 0.8], [13.4, 26.8, 0.8]].forEach(([x, y, s]) => add(Dt.bush(x!, y!, s ?? 1)));
+  add(flowers(23.2, 26.9, 2.6)); add(flowers(33.6, 26.6, 1.8)); add(flowers(13.4, 22.3, 2.4)); add(flowers(27.0, 22.3, 2.4));
   add(stairs(1));
   // parois vitrées basses (aucune ne coupe l'allée centrale ni la porte de la terrasse)
   add(F.glass(21.95, 0.3, 0.1, 3)); add(F.glass(33.95, 0.3, 0.1, 3));
-  add(F.glass(21.95, 11.2, 0.1, 3.6)); add(F.glass(33.95, 11.2, 0.1, 4)); add(F.glass(34.3, 21.95, 6.2, 0.1)); add(F.glass(41.7, 21.95, 6.0, 0.1));
+  add(F.glass(21.95, 11.2, 0.1, 3.6)); add(F.glass(33.95, 11.2, 0.1, 4)); add(F.glass(12.3, 21.95, 28.2, 0.1)); add(F.glass(41.7, 21.95, 6.0, 0.1));
   return items;
+}
+
+/** Un massif de fleurs : terre et fleurs de toutes les couleurs. */
+function flowers(x: number, y: number, w: number): Item[] {
+  const colors = ['#f43f5e', '#facc15', '#a78bfa', '#fb923c', '#f472b6', '#ffffff'];
+  return [{
+    key: `fleurs-${x}-${y}`, depth: x + w / 2 + y + 0.3,
+    node: (
+      <g>
+        {boxFaces({ x, y, w, d: 0.6, h: 0.18, color: '#7c4a2d', top: '#5b3a22' })}
+        {Array.from({ length: Math.round(w * 4) }, (_, i) => { const [u, v] = P(x + 0.15 + i * 0.25, y + 0.15 + (i % 2) * 0.3, 0.32); return <circle key={i} cx={u} cy={v} r="2.6" style={{ fill: colors[i % colors.length] }} />; })}
+      </g>
+    ),
+  }];
 }
 
 /** Le sol, les pièces, l'allée, les murs, les fenêtres : `x0` est le bord gauche de l'étage. */
@@ -311,17 +375,15 @@ function Shell({ floor }: { floor: Floor }) {
     <g>
       {floor === 1 && (
         <>
-          {/* le toit du rez-de-chaussée, à gauche de l'étage */}
-          {boxFaces({ x: 0, y: 0, w: UP_X, d: D, h: 0.45, z: -0.45, color: '#94a3b8', top: '#b8c2cf' })}
-          {[3, 6, 9].map((x) => <g key={x}>{boxFaces({ x, y: 4 + (x % 2), w: 1.2, d: 1.2, h: 0.6, color: '#cbd5e1', top: '#e2e8f0' })}</g>)}
-          {Array.from({ length: 5 }, (_, i) => <g key={`sol-${i}`}>{boxFaces({ x: 1 + i * 2, y: 14, w: 1.6, d: 3.2, h: 0.12, color: '#1e3a8a', top: '#3b82f6' })}</g>)}
-          <FloorText x={0.5} y={21.6} size={11} fill="#475569">TOIT · PANNEAUX SOLAIRES</FloorText>
-          {/* terrasse : pelouse, puis le deck en bois */}
+          {/* le jardin, tout du long : pelouse, le deck en bois devant la porte, un chemin de dalles, la mare */}
           {boxFaces({ x: T0.x, y: T0.y, w: T0.w, d: T0.d, h: 0.4, z: -0.42, color: '#7cb66a', top: '#9fd38a' })}
+          {Array.from({ length: 14 }, (_, i) => <polygon key={`dalle-${i}`} points={flat(13.0 + i * 1.55, 22.85, 0.9, 0.7, 0.004)} style={{ fill: '#e7dcc6' }} />)}
+          <polygon points={Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * Math.PI * 2; const [u, v] = P(17.6 + Math.cos(a) * 2.3, 26.2 + Math.sin(a) * 1.25, 0.003); return `${u.toFixed(1)},${v.toFixed(1)}`; }).join(' ')} style={{ fill: '#60a5fa', stroke: '#c7b79a', strokeWidth: 3 }} />
+          <polygon points={Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2; const [u, v] = P(17.2 + Math.cos(a) * 0.9, 25.9 + Math.sin(a) * 0.45, 0.004); return `${u.toFixed(1)},${v.toFixed(1)}`; }).join(' ')} style={{ fill: '#93c5fd', opacity: 0.8 }} />
           <polygon points={flat(34.4, 22.3, 6.4, 4.5, 0.005)} style={{ fill: '#d6a86c' }} />
           {Array.from({ length: 9 }, (_, i) => <line key={i} x1={P(34.4, 22.3 + i * 0.5, 0.006)[0]} y1={P(34.4, 22.3 + i * 0.5, 0.006)[1]} x2={P(40.8, 22.3 + i * 0.5, 0.006)[0]} y2={P(40.8, 22.3 + i * 0.5, 0.006)[1]} stroke="#b9874f" strokeWidth="1" />)}
           <polygon points={flat(40.5, 22, 1.2, 1.4, 0.006)} style={{ fill: '#d9c9ab' }} />
-          <FloorText x={34.5} y={28.6} size={11} fill="#3f6b33">TERRASSE</FloorText>
+          <FloorText x={12.5} y={28.6} size={11} fill="#3f6b33">JARDIN & TERRASSE</FloorText>
         </>
       )}
       {/* dalle */}
@@ -466,7 +528,10 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
     return pool.length ? pool[seed % pool.length] : undefined;
   };
   /** Un bureau libre : le sien d'abord (ou son poste à part), puis un autre de sa salle, puis n'importe lequel. */
-  const freeDesk = (a: Agent, copy: number): Place | undefined => {
+  const freeDesk = (a: Agent, copy: number, me?: string): Place | undefined => {
+    // il vient de finir et n'est pas encore remonté : son bureau est toujours à lui
+    const mine = me && rt.current[me]?.place, held = mine && PLACES[mine] && !PLACES[mine]!.home && PLACES[mine]!.floor === 0 && taken.current.get(mine) === me ? PLACES[mine] : undefined;
+    if (held) return held;
     const own = PLACES[a.id];
     if (own && copy === 1 && free(own) && !own.home) return own;
     // les bureaux de réserve (sans titulaire) d'abord, pour laisser aux collègues le leur
@@ -510,17 +575,28 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
         const n = want.current.get(a.id) ?? 0;
         const r = rt.current[a.id]!;
         if (n > 0 && !r.busy) {
-          const desk = freeDesk(a, 1);
+          const desk = freeDesk(a, 1, a.id);
           r.busy = true;
           if (desk) {
-            release(r.place, a.id); release(r.home, a.id); r.home = undefined; claim(desk.id, a.id);
+            if (r.place !== desk.id) release(r.place, a.id);
+            release(r.home, a.id); r.home = undefined; claim(desk.id, a.id);
             if (instant) sit(a.id, desk); else { goTo(a.id, desk, RUN); log(`${a.name} court à son bureau`); }
           }
         } else if (n === 0 && r.busy) {
+          // il a fini : il reste un peu à son bureau (20 s à peine), puis remonte faire sa pause
           r.busy = false;
-          release(r.place, a.id);
+          const desk = r.place, linger = instant ? 0 : 12000 + Math.random() * 10000;
           const home = freeHome(false, Math.floor(Math.random() * 97));
-          if (home) { claim(home.id, a.id); r.home = home.id; if (instant) sit(a.id, home); else { goTo(a.id, home, BACK); log(`${a.name} a fini : pause`); } }
+          if (!home) release(desk, a.id);
+          else {
+            claim(home.id, a.id); r.home = home.id;
+            if (instant) { release(desk, a.id); sit(a.id, home); } else {
+              goTo(a.id, home, BACK); r.steps.unshift({ k: 'pause', ms: linger });
+              // le bureau reste à lui le temps qu'il traîne (il le reprend s'il se remet au travail)
+              setTimeout(() => { if (!rt.current[a.id]?.busy) release(desk, a.id); }, linger + 1500);
+              log(`${a.name} a fini : il souffle un peu, puis monte faire sa pause`);
+            }
+          }
         }
         // les copies : une de plus par travail en parallèle, qui apparaît à côté de l'agent ; en trop, elles s'en vont
         for (let c = 2; c <= Math.max(n, 2); c++) {
@@ -641,19 +717,19 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
         setTimeout(() => release(to.id, a.id), 25000);
         log(to.id === 'aquarium' ? `${a.name} regarde les poissons` : `${a.name} va se chercher un café`);
       } else {
-        // une petite réunion à deux
+        // un café à deux, au comptoir (le rez-de-chaussée, lui, est pour ceux qui travaillent)
         const b = pair();
-        const chairs = PLACE_LIST.filter((p) => p.zone === 'reunion' && free(p));
+        const chairs = PLACE_LIST.filter((p) => p.zone === 'cafe' && !p.home && free(p));
         if (!b || chairs.length < 2) return;
         const ms = 9000 + Math.random() * 4000;
-        [[a, chairs[0]!], [b, chairs[chairs.length - 1]!]].forEach(([who, p]) => {
+        [[a, chairs[0]!], [b, chairs[1]!]].forEach(([who, p]) => {
           const w = who as Agent, pl = p as Place, r = rt.current[w.id]!, h = PLACES[r.home!]!;
           claim(pl.id, w.id);
           r.steps = [...trip(h, pl, WALK, h.floor), { k: 'settle', place: pl.id }, { k: 'chat', ms }, ...trip(pl, h, WALK, pl.floor), { k: 'settle', place: h.id }];
           r.started = false;
           setTimeout(() => release(pl.id, w.id), 35000);
         });
-        log(`${a.name} et ${b.name} descendent refaire le monde en salle de réunion`);
+        log(`${a.name} et ${b.name} refont le monde autour d’un café`);
       }
     };
 

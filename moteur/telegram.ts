@@ -25,7 +25,7 @@ export interface TelegramDeps {
 }
 
 interface TgUser { id: number; username?: string; first_name?: string }
-interface TgMessage { message_id: number; chat: { id: number; type?: string; is_forum?: boolean }; message_thread_id?: number; is_topic_message?: boolean; from?: TgUser; text?: string; voice?: { file_id: string; mime_type?: string; duration: number }; audio?: { file_id: string; mime_type?: string } }
+interface TgMessage { message_id: number; chat: { id: number; type?: string; is_forum?: boolean; title?: string }; message_thread_id?: number; is_topic_message?: boolean; reply_to_message?: TgMessage; forum_topic_created?: { name: string }; forum_topic_edited?: { name?: string }; from?: TgUser; text?: string; voice?: { file_id: string; mime_type?: string; duration: number }; audio?: { file_id: string; mime_type?: string } }
 interface TgCallback { id: string; from: TgUser; data?: string; message?: TgMessage }
 interface TgUpdate { update_id: number; message?: TgMessage; callback_query?: TgCallback }
 
@@ -97,6 +97,21 @@ export function keyOfThread(g: Groupe, thread?: number): Where['key'] {
   if (!thread) return 'general';
   return (Object.entries(g.topics) as [TeamId, number][]).find(([, id]) => id === thread)?.[0] ?? 'general';
 }
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * Le domaine d'un sujet d'après son nom (« Tech », « 🛠 Tech », « Chef vidéo », « La maison ») : Aymeric crée et nomme
+ * les sujets lui-même ; le bot les reconnaît. Un nom qu'il ne reconnaît pas : Général (le Standardiste).
+ */
+export function domainOfTopic(teams: Pick<Domaine, 'key' | 'title'>[], name: string, chefs: Record<string, string> = {}): TeamId | undefined {
+  const n = norm(name);
+  if (!n) return undefined;
+  const words = new Set(n.split(' '));
+  // d'abord un mot exact (« Vidéothèque » n'est pas « Vidéo »), puis le nom du chef, puis un bout de nom
+  return (teams.find((t) => words.has(norm(t.title)) || words.has(t.key))
+    ?? teams.find((t) => chefs[t.key] && n.includes(norm(chefs[t.key]!)))
+    ?? teams.find((t) => n.includes(norm(t.title))))?.key;
+}
+
 /** Signe un message du nom de son agent (« Sysadmin : la stack news est retombée »), sans le répéter. */
 export const signe = (text: string, name?: string) => (name && !text.startsWith(name) ? `${name} : ${text}` : text);
 
@@ -166,8 +181,8 @@ export function startTelegram(d: TelegramDeps) {
   const details = (askId: string) => (/localhost|127\.0\.0\.1/.test(d.publicUrl) ? '' : `\n\n<a href="${esc(`${d.publicUrl}/demander?ask=${askId}`)}">Détails</a>`);
 
   /**
-   * `/ici` dans un groupe à sujets : il devient le QG. Le bot (administrateur, droit « gérer les sujets ») crée un sujet
-   * par domaine qui n'en a pas encore, et chaque chef s'y présente.
+   * `/sujets` dans le groupe du QG : le bot (administrateur, droit « gérer les sujets ») crée un sujet pour chaque domaine
+   * qu'il n'a pas encore vu, et chaque chef s'y présente.
    */
   async function adopt(m: TgMessage) {
     if (!m.chat.is_forum) {
@@ -191,9 +206,27 @@ export function startTelegram(d: TelegramDeps) {
       }
     }
     saveGroupe(g);
-    await send(made.length ? `C’est le QG : ${made.join(', ')} ${made.length > 1 ? 'sont prêts' : 'est prêt'}. Ici, dans Général, c’est le Standardiste ; dans chaque sujet, le chef du domaine.` : 'C’est le QG, tous les sujets sont là.', {}, { chat: m.chat.id, key: 'general' });
+    await send(made.length ? `Sujets créés : ${made.join(', ')}. Ici, dans Général, c’est le Standardiste ; dans chaque sujet, le chef du domaine.` : present(), {}, { chat: m.chat.id, key: 'general' });
     d.log(`Telegram : groupe ${m.chat.id} adopté (${Object.keys(g.topics).length} sujets)`);
   }
+
+  /** Un message dans un sujet porte (en réponse) le message de création du sujet, avec son nom : on apprend le sujet. */
+  const learn = (m: TgMessage) => {
+    if (!groupe || !m.is_topic_message || !m.message_thread_id) return;
+    const name = m.forum_topic_created?.name ?? m.reply_to_message?.forum_topic_created?.name ?? m.forum_topic_edited?.name;
+    if (!name) return;
+    const chefs = Object.fromEntries((d.teams ?? []).map((t) => [t.key, nameOf(t.chef) ?? '']));
+    const key = domainOfTopic(d.teams ?? [], name, chefs);
+    if (!key || groupe.topics[key] === m.message_thread_id) return;
+    saveGroupe({ ...groupe, topics: { ...groupe.topics, [key]: m.message_thread_id } });
+    d.log(`Telegram : sujet « ${name} » = ${key}`);
+  };
+  /** Ce que le bot connaît du groupe : les sujets reconnus, ceux qui manquent. */
+  const present = () => {
+    const teams = d.teams ?? [];
+    const known = teams.filter((t) => groupe?.topics[t.key]), missing = teams.filter((t) => !groupe?.topics[t.key]);
+    return `C’est le QG.${known.length ? ` Sujets reconnus : ${known.map((t) => esc(t.title)).join(', ')}.` : ''}${missing.length ? ` Pas encore vus : ${missing.map((t) => esc(t.title)).join(', ')} : écris un mot dans chacun pour que je le reconnaisse, ou /sujets pour que je les crée.` : ''} Dans Général (et tout sujet que je ne reconnais pas), c’est le Standardiste.`;
+  };
 
   async function onMessage(m: TgMessage) {
     if (!mine(m.from)) {
@@ -206,8 +239,16 @@ export function startTelegram(d: TelegramDeps) {
     const command = m.text?.trim().replace(/@\w+$/, '');
     let w: Where = prive;
     if (m.chat.type !== 'private') {
-      if (command === '/ici') { await adopt(m); return; }
-      if (groupe?.chat !== m.chat.id) { await api('sendMessage', { chat_id: m.chat.id, text: 'Écris /ici pour faire de ce groupe le QG.' }).catch(() => {}); return; }
+      d.log(`Telegram : message dans le groupe ${m.chat.id}${m.is_topic_message ? `, sujet ${m.message_thread_id}` : ''}`);
+      if (command === '/sujets') { await adopt(m); return; }
+      // le premier groupe à sujets où Aymeric écrit devient le QG (un autre groupe ensuite : /ici pour changer)
+      if (!groupe || command === '/ici') {
+        if (!m.chat.is_forum) { await api('sendMessage', { chat_id: m.chat.id, text: 'Active d’abord les sujets (Topics) dans les réglages du groupe, puis réécris ici.' }).catch(() => {}); return; }
+        if (groupe?.chat !== m.chat.id) saveGroupe({ chat: m.chat.id, topics: {} });
+      }
+      if (groupe?.chat !== m.chat.id) return;
+      learn(m);
+      if (command === '/ici') { await send(present(), {}, whereOf(m)); return; }
       const key = keyOfThread(groupe, m.is_topic_message ? m.message_thread_id : undefined);
       w = key === 'general' ? { chat: m.chat.id, key } : { chat: m.chat.id, thread: m.message_thread_id, key };
     }
@@ -274,11 +315,11 @@ export function startTelegram(d: TelegramDeps) {
   }
 
   /** Où répondre à un bouton : là où est le message du bouton. */
-  const whereOf = (msg?: TgMessage): Where => {
+  function whereOf(msg?: TgMessage): Where {
     if (!msg || msg.chat.type === 'private' || !groupe || msg.chat.id !== groupe.chat) return prive;
     const key = keyOfThread(groupe, msg.is_topic_message ? msg.message_thread_id : undefined);
     return key === 'general' ? { chat: msg.chat.id, key } : { chat: msg.chat.id, thread: msg.message_thread_id, key };
-  };
+  }
 
   /** « Relancer » : la demande gardée repart, avec la conversation d'alors, dans le sujet d'où elle venait. */
   async function retry(c: TgCallback, id: string) {

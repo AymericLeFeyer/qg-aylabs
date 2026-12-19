@@ -182,14 +182,16 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   de jeux, allée de la terrasse) ; une place = siège + chemin depuis l'allée (`Place`).
 
 ## Chefs de domaine, groupe Telegram, labo à deux étages (19/12)
-- **Groupe Telegram du QG** (`moteur/telegram.ts`) : un groupe à sujets ; Aymeric y écrit `/ici` (bot administrateur,
-  droit « gérer les sujets »), le bot crée un sujet par domaine (`TEAM_LABEL`) et garde le groupe dans
+- **Groupe Telegram du QG** (`moteur/telegram.ts`) : un groupe à sujets créés par Aymeric. Le premier groupe à sujets où il
+  écrit devient le QG (`/ici` pour en changer) ; chaque sujet est reconnu à son nom (`domainOfTopic`, d'après le message de
+  création que porte chaque message du sujet) ; `/sujets` crée ceux qui manquent. Le groupe est gardé dans
   `~/Library/Caches/qg-aylabs/telegram-groupe.json`. Général = le Standardiste ; un sujet de domaine = la demande part
   avec `domain` (`/api/moteur/asks`) : seule l'équipe du domaine peut la prendre, son chef par défaut. Chaque message
   spontané (`notify(text, from)`) part dans le sujet du domaine de `from`, signé de son nom. Sans groupe : tout en privé
   comme avant. Une conversation (mémoire des 3 derniers échanges) par sujet.
 - Contexte `atelier:` : un chef voit l'état de tout son domaine.
 - **Labo** : rez-de-chaussée = travail (une salle par domaine, bureau du chef en tête), 1er étage = pauses (café, sieste,
-  détente, bibliothèque, salon télé, jeux, terrasse) ; l'escalier (x 12–15.4, pied en 15.8 sur l'allée) relie les deux
+  détente, bibliothèque, salon télé, jeux, jardin sur toute la longueur). En bas, seulement ceux qui travaillent : en fin
+  de travail, on reste 12 à 22 s à son bureau, puis on remonte ; l'escalier (x 12–15.4, pied en 15.8 sur l'allée) relie les deux
   (`trip()`, étape `floor`). Zoom molette / pincement / double-clic / boutons, glisser pour se déplacer (`View`).
 - Fiche d'un agent : bouton « Avatar » = son personnage en PNG 512 × 512 (photo de bot ou de groupe).

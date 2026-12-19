@@ -31,6 +31,13 @@ test('Telegram : le sujet d’un agent, le domaine d’un sujet, la signature', 
   assert.equal(keyOfThread(g, 99), 'general');
   assert.equal(signe('la stack news est retombée', 'Sysadmin'), 'Sysadmin : la stack news est retombée');
   assert.equal(signe('Sysadmin : déjà signé', 'Sysadmin'), 'Sysadmin : déjà signé');
+  const { domainOfTopic } = await import('../moteur/telegram.ts');
+  const all = [{ key: 'video' as const, title: 'Vidéo' }, { key: 'infra' as const, title: 'Tech' }, { key: 'maison' as const, title: 'Maison' }, { key: 'videotheque' as const, title: 'Vidéothèque' }];
+  assert.equal(domainOfTopic(all, '🎬 Vidéo'), 'video');
+  assert.equal(domainOfTopic(all, 'Vidéothèque'), 'videotheque');
+  assert.equal(domainOfTopic(all, 'tech'), 'infra');
+  assert.equal(domainOfTopic(all, 'Le Chef maison', { maison: 'Chef maison' }), 'maison');
+  assert.equal(domainOfTopic(all, 'Divers'), undefined);
 });
 
 test('checkTeam repère un outil inconnu et une boucle', () => {
