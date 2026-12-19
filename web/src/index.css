@@ -74,7 +74,7 @@
 @keyframes labo-arcade { 0% { opacity: 1; } 33% { opacity: .7; } 66% { opacity: .9; } 100% { opacity: .6; } }
 .labo-fish { animation: labo-fish 5s ease-in-out infinite alternate; transform-box: fill-box; }
 @keyframes labo-fish { from { transform: translateX(0); } to { transform: translateX(26px); } }
-.labo-neon { filter: drop-shadow(0 0 4px currentColor); animation: labo-neon 4s infinite; }
+.labo-neon { animation: labo-neon 4s infinite; }
 @keyframes labo-neon { 0%, 92%, 100% { opacity: 1; } 93% { opacity: .35; } 95% { opacity: 1; } 96% { opacity: .5; } }
 .labo-pop { animation: labo-pop .7s cubic-bezier(.3, 1.6, .5, 1) both; transform-box: fill-box; transform-origin: 50% 100%; }
 @keyframes labo-pop { from { transform: scale(.1); opacity: 0; } to { transform: scale(1); opacity: 1; } }
@@ -88,3 +88,14 @@
 @keyframes labo-arrive { from { opacity: 0; transform: translate(-14px, -14px); } }
 @keyframes labo-poof { to { opacity: 0; transform: translateY(-14px); } }
 @media (prefers-reduced-motion: reduce) { .labo-ball, .labo-arcade, .labo-fish, .labo-neon, .labo-pop, .labo-pop-burst, .labo-poof, .labo-climb, .labo-arrive { animation: none !important; } }
+/* décor du labo (lib/deco) : le bloc « ? » qui saute, la pièce, l'ampoule, l'anneau d'Ayko, la buse, le chat */
+.deco-bump { animation: deco-bump .25s ease-out; }
+@keyframes deco-bump { 50% { transform: translateY(-5px); } }
+.deco-coin { animation: deco-coin .7s ease-out both; }
+@keyframes deco-coin { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-22px); opacity: 0; } }
+.deco-ring { animation: labo-screen 2.4s ease-in-out infinite; }
+.deco-nozzle { animation: deco-nozzle 2.2s ease-in-out infinite alternate; }
+@keyframes deco-nozzle { from { transform: translateX(-6px); } to { transform: translateX(8px); } }
+.deco-breathe { animation: deco-breathe 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes deco-breathe { 50% { transform: scaleY(1.08); } }
+@media (prefers-reduced-motion: reduce) { .deco-bump, .deco-coin, .deco-ring, .deco-nozzle, .deco-breathe { animation: none; } }

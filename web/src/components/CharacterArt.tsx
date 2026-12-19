@@ -1,6 +1,6 @@
 // Dessin d'un personnage (repère 100 × 110, pieds en 50,104), réutilisé dans les pastilles et dans le labo.
 // Sa tenue (`look`, dans shared/team.ts) ajoute couvre-chef, lunettes, t-shirt, cravate, chaussures, bague.
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import type { Look } from '@shared/types';
 
 export type Mood = 'idle' | 'walk' | 'talk' | 'sleep';
@@ -136,7 +136,7 @@ function Neck({ neck, clip }: { neck: NonNullable<Look['neck']>; clip: string })
   }
 }
 
-export function CharacterArt({ color, look = {}, mood, posture = 'stand', uid }: { color: string; look?: Look; mood: Mood; posture?: Posture; uid: string }) {
+export const CharacterArt = memo(function CharacterArt({ color, look = {}, mood, posture = 'stand', uid }: { color: string; look?: Look; mood: Mood; posture?: Posture; uid: string }) {
   const asleep = mood === 'sleep';
   const sit = posture === 'sit';
   const dark = darker(color, 35);
@@ -212,4 +212,4 @@ export function CharacterArt({ color, look = {}, mood, posture = 'stand', uid }:
       </g>
     </g>
   );
-}
+});

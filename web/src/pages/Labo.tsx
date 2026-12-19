@@ -4,7 +4,7 @@
 // On zoome (molette, pincement, boutons) et on se promène (glisser) ; un bouton passe d'un étage à l'autre.
 // En pause, il vit sa vie (ping-pong, babyfoot, café, poissons, papotages). Quand il travaille en plusieurs
 // exemplaires (2 Animateurs), il se dédouble pour de vrai. Les rôles proposés (pas encore créés) font la sieste.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Hammer, Loader2, Maximize2, MessageSquareText, Minimize2, Minus, Pause, Play, Plus, RotateCcw, ScrollText, Send, X } from 'lucide-react';
@@ -22,6 +22,7 @@ import { iconOf } from '@/lib/icons';
 import { P, T, boxFaces, flat, FloorText, wallMatrix, type Item, type Pt } from '@/lib/iso';
 import * as F from '@/lib/furniture';
 import * as Dt from '@/lib/detente';
+import * as Deco from '@/lib/deco';
 import { CharacterArt, type Mood, type Posture } from '@/components/CharacterArt';
 
 // ─── le monde ───
@@ -291,12 +292,13 @@ function decor0(): Item[] {
   // projets : le tableau des tâches
   add(kanban(16.7, 15.0)); add(F.plant(16.9, 21.1, 1));
   // business : un fauteuil, des plantes
-  add(F.plant(24.9, 10.2, 0.9)); add(F.plant(17.9, 21.1, 1.1)); add(F.floorLamp(24.9, 21.0));
+  add(F.plant(24.9, 10.2, 0.9));
   // tech & serveurs : la rangée de baies, le studio son (transcription, voix), des plantes
-  [36.0, 37.3, 38.6].forEach((x, i) => add(F.rack(x, 20.6, i)));
+  [35.7, 37.0, 38.3].forEach((x, i) => add(F.rack(x, 20.6, i)));
   add(F.glass(39.95, 15.0, 0.1, 5.4)); add(F.booth(44.4, 19.2, 3.2, 2.4)); add(F.mic(46.2, 20.2)); add(F.mixingDesk(41.0, 17.5, 4));
   add(F.chair(41.7, 16.95, '#4c1d95')); add(F.chair(43.9, 16.95, '#4c1d95')); add(F.rug(40.6, 15.6, 7.0, 3.0, '#5b4d8a'));
-  add(F.plant(47.4, 10.4, 1.1)); add(F.plant(35.5, 10.4, 1)); add(F.armchair(36.4, 15.2, '#7bd88f')); add(F.floorLamp(37.9, 14.6));
+  add(F.plant(47.4, 10.4, 1.1)); [41.0, 42.3, 43.6, 44.9].forEach((x, i) => add(F.rack(x, 10.3, i + 3))); add(F.armchair(36.4, 15.2, '#7bd88f')); add(F.floorLamp(37.9, 14.6));
+  add(Deco.loisirs()); add(Deco.maison()); add(Deco.projets()); add(Deco.business()); add(Deco.tech()); add(Deco.reunion()); add(Deco.video());
   add(stairs(0));
   // parois vitrées basses (aucune ne coupe l'allée centrale)
   add(F.glass(6.95, 0.3, 0.1, 3)); add(F.glass(27.95, 0.3, 0.1, 0.8)); add(F.glass(33.95, 0.3, 0.1, 3));
@@ -353,6 +355,7 @@ function decor1(): Item[] {
   [[14.6, 28.2, 1.3], [22.4, 28.3, 1.1], [29.0, 28.4, 1.3], [33.0, 28.2, 1.0], [12.9, 24.6, 0.9]].forEach(([x, y, s]) => add(Dt.tree(x!, y!, s)));
   [[16.0, 28.6], [19.2, 28.5], [25.0, 28.6], [31.2, 28.6], [21.6, 26.4, 0.8], [13.4, 26.8, 0.8]].forEach(([x, y, s]) => add(Dt.bush(x!, y!, s ?? 1)));
   add(flowers(23.2, 26.9, 2.6)); add(flowers(33.6, 26.6, 1.8)); add(flowers(13.4, 22.3, 2.4)); add(flowers(27.0, 22.3, 2.4));
+  add(Deco.etage());
   add(stairs(1));
   // parois vitrées basses (aucune ne coupe l'allée centrale ni la porte de la terrasse)
   add(F.glass(21.95, 0.3, 0.1, 3)); add(F.glass(33.95, 0.3, 0.1, 3));
@@ -375,9 +378,9 @@ function flowers(x: number, y: number, w: number): Item[] {
 }
 
 /** Le sol, les pièces, l'allée, les murs, les fenêtres : `x0` est le bord gauche de l'étage. */
-function Shell({ floor }: { floor: Floor }) {
+const Shell = memo(function Shell({ floor }: { floor: Floor }) {
   const T0 = TERRASSE, x0 = floor === 0 ? 0 : UP_X, w = W - x0;
-  const windows = floor === 0 ? [[9, 3.4], [13.7, 3.4], [18.4, 3.4], [23.1, 3.4], [36.5, 3.4], [41.6, 3.4]] : [[13.6, 3.4], [23.4, 3.6], [28.6, 3.6], [43.6, 3.6]];
+  const windows = floor === 0 ? [[9, 3.4], [13.7, 3.4], [23.1, 3.4], [44.6, 3.0]] : [[13.6, 3.4], [23.4, 3.6], [28.6, 3.6], [43.6, 3.6]];
   return (
     <g>
       {floor === 1 && (
@@ -423,21 +426,17 @@ function Shell({ floor }: { floor: Floor }) {
           {/* logo AyLabs */}
           <rect transform={wallMatrix(29.1, -0.3, 2.65)} width={4 * T} height={1.55 * T} rx="6" fill="#ffffff" opacity="0.92" />
           <image href="/aylabs-logo.svg" transform={wallMatrix(29.35, -0.3, 2.45)} width={3.5 * T} height={1.32 * T} preserveAspectRatio="xMidYMid meet" />
-          {/* l'écran de la salle de réunion, les cadres de la maison, les affiches de la vidéo */}
-          <rect transform={wallMatrix(39.3, -0.3, 2.7)} width={4.4 * T} height={1.5 * T} rx="3" fill="#1a1f2b" />
-          <rect transform={wallMatrix(39.5, -0.3, 2.55)} width={4 * T} height={1.15 * T} rx="2" fill="#a78bfa" opacity="0.55" />
+          {/* les cadres de la maison (le reste du décor mural est dans lib/deco) */}
           {[12, 14.5].map((y, i) => <g key={y}>{boxFaces({ x: -0.32, y, w: 0.04, d: 1.6, h: 1.1, z: 1.3, color: i ? '#f4a261' : '#38bdf8', top: '#fff' })}</g>)}
-          {[[7.6, '#f0782f'], [27.0, '#c792ea'], [1.0, '#e5a00d'], [5.2, '#ef4444']].map(([x, c]) => <rect key={x} transform={wallMatrix(x as number, -0.3, 2.5)} width={0.9 * T} height={1.2 * T} rx="3" fill={c as string} opacity="0.85" />)}
         </>
       ) : (
         <>
           {[14, 18.5].map((y, i) => <g key={y}>{boxFaces({ x: UP_X - 0.32, y, w: 0.04, d: 1.6, h: 1.1, z: 1.3, color: i ? '#a78bfa' : '#f472b6', top: '#fff' })}</g>)}
-          {[[19.4, '#34d399'], [21.0, '#fbbf24']].map(([x, c]) => <rect key={x} transform={wallMatrix(x as number, -0.3, 2.5)} width={0.9 * T} height={1.2 * T} rx="3" fill={c as string} opacity="0.85" />)}
         </>
       )}
     </g>
   );
-}
+});
 
 // ─── la simulation ───
 type Step =
@@ -779,7 +778,7 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
       if (vie && motion && now - lastLive > 1600) { live(); lastLive = now; }
       // on redessine à chaque image tant que quelqu'un marche, sinon quatre fois par seconde (bulles, étincelles)
       const moving = Object.values(rt.current).some((r) => r.t1 > now - 150);
-      if (moving || now - lastDraw > 250) { render((n) => n + 1); lastDraw = now; }
+      if (now - lastDraw > (moving ? 33 : 250)) { render((n) => n + 1); lastDraw = now; }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -873,14 +872,8 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const now = Date.now();
   const furniture = useMemo(() => [decor0(), decor1()] as const, []);
   const box = useRef<HTMLDivElement>(null);
-  // l'étage qu'on regarde : au chargement, celui où il y a du monde (le travail d'abord)
+  // l'étage qu'on regarde : on arrive au rez-de-chaussée, là où l'on travaille
   const [floor, setFloor] = useState<Floor>(0);
-  const picked0 = useRef(false);
-  useEffect(() => {
-    if (!loaded || picked0.current) return;
-    picked0.current = true;
-    if (![...ents.values()].some(({ key: k }) => rt[k]?.busy)) setFloor(1);
-  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const [full, setFull] = useState(false);
   const [journal, setJournal] = useState(false);
   // les sessions Claude Code actives dans ~/Git (toi en session, le Développeur, Montage Studio…), lues par le moteur
@@ -1118,7 +1111,7 @@ function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0, copy =
         <Icon x={5} y={2.5} width={10} height={10} color="#0b1220" strokeWidth={2.6} />
         <text x="19" y="11" fontSize="9.5" fontWeight="700" style={{ fill: '#0b1220', fontFamily: 'var(--font-body)' }}>{label}</text>
       </g>
-      {mood === 'talk' && (
+      {working && r.mood !== 'walk' && (
         <g transform={`translate(0 ${head - 34})`} className="labo-bubble-svg">
           <rect x="-17" y="0" width="34" height="16" rx="8" fill="white" style={{ stroke: agent.color }} strokeWidth="1.5" />
           <path d="M-3 16 L0 21 L3 16 Z" fill="white" />

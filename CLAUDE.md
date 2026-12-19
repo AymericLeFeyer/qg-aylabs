@@ -191,7 +191,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   comme avant. Une conversation (mémoire des 3 derniers échanges) par sujet.
 - Contexte `atelier:` : un chef voit l'état de tout son domaine.
 - **Labo** : rez-de-chaussée = travail (une salle par domaine, bureau du chef en tête), 1er étage = pauses (café, sieste,
-  détente, bibliothèque, salon télé, jeux, jardin sur toute la longueur). En bas, le Standardiste, les chefs, Ayko et le studio son (Transcripteur, Interprète) toujours à leur poste ; chaque matin la réunion des chefs (le Journaliste interroge les chefs, qui parlent pour leur équipe ; tous autour de la table au labo) et ceux qui travaillent : en fin
+  détente, bibliothèque, salon télé, jeux, jardin sur toute la longueur). Décor et objets cliquables (ampoule, bloc « ? », boulier) dans `web/src/lib/deco.tsx` ; l’affiche de la salle vidéo lit `/api/derniere-video` (RSS YouTube d’AyLabs et d’Aymeric, server/video.ts). On arrive au rez-de-chaussée. En bas, le Standardiste, les chefs, Ayko et le studio son (Transcripteur, Interprète) toujours à leur poste ; chaque matin la réunion des chefs (le Journaliste interroge les chefs, qui parlent pour leur équipe ; tous autour de la table au labo) et ceux qui travaillent : en fin
   de travail, on reste 12 à 22 s à son bureau, puis on remonte ; l'escalier (x 12–15.4, pied en 15.8 sur l'allée) relie les deux
   (`trip()`, étape `floor`). Zoom molette / pincement / double-clic / boutons, glisser pour se déplacer (`View`).
 - Fiche d'un agent : bouton « Avatar » = son personnage en PNG 512 × 512 (photo de bot ou de groupe).
