@@ -473,9 +473,11 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => d.map((s: any) => ({ sponso: s.label, marque: s.brandName, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt, video: s.videoTitle ?? s.productionTitle, produits: s.productsCount, valeurProduits: s.productsValueCents, exigences: s.requirements ? String(s.requirements).slice(0, 300) : null })) },
       { label: 'Produits reçus des marques (valeur en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
         pick: (d: any) => d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeur: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) })) },
+      // moteur/aynalytics.ts : tous les sites suivis, en lecture seule (éteint tant que les jetons manquent sur le Mac)
+      { label: 'Trafic de tous tes sites (Aynalytics, 30 derniers jours : visites, sites, pages, sources, pays, engagement)', url: 'aynalytics:' },
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio).',
+    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio), trafic des sites (Aynalytics, dès que ses jetons sont réglés).',
     with: ['comptable', 'contrats', 'referenceur'],
   },
   {

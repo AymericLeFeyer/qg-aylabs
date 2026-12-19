@@ -72,3 +72,31 @@ Un `/api/stats/summary` sans authentification avec seulement des totaux. Écart�
 - Quels sites suivis l'intéressent (tous, ou seulement la vitrine / les sites liés à la chaîne) ?
 - Ta version de Pangolin propose-t-elle les jetons d'accès par ressource (menu de la ressource → « Access Tokens » /
   « Share links ») ? Sinon, on passe par une règle de chemin + l'option C.
+
+## Décidé (19/12) : option A, tous les sites suivis
+
+### Ce qui est branché côté QG
+`moteur/aynalytics.ts` + contexte `aynalytics:` de l'Analyste : 30 derniers jours de **tous** les sites (vue générale,
+par site, 15 pages, 10 sources, 10 pays, engagement). Éteint tant que les réglages ci-dessous manquent : l'Analyste dit
+alors « pas encore branché ».
+
+### Il reste
+1. **Aynalytics** (dépôt `~/Git/aynalytics`, pas encore fait) : la variable `READ_TOKEN` du dashboard, acceptée en
+   `Authorization: Bearer` seulement en GET sur `/api/stats/*` et `/api/sites`. Demande au Développeur : « dans
+   Aynalytics, ajoute le jeton READ_TOKEN en lecture seule décrit dans docs/aynalytics.md du QG ». Puis mets une valeur
+   longue et aléatoire (`openssl rand -hex 32` dans le Terminal du Mac) dans l'env de la stack Aynalytics du VPS.
+2. **Le jeton Pangolin** (toi, dans l'interface de Pangolin du VPS) : Resources → la ressource du dashboard Aynalytics →
+   onglet **Authentication** (ou « Share Links ») → **Create Share Link / Access Token**, sans date d'expiration (ou
+   longue). Pangolin affiche **une seule fois** un identifiant et un secret. Le moteur les envoie dans les en-têtes
+   `P-Access-Token-Id` et `P-Access-Token` (en-têtes des jetons d'accès de Pangolin ; à vérifier dans ta version :
+   si Pangolin renvoie quand même vers sa page de connexion, l'Analyste le dira).
+3. **Sur le Mac**, à la fin de `/Users/aymeric/Git/qg-aylabs/.env` (le même fichier que `MOTEUR_TOKEN`) :
+
+   ```sh
+   AYNALYTICS_URL=https://<adresse du dashboard derrière Pangolin>
+   AYNALYTICS_PANGOLIN_TOKEN_ID=<identifiant affiché par Pangolin>
+   AYNALYTICS_PANGOLIN_TOKEN=<secret affiché par Pangolin>
+   AYNALYTICS_READ_TOKEN=<la valeur mise dans READ_TOKEN sur le VPS>
+   ```
+
+   Puis redémarrer le moteur quand aucun travail n'est en cours (`launchctl kickstart -k gui/$(id -u)/fr.aylabs.qg-moteur`).

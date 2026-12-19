@@ -40,6 +40,7 @@ import { startVeille } from './veille.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
+import { aynalyticsBrief } from './aynalytics.ts';
 import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
 import { startRelance } from './relance.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
@@ -271,6 +272,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
     if (c.url === 'news:') return { c, body: await lastEditions(7), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
+    if (c.url === 'aynalytics:') return { c, body: await aynalyticsBrief(), tasks: '' };
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
     if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
     if (c.url.startsWith('file:')) {
