@@ -133,6 +133,12 @@ function appMcpFile(): string {
 }
 
 /** Ouvre la session d'un agent dans Terminal. Seul l'identifiant vient du QG : le dossier vient de l'annuaire. */
+/** Comment raccourcir un message pour Aymeric sur Telegram (il est perdu dans les longs textes). */
+const TELEGRAM_BRIEF = `Tu raccourcis un message destiné à Aymeric, lu sur son téléphone dans Telegram.
+Garde seulement l'essentiel : le résultat ou l'info principale, et ce qu'il doit faire ou décider (s'il y a une question
+pour lui, garde-la telle quelle, et garde un GO attendu). 3 lignes au plus, phrases simples, en français.
+Pas de lien, pas d'identifiant, pas de commit, pas de chemin de fichier, pas de chiffres secondaires, pas de titre,
+pas de liste longue, pas de formule d'introduction. Réponds uniquement par le message raccourci.`;
 const WHISPER_URL = (process.env.WHISPER_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 
 /** La dictée de la page « Demander » → texte, par Whisper sur ce Mac. */
@@ -467,6 +473,13 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       token: process.env.TELEGRAM_BOT_TOKEN, chatId: (process.env.TELEGRAM_CHAT_ID || '').trim(), qg,
       publicUrl: (process.env.QG_PUBLIC_URL || (QG_URL.includes('localhost') ? 'http://localhost:5180' : QG_URL)).replace(/\/$/, ''),
       transcribe: (audio, mime) => whisper(audio, mime),
+      // Telegram : 3 lignes, l'essentiel ; le texte complet reste dans le QG et dans Projets
+      brief: async (text) => {
+        const plain = text.replace(/\(?https?:\/\/\S+\)?/g, '').trim();
+        if (plain.length <= 280 && plain.split('\n').filter(Boolean).length <= 4) return plain;
+        const out = await think({ model: 'claude-haiku-5-5', agent: '_moteur', system: TELEGRAM_BRIEF, prompt: text.slice(0, 12_000) }, 45_000);
+        return out.text.trim() || plain;
+      },
       etat: etatDe,
       // un sujet par domaine dans le groupe du QG : son chef y parle, son équipe y relaie ses messages
       teams: TEAMS.map((key) => ({ key, title: TEAM_LABEL[key], chef: AGENTS.find((a) => a.team === key && a.kind === 'chef')?.id, members: AGENTS.filter((a) => a.team === key && a.kind !== 'standard').map((a) => a.id) })),

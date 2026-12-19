@@ -26,6 +26,8 @@ export interface TelegramDeps {
    * parle : Telegram affiche alors « Chef vidéo » et sa photo, au lieu du nom du bot du QG. Le bot du QG, lui, lit tout.
    */
   voices?: Partial<Record<TeamId, string>>;
+  /** Raccourcit un message pour le téléphone (l'essentiel, sans liens ni détails) ; le texte complet reste dans le QG. */
+  brief?: (text: string) => Promise<string>;
   /** la photo du groupe (PNG), posée une fois */
   photo?: string;
   log: (msg: string) => void;
@@ -56,6 +58,13 @@ export function isStateQuestion(text: string): boolean {
 }
 
 /** Coupe un long texte en messages Telegram (4096 caractères au plus), aux sauts de ligne si possible. */
+/** Sans résumeur : on retire les liens et on garde les premières lignes utiles. */
+export function briefLocal(text: string, lines = 6): string {
+  const clean = text.replace(/\(?https?:\/\/\S+\)?/g, '').replace(/[ \t]+\n/g, '\n');
+  const kept = clean.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^#{1,6}\s/.test(l.trim()));
+  return kept.length > lines ? `${kept.slice(0, lines).join('\n')}\n…` : kept.join('\n');
+}
+
 export function chunks(text: string, max = 3900): string[] {
   const out: string[] = [];
   let rest = text.trim();
@@ -192,6 +201,7 @@ export function startTelegram(d: TelegramDeps) {
   const apiFor = (w: Where): Api => { const v = voice(w); return v ? call(v) : api; };
   const send = (text: string, extra: Record<string, unknown> = {}, w: Where = prive) =>
     apiFor(w)('sendMessage', { ...at(w), text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra });
+  const short = async (text: string) => (d.brief ? d.brief(text).catch(() => briefLocal(text)) : briefLocal(text));
   const mine = (u?: TgUser) => !!d.chatId && String(u?.id) === d.chatId;
   const nameOf = (id?: string | null) => (id ? d.nameOf?.(id) : undefined);
   /** Dans le groupe, chaque réponse porte le nom de l'agent qui parle. */
@@ -219,7 +229,6 @@ export function startTelegram(d: TelegramDeps) {
     try { return await work(); } finally { clearInterval(timer); }
   }
   // un lien vers localhost ne s'ouvre pas sur le téléphone (et Telegram le refuse) : pas de lien en local
-  const details = (askId: string) => (/localhost|127\.0\.0\.1/.test(d.publicUrl) ? '' : `\n\n<a href="${esc(`${d.publicUrl}/demander?ask=${askId}`)}">Détails</a>`);
 
   /**
    * `/sujets` dans le groupe du QG : le bot (administrateur, droit « gérer les sujets ») crée un sujet pour chaque domaine
@@ -320,12 +329,12 @@ export function startTelegram(d: TelegramDeps) {
       case 'reply': {
         const { ask: done } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/go`, { agent: c!.id, mode: 'reply', history: before });
         keep(text, done.answer || '', c!.id, w);
-        const parts = chunks(done.answer || 'Je n’ai pas de réponse.');
+        const parts = chunks(await short(done.answer || 'Je n’ai pas de réponse.'));
         // un agent qui a aussi une session : le bouton sous sa réponse, si ça demande du vrai travail
         const session = c!.launch ? { reply_markup: { inline_keyboard: [[{ text: `Session avec ${c!.name}`, callback_data: `s:${ask.id}:${c!.id}` }]] } } : {};
         for (const [i, part] of parts.entries()) {
           const last = i === parts.length - 1;
-          await send((i === 0 ? by(w, c!.id) : '') + md(part) + (last ? details(ask.id) : ''), last ? session : {}, w);
+          await send((i === 0 ? by(w, c!.id) : '') + md(part), last ? session : {}, w);
         }
         return;
       }
@@ -341,7 +350,7 @@ export function startTelegram(d: TelegramDeps) {
         if (ask.also?.length) {
           const { ask: withAlso } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/also`, { history: before });
           also = withAlso.answer ?? '';
-          for (const part of chunks(also)) await send(md(part), {}, w);
+          for (const part of chunks(await short(also))) await send(md(part), {}, w);
         }
         const said = etat ? `Ce que le QG sait de ${c!.name} :\n${etat}` : c!.launch ? `(propose une session de travail avec ${c!.name})` : `(propose ${c!.open!.label})`;
         keep(text, also ? `${also}\n\n${said}` : said, c!.id, w);
@@ -519,7 +528,8 @@ export function startTelegram(d: TelegramDeps) {
       if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');
       const w = whereFor(domainOf(d.teams ?? [], from) ?? 'general');
       const head = w.key === 'prive' ? '' : by(w, from);
-      for (const [i, part] of chunks(w.key === 'prive' ? signe(text, nameOf(from)) : text).entries()) await send((i === 0 ? head : '') + md(part), {}, w);
+      const brief = await short(text);
+      for (const [i, part] of chunks(w.key === 'prive' ? signe(brief, nameOf(from)) : brief).entries()) await send((i === 0 ? head : '') + md(part), {}, w);
       // une alerte fait partie de la conversation de son sujet : « répare-le » juste après sait de quoi on parle
       if (from) keep('(message spontané)', text, from, w);
       return { sent: true };

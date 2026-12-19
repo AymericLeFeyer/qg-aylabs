@@ -196,3 +196,10 @@ test('aucun octet nul dans les consignes des agents (Claude refuse de démarrer 
   const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   for (const f of walk('agents').filter((f) => f.endsWith('.md'))) assert.ok(!fs.readFileSync(f).includes(0), `octet nul dans ${f}`);
 });
+
+test('Telegram : sans résumeur, les liens et les titres partent, on garde les premières lignes', async () => {
+  const { briefLocal } = await import('../moteur/telegram.ts');
+  assert.equal(briefLocal('## Titre\nFait (https://x.fr/p?t=1).\nReste : ton GO.'), 'Fait\nReste : ton GO.');
+  assert.ok(!briefLocal('voir https://qg.lefeyer.fr/demander').includes('http'));
+  assert.equal(briefLocal('1\n2\n3\n4\n5\n6\n7\n8').split('\n').length, 7);
+});

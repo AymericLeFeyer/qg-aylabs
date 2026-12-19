@@ -222,3 +222,4 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   les plus chargés de Projets : à valider / en cours / à faire) et bourse (vues 30 j de Creator Studio, évolution, courbe
   par semaine). Les textes sur un panneau se posent avec `wallXMatrix` / `wallMatrix`, jamais un `rotate`.
 - Le serveur (homelab) joint Projets et Creator Studio par l'IP locale (`HOMELAB_HOST`:3290 / :8080), jamais par `*.lefeyer.fr` (page Pangolin).
+- Telegram : tout message (réponse, alerte, compte rendu) passe par `brief` (Haiku, 3 lignes, sans liens ni détails) ; le texte complet reste dans le QG / Projets.
