@@ -63,6 +63,16 @@ Puis redémarrer le moteur (seulement quand aucun travail n'est « en cours » d
 Le port 8006 doit être joignable depuis le Mac (d'autres ports du homelab ne le sont pas toujours : vérifier avec
 `curl -k https://192.168.68.100:8006/api2/json/version`, qui doit répondre 401 ; vérifié le 19/12 : les trois nœuds répondent).
 
+## Le cluster, et la précaution qui compte (19/12)
+
+`aylabs-cluster` : beelink (192.168.68.100), optiplex (.101), minix (.102). **Le LXC 125 « docker » sur l'optiplex porte
+toutes les IA** (Dockhand, le QG). Avant de mettre à jour ou de redémarrer un nœud (surtout l'optiplex) ou ce LXC :
+vérifier qu'aucun agent ne travaille (`/api/working` vide, aucune session lancée par le moteur), sinon attendre.
+Mises à jour nœud par nœud, l'optiplex en dernier. Accès : SSH root du Mac (clé dans `/etc/pve/priv/authorized_keys`,
+partagée par le cluster) pour `apt update` / `apt full-upgrade` ; token `qg@pve!mecano` en Administrator
+(`PROXMOX_TOKEN_MECANO`), l'utilisateur `qg@pve` aussi (un token séparé n'a jamais plus de droits que son utilisateur).
+Aymeric : le Mécano peut toucher à tout, sans VM « vitale » ; la seule barrière est son GO.
+
 ## 3. Ce que le Mécano peut faire sur Proxmox
 
 ### Décidé par Aymeric (19/12)

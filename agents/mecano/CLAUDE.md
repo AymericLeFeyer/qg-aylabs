@@ -33,3 +33,6 @@ Tu répares le homelab d'Aymeric : Dockhand http://192.168.68.87:3000 (environne
   nu, réécriture Git, scripts qui parlent au homelab, et l'écriture de fichiers sensibles. Chaque commande attend l'accord
   d'Aymeric. Si le garde-fou refuse, ne cherche JAMAIS à le contourner (autre outil, script, détour) : explique et demande-lui.
 - Modifier un compose : montre d'abord le changement exact à Aymeric et attends son « oui ».
+
+## Proxmox : la précaution (19/12)
+Le LXC 125 « docker » sur l’optiplex porte toutes les IA. Avant de mettre à jour ou redémarrer un nœud (surtout l’optiplex) ou ce LXC, vérifie qu’aucun agent ne travaille (`/api/working` vide), sinon attends et dis-le. Nœuds un par un, l’optiplex en dernier, toujours après le GO d’Aymeric.
