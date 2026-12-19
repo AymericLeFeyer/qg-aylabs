@@ -542,6 +542,8 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
     const desks = FLEX.map((f) => PLACES[f.id]!).sort((p, q) => Number(owned(p)) - Number(owned(q)));
     return desks.find((p) => p.zone === s && free(p)) ?? desks.find(free);
   };
+  /** Le Standardiste et les chefs ont un poste fixe au rez-de-chaussée : ils y sont toujours, qu'ils travaillent ou pas. */
+  const fixedPlace = (a: Agent): Place | undefined => (a.kind === 'standard' ? PLACES.standard : a.kind === 'chef' ? PLACES[a.id] : undefined);
   /** Va à une place (en marchant ou en courant), puis s'y installe. */
   const goTo = (k: string, to: Place, speed: number, then: Step[] = []) => {
     const r = rt.current[k]!;
@@ -561,8 +563,8 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
     ents.current.set(a.id, { key: a.id, agent: a, copy: 1 });
     const r: Runtime = { pos: { x: 40, y: CORRIDOR }, from: { x: 40, y: CORRIDOR }, t0: 0, t1: 0, posture: 'sit', mood: awake(a) ? 'idle' : 'sleep', steps: [], started: false, flip: false, busy: false, floor: 1 };
     rt.current[a.id] = r;
-    // le Standardiste ne quitte pas l'accueil : c'est lui qui reçoit les demandes
-    const p = a.kind === 'standard' ? PLACES.standard! : freeHome(!awake(a), hash(a.id));
+    // le Standardiste ne quitte pas l'accueil, ni les chefs leur bureau (en tête de leur salle) : ils sont toujours là, à l'écoute
+    const p = fixedPlace(a) ?? freeHome(!awake(a), hash(a.id));
     if (p) { claim(p.id, a.id); if (p.home) r.home = p.id; sit(a.id, p); }
   }
 
@@ -574,10 +576,11 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
       if (!ready.current) return;
       const instant = first.current || !motion; first.current = false;
       for (const a of agents) {
-        if (a.kind === 'standard' || !awake(a)) continue;
+        if (!awake(a)) continue;
         const n = want.current.get(a.id) ?? 0;
         const r = rt.current[a.id]!;
-        if (n > 0 && !r.busy) {
+        if (fixedPlace(a)) r.busy = n > 0; // déjà à son poste : seules ses copies bougent
+        else if (n > 0 && !r.busy) {
           const desk = freeDesk(a, 1, a.id);
           r.busy = true;
           if (desk) {
