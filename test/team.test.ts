@@ -163,3 +163,21 @@ test('Sysadmin : un GO dans la conversation (Telegram, QG) vaut le GO dans la t�
   for (const s of ['GO', 'go', 'oui GO regarde pour mes backups', 'ok go', 'vas-y go', 'GO pour minix', 'corrige maintenant, go']) assert.ok(isChatGo(s), s);
   for (const s of ['c’est quand la prochaine ronde', 'regarde pour les backups', 'j’ai mis mon GO là-bas ?'.replace('GO', 'commentaire'), 'go-pro est en panne']) assert.ok(!isChatGo(s), s);
 });
+
+test('Sysadmin : résumé court pour Telegram, une intervention faite ne se refait pas, un GO après son compte rendu prépare les suites', async () => {
+  const { splitReport, goNow, suiteNow, describe, parseInterventions } = await import('../moteur/intervention.ts');
+  const s = splitReport('RÉSUMÉ : 117 et 138 n’existent plus ; le 125 manque de place.\n---\n# Rapport\nle détail');
+  assert.equal(s.resume, '117 et 138 n’existent plus ; le 125 manque de place.');
+  assert.equal(s.detail, '# Rapport\nle détail');
+  assert.equal(splitReport('# Titre\nligne 1\nligne 2').resume, 'ligne 1\nligne 2');
+  const i = { titre: 'Diag', machines: ['minix'], probleme: 'p', plan: ['ssh root@192.168.68.102 ls'], risques: 'aucun', retour: '—' };
+  const base = { id: 'x', projectId: 'homelab', parentId: null, kind: 'tache' as const, title: 'Diag', description: describe(i, 'regarde'), status: 'a_faire' as const, dueDate: null };
+  const c = (author: string, text: string) => ({ author, text, at: '' });
+  const fait = [c('Aymeric', 'GO'), c('Sysadmin', 'GO reçu, je m’y mets.'), c('Sysadmin', 'Fait.\n\nÀ faire : 1. … 2. …'), c('Aymeric', 'GO pour intervention 1 et 2')];
+  assert.equal(goNow({ ...base, comments: fait }), false);
+  assert.equal(suiteNow({ ...base, comments: fait })?.go, 'GO pour intervention 1 et 2');
+  assert.equal(suiteNow({ ...base, comments: [...fait, c('Sysadmin', 'Je prépare les suites que tu valides.')] }), null);
+  assert.equal(suiteNow({ ...base, comments: fait.slice(0, 3) }), null);
+  const two = '```intervention\n{"titre":"A","plan":["x"],"risques":"r"}\n```\n```intervention\n{"titre":"B","plan":["y"],"risques":"r"}\n```';
+  assert.deepEqual(parseInterventions(two).list.map((x) => x.titre), ['A', 'B']);
+});

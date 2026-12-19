@@ -41,7 +41,7 @@ import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { noteSession, startSalaires } from './salaires.ts';
-import { INTERVENTION_RULES, createIntervention, goFromChat, nodesReport, parseIntervention, startInterventions } from './intervention.ts';
+import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources } from './compta.ts';
 import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
@@ -246,7 +246,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
   // un GO dit au Sysadmin dans la conversation lance tout de suite l'intervention qui l'attend (moteur/intervention.ts)
-  if (agent.reply.actions === 'homelab' && !dry) { const go = await goFromChat(String(text)).catch(() => null); if (go) return { text: go, cost: null }; }
+  if (agent.reply.actions === 'homelab' && !dry && !String(text).startsWith(SUITE)) { const go = await goFromChat(String(text)).catch(() => null); if (go) return { text: go, cost: null }; }
   // la conversation : les 3 derniers échanges, 5 pour l'Améliorateur (il relit ce qui s'est passé)
   history = history.slice(id === AMELIORATEUR ? -RECENT : -3);
   // ses consignes : agents/<id>/CLAUDE.md, ou le CLAUDE.md du dossier de sa session
@@ -392,9 +392,10 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     const stacks = new Set<string>();
     for (const { c, body } of raw) if (c.url === 'homelab:') for (const s of (JSON.parse(body) as { stacks: { nom: string }[] }).stacks) stacks.add(s.nom);
     // une intervention sur Proxmox ou un nœud : elle part dans Homelab et attend le GO d'Aymeric
-    const iv = parseIntervention(out.text);
-    let prepared = iv.error ? `Intervention pas préparée : ${iv.error}.` : '';
-    if (iv.intervention) prepared = await createIntervention(iv.intervention, String(text)).catch((e: Error) => `Intervention pas notée dans Projets : ${e.message}`);
+    const iv = parseInterventions(out.text);
+    const notes: string[] = iv.errors.map((e) => `Intervention pas préparée : ${e}.`);
+    for (const one of iv.list) notes.push(await createIntervention(one, String(text)).catch((e: Error) => `Intervention pas notée dans Projets : ${e.message}`));
+    const prepared = notes.join('\n');
     const { text: answer0, actions } = parseHomelab(iv.text, stacks);
     const answer = [answer0, prepared].filter(Boolean).join('\n\n');
     // la demande, ou la dernière de la conversation (« répare » juste après l'alerte du Veilleur, « oui vas-y »)
@@ -918,6 +919,11 @@ if (process.env.INTERVENTIONS !== 'off') startInterventions({
     return [...new Set(w.map((x) => x.agent).filter((a) => a !== 'mecano'))].map((a) => AGENTS.find((x) => x.id === a)?.name ?? a);
   },
   track: (a) => track(a),
+  prepare: async (item, report, go) => {
+    const m = AGENTS.find((a) => a.id === 'mecano')!;
+    const out = await replyCore({ agent: m.id, name: m.name, role: m.role, text: `${SUITE} « ${item.title} », déjà faite. Ton compte rendu :\n${report.slice(0, 6000)}\n\nAymeric y répond : « ${go.slice(0, 500)} ». Prépare les interventions qu'il valide, chacune dans son propre bloc intervention (plan en commandes exactes). Si un choix reste ouvert, prends l'option qui ne coupe rien et dis pourquoi en une ligne.` }, {});
+    return out.text;
+  },
   notify: (text) => telegram ? telegram.notify(text, 'mecano') : Promise.resolve(),
   log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
 });

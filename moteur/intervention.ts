@@ -15,6 +15,8 @@ import { PROJETS_URL, type ProjetItem, type ProjetProject } from './projets.ts';
 export const NODES: Record<string, string> = { beelink: '192.168.68.100', optiplex: '192.168.68.101', minix: '192.168.68.102' };
 const MARK = '— Intervention préparée par le Sysadmin (réponds GO en commentaire pour qu’il la fasse).';
 const AUTHOR = 'Sysadmin';
+/** Le début de la demande que le moteur fait au Sysadmin pour préparer les suites d'une intervention faite. */
+export const SUITE = 'Suite de l’intervention';
 const RUN_MS = 60 * 60_000;
 
 export const INTERVENTION_RULES = `## Intervenir sur Proxmox et les nœuds (mises à jour, réparations)
@@ -40,6 +42,17 @@ tu prépares l'intervention et tu termines ta réponse par :
 export interface Intervention { titre: string; machines: string[]; probleme: string; plan: string[]; risques: string; retour: string }
 
 /** Sépare la réponse de son bloc ```intervention``` ; null si pas de bloc ou s'il est incomplet. */
+/** Tous les blocs d'une réponse (le Sysadmin peut préparer plusieurs interventions d'un coup). */
+export function parseInterventions(raw: string): { text: string; list: Intervention[]; errors: string[] } {
+  const text = raw.replace(/```intervention\s*[\s\S]*?```/gi, '').trim();
+  const list: Intervention[] = [], errors: string[] = [];
+  for (const m of raw.matchAll(/```intervention\s*([\s\S]*?)```/gi)) {
+    const one = parseIntervention(m[0]);
+    if (one.intervention) list.push(one.intervention); else if (one.error) errors.push(one.error);
+  }
+  return { text, list: list.slice(0, 5), errors };
+}
+
 export function parseIntervention(raw: string): { text: string; intervention: Intervention | null; error?: string } {
   const m = /```intervention\s*([\s\S]*?)```/i.exec(raw);
   const text = raw.replace(/```intervention\s*[\s\S]*?```/gi, '').trim();
@@ -101,6 +114,8 @@ export interface RunDeps {
   claude: () => string;
   cache: string;
   root: string;
+  /** le Sysadmin prépare les suites d'une intervention faite (sa réponse, qui crée les tâches) */
+  prepare?: (item: ProjetItem, report: string, go: string) => Promise<string>;
   /** les agents qui travaillent en ce moment (hors Sysadmin) */
   busy: () => Promise<string[]>;
   track: (a: { agent: string; text: string; step: string }) => { step: (s: string) => void; done: () => void };
@@ -117,9 +132,33 @@ export function goNow(item: ProjetItem): boolean {
   const cs = item.comments ?? [];
   const lastGo = cs.map((c, n) => (isGo(c) ? n : -1)).filter((n) => n >= 0).pop();
   if (lastGo === undefined) return false;
-  // déjà commencée ou faite après ce GO : on ne relance pas
+  // une intervention faite ne se refait pas : un GO après son compte rendu vaut pour ses suites (suiteNow)
+  if (cs.some((c) => c.author === AUTHOR && /^Fait\./.test(c.text))) return false;
+  // déjà commencée après ce GO : on ne relance pas
   return !cs.slice(lastGo + 1).some((c) => c.author === AUTHOR && /^GO reçu/.test(c.text));
 }
+
+/** Une intervention faite, et Aymeric répond GO à son compte rendu (« GO pour 1 et 2 ») : le Sysadmin prépare les suites. */
+export function suiteNow(item: ProjetItem): { report: string; go: string } | null {
+  if (!item.description.includes(MARK) || item.status === 'en_cours') return null;
+  const cs = item.comments ?? [];
+  const done = cs.map((c, n) => (c.author === AUTHOR && /^Fait\./.test(c.text) ? n : -1)).filter((n) => n >= 0).pop();
+  if (done === undefined) return null;
+  const go = cs.map((c, n) => (n > done && isGo(c) ? n : -1)).filter((n) => n >= 0).pop();
+  if (go === undefined || cs.slice(go + 1).some((c) => c.author === AUTHOR && /^(Je prépare les suites|Suites)/.test(c.text))) return null;
+  return { report: cs[done]!.text, go: cs[go]!.text };
+}
+
+/** Le compte rendu se termine… ou commence par « RÉSUMÉ : » (quelques lignes, pour Telegram), puis « --- » et le détail. */
+export function splitReport(text: string): { resume: string; detail: string } {
+  const m = /^\s*(?:\*\*)?R[ÉE]SUM[ÉE]\s*:?(?:\*\*)?\s*([\s\S]*?)\n\s*-{3,}\s*\n([\s\S]*)$/i.exec(text);
+  if (m) return { resume: m[1]!.trim(), detail: m[2]!.trim() };
+  // pas de résumé : les premières lignes, sans titres
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^#/.test(l));
+  return { resume: lines.slice(0, 4).join('\n'), detail: text };
+}
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s);
+const taskUrl = (i: ProjetItem) => `${PROJETS_URL}/p/${i.projectId}?t=${i.id}`;
 
 const GUARD = (hook: string) => JSON.stringify({
   hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `python3 '${hook.replace(/'/g, "'\\''")}'` }] }] },
@@ -173,9 +212,26 @@ export async function goFromChat(text: string): Promise<string | null> {
 export async function rondeGo(d: RunDeps): Promise<void> {
   if (running) return;
   let items: ProjetItem[];
-  try { items = (await projets<ProjetItem[]>('GET', '/api/items?status=open')).filter(goNow); } catch (e) { d.log(`interventions : ${(e as Error).message}`); return; }
+  let open: ProjetItem[];
+  try { open = await projets<ProjetItem[]>('GET', '/api/items?status=open'); } catch (e) { d.log(`interventions : ${(e as Error).message}`); return; }
+  items = open.filter(goNow);
   const item = items[0];
-  if (!item) return;
+  if (!item) {
+    // un GO sur le compte rendu d'une intervention faite : le Sysadmin prépare les suites qu'il proposait
+    const suite = d.prepare ? open.map((i) => ({ i, s: suiteNow(i) })).find((x) => x.s) : undefined;
+    if (!suite || !d.prepare) return;
+    running = true;
+    const actif = d.track({ agent: 'mecano', text: suite.i.title, step: 'prépare les suites validées par Aymeric' });
+    try {
+      await comment(suite.i.id, 'Je prépare les suites que tu valides.');
+      const out = await d.prepare(suite.i, suite.s!.report, suite.s!.go);
+      await comment(suite.i.id, `Suites préparées.\n\n${out}`, 'a_valider');
+      await d.notify(`📋 Suites de « ${suite.i.title} »\n\n${clip(out, 1500)}`).catch(() => {});
+    } catch (e) {
+      await comment(suite.i.id, `Suites pas préparées : ${(e as Error).message}`).catch(() => {});
+    } finally { actif.done(); running = false; }
+    return;
+  }
   // l'optiplex (LXC 125, toute l'IA) : seulement quand plus personne ne travaille
   if (/optiplex|192\.168\.68\.101|\b125\b/i.test(item.description)) {
     const who = await d.busy();
@@ -194,14 +250,20 @@ export async function rondeGo(d: RunDeps): Promise<void> {
 Après chaque commande, regarde le résultat : si quelque chose ne va pas, arrête-toi et explique (ne tente pas autre chose).
 Le Mac a un accès SSH root aux nœuds (ssh -o BatchMode=yes root@<ip>). Pour apt, toujours DEBIAN_FRONTEND=noninteractive et -y.
 Ne redémarre un nœud que si le plan le dit et que /var/run/reboot-required existe ; après un redémarrage, attends qu'il réponde en SSH et qu'il soit dans le cluster (pvecm status).
-À la fin, un compte rendu court en français pour Aymeric : ce qui a été fait, ce qui a changé (paquets, noyau, redémarrage), l'état de la machine maintenant, et s'il reste quelque chose à faire.
+À la fin, ton compte rendu en français pour Aymeric, sous cette forme exacte :
+RÉSUMÉ : 3 lignes au plus, lues sur un téléphone (le résultat, ce qui a changé, ce qu'il doit décider s'il y a lieu).
+---
+Le détail : ce qui a été fait, ce qui a changé (paquets, noyau, redémarrage), l'état de la machine maintenant, et s'il reste
+quelque chose à faire (des suites numérotées, qu'il pourra valider d'un GO).
 
 # ${item.title}
 ${item.description.replace(MARK, '').trim()}${(() => { const go = [...(item.comments ?? [])].reverse().find(isGo); const extra = go?.text.replace(/^\s*(GO\b[^:]*:?)/i, '').trim(); return extra ? `\n\nCe qu'Aymeric a ajouté avec son GO : « ${extra} »` : ''; })()}`;
     const r = await runClaude(d, prompt, persona);
     const text = (r.text || 'Pas de compte rendu.').slice(0, 15_000);
-    await comment(item.id, `${r.ok ? 'Fait.' : 'Pas terminé.'}\n\n${text}`, r.ok ? 'a_valider' : 'a_verifier');
-    await d.notify(`${r.ok ? '✅' : '⚠️'} ${item.title}\n\n${text.slice(0, 1500)}`).catch(() => {});
+    const { resume, detail } = splitReport(text);
+    await comment(item.id, `${r.ok ? 'Fait.' : 'Pas terminé.'}\n\n**Résumé** : ${resume}\n\n${detail}`, r.ok ? 'a_valider' : 'a_verifier');
+    // Telegram : le résumé seulement, le détail reste dans la tâche
+    await d.notify(`${r.ok ? '✅' : '⚠️'} ${item.title}\n\n${clip(resume, 900)}\n\nLe détail : ${taskUrl(item)}`).catch(() => {});
   } catch (e) {
     d.log(`intervention ${item.title} : ${(e as Error).message}`);
     await comment(item.id, `Pas fait : ${(e as Error).message}`, 'a_verifier').catch(() => {});
