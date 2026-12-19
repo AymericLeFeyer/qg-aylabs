@@ -42,7 +42,7 @@ export const HEALTH_TONE = { up: 'good', down: 'bad', blind: 'none', pending: 'n
 // ─── les salaires : la part de chacun dans l'abonnement Claude (voir server/salaires.ts) ───
 export type Periode = '7j' | '30j' | 'mois';
 export interface Salaire { who: string; cost: number; tokens: number | null; output: number | null; sessions: number; part: number; euros: number }
-export interface Salaires { periode: Periode; depuis: string; forfait: number; budget: number; total: number; at: string | null; rows: Salaire[] }
+export interface Salaires { periode: Periode; depuis: string; forfait: number; budget: number; total: number; at: string | null; rows: Salaire[]; equipe: { euros: number; part: number } }
 export const useSalaires = (periode: Periode) => useQuery({ queryKey: ['salaires', periode], queryFn: () => api<Salaires>(`/api/salaires?periode=${periode}`), refetchInterval: 5 * 60_000 });
 export const euros = (n: number) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 export const pourcent = (p: number) => `${(p * 100).toLocaleString('fr-FR', { maximumFractionDigits: p < 0.01 ? 2 : 1 })} %`;
