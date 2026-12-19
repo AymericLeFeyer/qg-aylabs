@@ -113,14 +113,13 @@ export function domainOfTopic(teams: Pick<Domaine, 'key' | 'title'>[], name: str
   const n = norm(name);
   if (!n) return undefined;
   const words = new Set(n.split(' '));
-  // d'abord un mot exact (« Vidéothèque » n'est pas « Vidéo »), puis le nom du chef, puis un bout de nom
+  // un mot exact (« Vidéothèque » n'est pas « Vidéo »), ou le nom du chef
   return (teams.find((t) => words.has(norm(t.title)) || words.has(t.key))
-    ?? teams.find((t) => chefs[t.key] && n.includes(norm(chefs[t.key]!)))
-    ?? teams.find((t) => n.includes(norm(t.title))))?.key;
+    ?? teams.find((t) => chefs[t.key] && n.includes(norm(chefs[t.key]!))))?.key;
 }
 
 /** L'icône de chaque domaine : en tête des messages, et comme icône de son sujet (si Telegram la propose). */
-export const ICONE: Record<TeamId | 'general', string> = { video: '🎬', infra: '🛠', business: '💼', maison: '🏠', projets: '📋', videotheque: '🍿', general: '📞' };
+export const ICONE: Record<TeamId | 'general', string> = { video: '🎬', infra: '🛠', business: '💼', maison: '🏠', projets: '📋', loisirs: '🎮', general: '📞' };
 
 /**
  * Le Markdown des agents (gras, italique, code, titres, listes, liens) en HTML de Telegram : plus d'astérisques bruts.
@@ -437,12 +436,32 @@ export function startTelegram(d: TelegramDeps) {
   }
   void loop().catch((e: Error) => d.log(`Telegram arrêté : ${e.message}`));
 
-  // chaque bot de domaine : il se nomme comme son chef, et reçoit les clics sur les boutons de ses messages
+  /**
+   * Chaque bot porte le nom que tu as donné à son agent dans le QG (« Robert », chef vidéo) ; le bot du QG, celui du
+   * Standardiste dès que tu le renommes. Vérifié toutes les 5 min, changé seulement si le nom a changé.
+   */
+  const named = new Map<string, string>();
+  const syncNames = () => {
+    const want: [string, Api, string, string][] = [];
+    for (const [key, token] of Object.entries(d.voices ?? {}) as [TeamId, string][]) {
+      const t = (d.teams ?? []).find((x) => x.key === key), name = nameOf(t?.chef) ?? t?.title ?? key;
+      want.push([key, call(token), name, `${name}, chef ${(t?.title ?? key).toLowerCase()} du QG AyLabs`]);
+    }
+    const std = nameOf('standard');
+    if (std && std !== 'Standardiste') want.push(['standard', api, std, `${std}, le standard du QG AyLabs`]);
+    for (const [key, own, name, about] of want) {
+      if (named.get(key) === name) continue;
+      named.set(key, name);
+      void own('setMyName', { name }).then(() => own('setMyShortDescription', { short_description: about.slice(0, 120) })).then(() => d.log(`Telegram : bot ${key} renommé « ${name} »`))
+        .catch((e: Error) => { named.delete(key); d.log(`Telegram : nom du bot ${key} : ${e.message}`); });
+    }
+  };
+  setTimeout(syncNames, 20_000);
+  setInterval(syncNames, 5 * 60_000).unref();
+
+  // chaque bot de domaine reçoit les clics sur les boutons de ses messages
   for (const [key, token] of Object.entries(d.voices ?? {}) as [TeamId, string][]) {
-    const own = call(token), t = (d.teams ?? []).find((x) => x.key === key);
-    const name = nameOf(t?.chef) ?? t?.title ?? key;
-    void own('setMyName', { name }).catch(() => {});
-    void own('setMyShortDescription', { short_description: `${name}, du QG AyLabs` }).catch(() => {});
+    const own = call(token);
     void (async () => {
       let off = 0;
       for (;;) {
@@ -456,7 +475,15 @@ export function startTelegram(d: TelegramDeps) {
 
   /** Une fois par groupe : la photo du QG, et l'icône de chaque sujet (parmi celles que Telegram propose aux bots). */
   async function decorate() {
-    if (!groupe || groupe.decor) return;
+    if (!groupe) return;
+    // l'ancien domaine Vidéothèque est devenu Loisirs : son sujet change de nom
+    const old = (groupe.topics as Record<string, number>).videotheque;
+    if (old) {
+      const { videotheque: _, ...rest } = groupe.topics as Record<string, number>;
+      saveGroupe({ ...groupe, topics: { ...rest, loisirs: rest.loisirs ?? old } as Groupe['topics'], decor: false });
+      await api('editForumTopic', { chat_id: groupe.chat, message_thread_id: old, name: 'Loisirs' }).catch((e: Error) => d.log(`Telegram : sujet Loisirs : ${e.message}`));
+    }
+    if (groupe.decor) return;
     const g = groupe;
     if (d.photo) {
       try {
@@ -468,7 +495,7 @@ export function startTelegram(d: TelegramDeps) {
     }
     try {
       const stickers = await api<{ emoji?: string; custom_emoji_id?: string }[]>('getForumTopicIconStickers');
-      const PREF: Record<TeamId, string[]> = { video: ['🎬', '🎥', '📹'], infra: ['💻', '🛠', '⚙️', '🔧'], business: ['💼', '💰', '📈'], maison: ['🏠', '🏡'], projets: ['📋', '📝', '✅'], videotheque: ['🍿', '🎞', '📺'] };
+      const PREF: Record<TeamId, string[]> = { video: ['🎬', '🎥', '📹'], infra: ['💻', '🛠', '⚙️', '🔧'], business: ['💼', '💰', '📈'], maison: ['🏠', '🏡'], projets: ['📋', '📝', '✅'], loisirs: ['🎮', '🕹', '✈️', '🍿'] };
       for (const [key, thread] of Object.entries(g.topics) as [TeamId, number][]) {
         const icon = PREF[key].map((e) => stickers.find((s) => s.emoji?.replace(/\uFE0F/g, '') === e.replace(/\uFE0F/g, ''))).find(Boolean);
         if (icon?.custom_emoji_id) await api('editForumTopic', { chat_id: g.chat, message_thread_id: thread, icon_custom_emoji_id: icon.custom_emoji_id }).catch((e: Error) => d.log(`Telegram : icône ${key} : ${e.message}`));

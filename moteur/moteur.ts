@@ -437,8 +437,18 @@ const qg = async <T>(p: string, body: unknown): Promise<T> => {
   if (!res.ok) throw new Error(out.error || `QG ${res.status}`);
   return out as T;
 };
+/** Les noms qu'Aymeric a donnés à ses agents (dans le QG) : les bots Telegram les prennent. Relus toutes les 5 min. */
+const NAMES = new Map<string, string>();
+const refreshNames = async () => {
+  try {
+    const res = await fetch(`${QG_URL}/api/team`, { headers: { ...auth, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+    if (res.ok) for (const a of (await res.json() as { agents: { id: string; name: string }[] }).agents) NAMES.set(a.id, a.name);
+  } catch { /* le QG reviendra */ }
+};
+void refreshNames();
+setInterval(() => void refreshNames(), 5 * 60_000).unref();
 /** Le nom de la variable du bot de chaque domaine dans .env : TELEGRAM_BOT_VIDEO, _TECH, _BUSINESS, _MAISON, _PROJETS, _VIDEOTHEQUE. */
-const VOICE_ENV: Record<string, string> = { video: 'VIDEO', infra: 'TECH', business: 'BUSINESS', maison: 'MAISON', projets: 'PROJETS', videotheque: 'VIDEOTHEQUE' };
+const VOICE_ENV: Record<string, string> = { video: 'VIDEO', infra: 'TECH', business: 'BUSINESS', maison: 'MAISON', projets: 'PROJETS', loisirs: 'LOISIRS' };
 const telegram = process.env.TELEGRAM_BOT_TOKEN
   ? startTelegram({
       token: process.env.TELEGRAM_BOT_TOKEN, chatId: (process.env.TELEGRAM_CHAT_ID || '').trim(), qg,
@@ -447,7 +457,7 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       etat: etatDe,
       // un sujet par domaine dans le groupe du QG : son chef y parle, son équipe y relaie ses messages
       teams: TEAMS.map((key) => ({ key, title: TEAM_LABEL[key], chef: AGENTS.find((a) => a.team === key && a.kind === 'chef')?.id, members: AGENTS.filter((a) => a.team === key && a.kind !== 'standard').map((a) => a.id) })),
-      nameOf: (id) => AGENTS.find((a) => a.id === id)?.name,
+      nameOf: (id) => NAMES.get(id) ?? AGENTS.find((a) => a.id === id)?.name,
       // un bot par domaine, si son jeton est dans .env (TELEGRAM_BOT_VIDEO, TELEGRAM_BOT_TECH…) : le chef y parle sous son nom
       voices: Object.fromEntries(TEAMS.flatMap((key) => { const v = process.env[`TELEGRAM_BOT_${VOICE_ENV[key]}`]?.trim(); return v ? [[key, v]] : []; })),
       photo: path.join(ROOT, 'moteur/assets/groupe.png'),

@@ -44,7 +44,7 @@ const STAIRS_FOOT: Pt = { x: 15.8, y: CORRIDOR };
 interface Room { label: string; color: string; x: number; y: number; w: number; d: number; labelAt: Pt }
 const ROOMS: Record<Floor, Room[]> = {
   0: [
-    { label: 'VIDÉOTHÈQUE', color: '#e5a00d', x: 0, y: 0, w: 7, d: 8.5, labelAt: { x: 0.5, y: 8.1 } },
+    { label: 'LOISIRS', color: '#a855f7', x: 0, y: 0, w: 7, d: 8.5, labelAt: { x: 0.5, y: 8.1 } },
     { label: 'SALLE VIDÉO', color: '#f4a261', x: 7, y: 0, w: 21, d: 8.5, labelAt: { x: 7.5, y: 8.1 } },
     { label: 'ACCUEIL', color: '#398fba', x: 28, y: 0, w: 6, d: 8.5, labelAt: { x: 28.4, y: 8.1 } },
     { label: 'SALLE DE RÉUNION', color: '#a78bfa', x: 34, y: 0, w: 14, d: 8.5, labelAt: { x: 34.4, y: 8.1 } },
@@ -83,7 +83,10 @@ const FLEX: { id: string; desk: Pt; screen: string; salle: TeamId }[] = [
   { id: 'chef-video', desk: { x: 26.0, y: 4.05 }, screen: '#f0782f', salle: 'video' }, // en tête de la salle, face à son équipe
   { id: 'video-a', desk: { x: 26.0, y: 1.25 }, screen: '#38bdf8', salle: 'video' },
   { id: 'video-b', desk: { x: 26.0, y: 6.85 }, screen: '#c792ea', salle: 'video' },
-  { id: 'videothecaire', desk: { x: 3.0, y: 5.4 }, screen: '#e5a00d', salle: 'videotheque' },
+  { id: 'videothecaire', desk: { x: 0.9, y: 3.0 }, screen: '#e5a00d', salle: 'loisirs' },
+  { id: 'chef-loisirs', desk: { x: 3.9, y: 3.0 }, screen: '#a855f7', salle: 'loisirs' },
+  { id: 'eclaireur', desk: { x: 0.9, y: 6.0 }, screen: '#f472b6', salle: 'loisirs' },
+  { id: 'voyagiste', desk: { x: 3.9, y: 6.0 }, screen: '#0e7490', salle: 'loisirs' },
   { id: 'domotique', desk: { x: 2.2, y: 12.0 }, screen: '#ffd166', salle: 'maison' },
   { id: 'intendant', desk: { x: 5.6, y: 12.0 }, screen: '#b39ddb', salle: 'maison' },
   { id: 'ayko', desk: { x: 8.4, y: 12.0 }, screen: '#5fd4ff', salle: 'maison' },
@@ -265,8 +268,8 @@ function decor0(): Item[] {
   const add = (list: Item[]) => items.push(...list);
   // les bureaux du flex office, et leurs chaises
   for (const f of FLEX) { add(F.desk(f.desk.x, f.desk.y, 1.8, 0.9, f.screen)); add(F.chair(PLACES[f.id]!.seat.x, PLACES[f.id]!.seat.y)); }
-  // vidéothèque : films sur l'étagère, la télé, un fauteuil
-  add(F.bookshelf(0.4, 0.3, 3.2)); add(F.tv(3.9, 0.3)); add(F.armchair(4.6, 2.6, '#e5a00d')); add(F.plant(6.3, 7.4, 1)); add(F.rug(0.6, 2.4, 3.6, 2.2, '#f5d08a'));
+  // loisirs : films et jeux sur l'étagère, la télé et sa console
+  add(F.bookshelf(0.4, 0.3, 3.2)); add(F.tv(3.9, 0.3)); add(F.plant(6.4, 7.6, 0.9));
   add(F.plant(7.3, 0.4, 0.9));
   // accueil : comptoir, logo au mur
   items.push({

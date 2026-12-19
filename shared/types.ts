@@ -31,9 +31,9 @@ export interface Grant { tool: string; access: Access; via: Via; note?: string }
 export type Kind = 'standard' | 'chef' | 'agent';
 
 /** Domaines de l'organigramme : une équipe, son chef, son sujet Telegram (et ses pièces du labo). */
-export type TeamId = 'video' | 'infra' | 'business' | 'maison' | 'projets' | 'videotheque';
-export const TEAM_LABEL: Record<TeamId, string> = { video: 'Vidéo', infra: 'Tech', business: 'Business', maison: 'Maison', projets: 'Projets', videotheque: 'Vidéothèque' };
-export const TEAMS: TeamId[] = ['video', 'infra', 'business', 'maison', 'projets', 'videotheque'];
+export type TeamId = 'video' | 'infra' | 'business' | 'maison' | 'projets' | 'loisirs';
+export const TEAM_LABEL: Record<TeamId, string> = { video: 'Vidéo', infra: 'Tech', business: 'Business', maison: 'Maison', projets: 'Projets', loisirs: 'Loisirs' };
+export const TEAMS: TeamId[] = ['video', 'infra', 'business', 'maison', 'projets', 'loisirs'];
 
 /**
  * Tenue d'un personnage. Aymeric la décrit à Claude (« mets une casquette rouge au Monteur »), qui la change ici.

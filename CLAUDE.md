@@ -91,7 +91,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Le Standardiste peut confier une demande à 3 agents au plus : `agent` (partie principale) + `also` (0 à 2, colonne `asks.also`). En mode réponse, ceux qui savent répondre répondent en parallèle, chacun à sa partie ; `answers` garde la réponse de chacun, `answer` les réunit (Telegram, page Demander). `others` reste « à sa place ».
 - Le labo a sa zone de demande d'une ligne (micro, texte, Demander) ; la réponse s'affiche seule (pas de boutons, sauf « Lancer la session » / « Ouvrir » si l'agent ne répond pas directement). Le Standardiste se lève, passe à chaque bureau concerné, les agents ont une bulle tant qu'ils travaillent ; ça bouge même simulation coupée.
 - Le labo est en plein cadre (`AppShell bleed`, Vibe Design 1.8.0).
-- Domaines (`TEAMS`, un chef chacun, `kind: 'chef'`) : Vidéo (Chef vidéo), Tech = `infra` (Chef tech ; Tech lead, Sysadmin, Déployeur, Archiviste, Transcripteur, Interprète), Business (Chef business ; Analyste, Comptable, Juriste, Secrétaire, Journaliste), Maison (Chef maison = `domotique` ; Ayko, Cuisinier, Intendant, Coach), Projets (Chef de projet ; Améliorateur), Vidéothèque (Vidéothécaire seul). Aymeric reste le chef des chefs ; le champ `chef` n'est pas utilisé.
+- Domaines (`TEAMS`, un chef chacun, `kind: 'chef'`) : Vidéo (Chef vidéo), Tech = `infra` (Chef tech ; Tech lead, Sysadmin, Déployeur, Archiviste, Transcripteur, Interprète), Business (Chef business ; Analyste, Comptable, Juriste, Secrétaire, Journaliste), Maison (Chef maison = `domotique` ; Ayko, Cuisinier, Intendant, Coach), Projets (Chef de projet ; Améliorateur), Loisirs (Chef loisirs ; Vidéothécaire, Éclaireur = veille gaming/animes, Voyagiste). Aymeric reste le chef des chefs ; le champ `chef` n'est pas utilisé.
 
 ## Le Développeur (modifie les applis, tout seul)
 - `work: 'code'` dans l'annuaire, « À la demande ». Le Standardiste lui confie toute modif d'appli (code, interface, le
@@ -200,3 +200,6 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (`Groupe.decor`). **Un bot par chef** (facultatif) : `TELEGRAM_BOT_VIDEO`, `_TECH`, `_BUSINESS`, `_MAISON`,
   `_PROJETS`, `_VIDEOTHEQUE` dans `.env` ; il parle dans son sujet sous le nom du chef (le moteur fait `setMyName`) et
   reçoit les clics de ses boutons ; le bot du QG lit tout. Photo d'un bot : BotFather `/setuserpic` avec l'avatar de la fiche.
+- Noms des bots (19/12) : le moteur relit `/api/team` toutes les 5 min ; chaque bot de domaine prend le nom donné au chef
+  dans le QG (`setMyName`), le bot du QG celui du Standardiste dès qu'il est renommé. Le sujet « Vidéothèque » est devenu
+  « Loisirs » (migration dans `decorate()`), variable `TELEGRAM_BOT_LOISIRS`.

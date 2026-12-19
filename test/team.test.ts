@@ -8,10 +8,10 @@ test('l’équipe est cohérente (ids uniques, chefs, outils et collègues connu
   assert.deepEqual(checkTeam(AGENTS, TOOLS, LLMS), []);
 });
 
-test('un chef par domaine (la Vidéothèque n’en a pas) ; Aymeric reste le chef des chefs', () => {
+test('un chef par domaine ; Aymeric reste le chef des chefs', () => {
   for (const a of AGENTS) assert.equal(a.chef, undefined, a.id);
   const chefs = Object.fromEntries(TEAMS.map((t) => [t, AGENTS.filter((a) => a.team === t && a.kind === 'chef').map((a) => a.id)]));
-  assert.deepEqual(chefs, { video: ['chef-video'], infra: ['chef-tech'], business: ['chef-business'], maison: ['domotique'], projets: ['chef-projet'], videotheque: [] });
+  assert.deepEqual(chefs, { video: ['chef-video'], infra: ['chef-tech'], business: ['chef-business'], maison: ['domotique'], projets: ['chef-projet'], loisirs: ['chef-loisirs'] });
   assert.equal(AGENTS.find((a) => a.id === 'ayko')!.team, 'maison');
   for (const id of ['transcripteur', 'interprete']) assert.equal(AGENTS.find((a) => a.id === id)!.team, 'infra');
   for (const id of ['cuisinier', 'intendant', 'coach']) assert.equal(AGENTS.find((a) => a.id === id)!.team, 'maison');
@@ -32,9 +32,10 @@ test('Telegram : le sujet d’un agent, le domaine d’un sujet, la signature', 
   assert.equal(signe('la stack news est retombée', 'Sysadmin'), 'Sysadmin : la stack news est retombée');
   assert.equal(signe('Sysadmin : déjà signé', 'Sysadmin'), 'Sysadmin : déjà signé');
   const { domainOfTopic } = await import('../moteur/telegram.ts');
-  const all = [{ key: 'video' as const, title: 'Vidéo' }, { key: 'infra' as const, title: 'Tech' }, { key: 'maison' as const, title: 'Maison' }, { key: 'videotheque' as const, title: 'Vidéothèque' }];
+  const all = [{ key: 'video' as const, title: 'Vidéo' }, { key: 'infra' as const, title: 'Tech' }, { key: 'maison' as const, title: 'Maison' }, { key: 'loisirs' as const, title: 'Loisirs' }];
   assert.equal(domainOfTopic(all, '🎬 Vidéo'), 'video');
-  assert.equal(domainOfTopic(all, 'Vidéothèque'), 'videotheque');
+  assert.equal(domainOfTopic(all, '🎮 Loisirs'), 'loisirs');
+  assert.equal(domainOfTopic(all, 'Vidéothèque'), undefined);
   assert.equal(domainOfTopic(all, 'tech'), 'infra');
   assert.equal(domainOfTopic(all, 'Le Chef maison', { maison: 'Chef maison' }), 'maison');
   assert.equal(domainOfTopic(all, 'Divers'), undefined);
