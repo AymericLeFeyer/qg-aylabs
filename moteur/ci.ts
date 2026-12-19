@@ -62,12 +62,19 @@ function repos(): Map<string, string> {
   return out;
 }
 
+/** Les lignes utiles d'un log en échec : celles qui parlent d'erreur (les 20 dernières), sinon la fin du log. */
+export function errorLines(out: string): string {
+  const lines = out.split('\n').map((l) => l.replace(/^[^\t]*\t[^\t]*\t/, '').replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '')).filter((l) => l.trim());
+  const errors = lines.filter((l) => /##\[error\]|\berror\b|failed|✗|exit code [1-9]/i.test(l));
+  return (errors.length ? errors.slice(-20) : lines.slice(-25)).join('\n');
+}
+
 /** La tâche dans le projet de ce dépôt (rangée dans la story « Pipelines en échec ») ; un commentaire si elle existe déjà. */
 async function noteTask(dir: string, slug: string, run: Run): Promise<string> {
   const project = (await listProjets()).find((p) => !p.archived && p.folder?.replace(/^~\/Git\//, '') === dir);
   if (!project) return 'pas de projet dans Projets pour ce dépôt';
   const log = await gh(['run', 'view', String(run.databaseId), '-R', slug, '--log-failed'], 60_000)
-    .then((o) => o.split('\n').slice(-25).map((l) => l.replace(/^[^\t]*\t[^\t]*\t/, '')).join('\n'), () => '');
+    .then(errorLines, () => '');
   const title = `Pipeline « ${run.workflowName} » en échec`;
   const body = `Le run du ${run.createdAt.slice(0, 16).replace('T', ' ')} (commit « ${run.displayTitle} ») a échoué : ${run.url}${log ? `\n\nFin du log :\n${log.slice(-3000)}` : ''}`;
   const items = await listItems('status=open');

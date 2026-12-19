@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diff, latestByWorkflow, type Run } from '../moteur/ci.ts';
+import { diff, errorLines, latestByWorkflow, type Run } from '../moteur/ci.ts';
 
 const run = (id: number, wf: string, conclusion: string, at: string, branch = 'main'): Run =>
   ({ databaseId: id, workflowName: wf, headBranch: branch, status: 'completed', conclusion, displayTitle: `commit ${id}`, createdAt: at, url: `https://x/${id}` });
@@ -30,4 +30,9 @@ test('ronde CI : signale une fois, puis le retour au vert', () => {
   assert.deepEqual(ok.now, {});
   const gone = diff(a.now, []);
   assert.deepEqual(gone.now, a.now, 'un dépôt injoignable garde son état');
+});
+
+test('ronde CI : le log garde les lignes d’erreur', () => {
+  const log = 'build\tstep\t2026-12-19T08:00:20.1Z #5 ERROR: failed to fetch\nbuild\tstep\t2026-12-19T08:00:23.2Z builder removed\nbuild\tstep\t2026-12-19T08:00:23.3Z ##[error]Process completed with exit code 1.';
+  assert.equal(errorLines(log), '#5 ERROR: failed to fetch\n##[error]Process completed with exit code 1.');
 });
