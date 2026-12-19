@@ -166,15 +166,23 @@ export const WANTS_TASKS = /\b(t[âa]ches?|d[ée]pile[rz]?|backlog|chantiers?|st
 const STOP = new Set(['les', 'des', 'une', 'pour', 'dans', 'avec', 'sur', 'aux', 'du', 'de', 'la', 'le', 'et', 'en', 'au']);
 const stems = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/)
   .filter((w) => w.length >= 2 && !STOP.has(w)).map((w) => w.slice(0, 5));
-/** La story que la demande nomme (« la story d'amélioration du QG » → « Améliorer le QG ») : tous les mots de son titre y sont. */
+/** La story que la demande nomme (« la story d'amélioration du QG » → « Améliorer le QG ») : un titre cité entre guillemets
+ *  l'emporte ; sinon tous les mots de son titre y sont, et deux stories ex æquo = on ne sait pas (null, toutes les tâches). */
 export function namedStory<T extends { title: string }>(text: string, stories: T[]): T | null {
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
+  for (const m of text.matchAll(/[«“"]\s*([^«»“”"]{2,120}?)\s*[»”"]/g)) {
+    const quoted = stems(m[1]!);
+    const hit = quoted.length ? stories.find((s) => same(stems(s.title), quoted)) : undefined;
+    if (hit) return hit;
+  }
   const said = new Set(stems(text));
-  let best: T | null = null, score = 0;
+  let best: T | null = null, score = 0, tie = false;
   for (const s of stories) {
     const words = stems(s.title);
-    if (words.length && words.every((w) => said.has(w)) && words.length > score) { best = s; score = words.length; }
+    if (!words.length || !words.every((w) => said.has(w))) continue;
+    if (words.length > score) { best = s; score = words.length; tie = false; } else if (words.length === score) tie = true;
   }
-  return best;
+  return tie ? null : best;
 }
 
 /** Les tâches prêtes du projet d'un dépôt (~/Git/<repo>), pour le Développeur ; « à vérifier » attend Aymeric. */

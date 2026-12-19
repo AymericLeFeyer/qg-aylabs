@@ -344,6 +344,11 @@ test('Chantier : la story nommée est retrouvée, et « chantier » / « story �
   assert.equal(namedStory('lance un chantier sur la story d’amélioration du QG', stories)?.title, 'Améliorer le QG');
   assert.equal(namedStory('fais la story proxmox du veilleur et du mécano', stories)?.title, 'Proxmox pour le veilleur et le mécano');
   assert.equal(namedStory('ajoute un bouton export dans Health', stories), null);
+  // le 19/12 : « Suggestions d’amélioration » demandée, « Améliorer le QG » donnée (QG et amélioration étaient dans la phrase)
+  const qg = [...stories, { title: 'Suggestions d’amélioration' }];
+  const ask = 'Dans le projet QG AyLabs, dépile la story « Suggestions d’amélioration » : les 7 tâches encore « à faire »';
+  assert.equal(namedStory(ask, qg)?.title, 'Suggestions d’amélioration');
+  assert.equal(namedStory('les suggestions d’amélioration du QG', qg), null);
   assert.ok(WANTS_TASKS.test('lance un chantier sur le labo'));
   assert.ok(WANTS_TASKS.test('fais la story Proxmox'));
   assert.ok(!WANTS_TASKS.test('enlève la bibliothèque de la salle serveurs'));
