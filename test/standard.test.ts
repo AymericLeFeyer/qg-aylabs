@@ -200,6 +200,12 @@ test('Standardiste : une demande peut aller à 3 agents (also), sans doublon ni 
   assert.deepEqual(parseRouting('{"agent":"coach","why":"x"}', ids).also, []);
 });
 
+test('Standardiste : une action à lancer dans Montage Studio va au Chef vidéo, pas au Monteur', () => {
+  const { system } = routingPrompt(agents, [], 'Lance l’export en 4k');
+  assert.match(system, /action à lancer dans Montage Studio \(exporter ou faire le rendu, en 4K.*c'est le chef-video, jamais le montage/);
+  assert.ok(AGENTS.find((a) => a.id === 'chef-video')!.reply?.actions === 'montage', 'le Chef vidéo sait lancer dans Montage Studio');
+});
+
 // ── le Développeur ──
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
