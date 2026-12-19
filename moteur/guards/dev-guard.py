@@ -33,7 +33,8 @@ RULES = [
     (r"\b(sudo|doas|shutdown|reboot|halt|diskutil|mkfs|launchctl|pkill|killall|crontab|defaults\s+write|csrutil|chflags)\b|\bdd\s+if=", "commande système"),
     (r"\bgh\s+(repo\s+(delete|archive|edit|rename)|release\s+(delete|create)|secret|variable|workflow\s+(run|disable)|run\s+(rerun|cancel)|api\b)", "action sur GitHub"),
     (r"\bnpm\s+(publish|unpublish|deprecate)\b|\b(pnpm|yarn)\s+publish\b", "publier un paquet"),
-    (r"\b(truncate|shred)\b|>\s*/dev/(sd|disk)", "effacement de données"),
+    # en position de commande ou avec ses options : pas la classe Tailwind « truncate » ni f.truncate() d'un script
+    (r"(^|[;&|(]\s*|\n\s*|\bxargs\s+)(truncate|shred)(\s|$)|\btruncate\s+(-s|--size|-r|--reference)|\bshred\s+-|>\s*/dev/(sd|disk)", "effacement de données"),
     (r"(^|[\s;&|])(chmod|chown)\s+-R\b", "droits changés en masse"),
     (r"(/\.claude\b|~/\.claude\b|Library/LaunchAgents|/Library/Application Support)", "réglages de Claude ou du Mac"),
 ]
@@ -59,12 +60,21 @@ READONLY = {"cat", "head", "tail", "less", "grep", "egrep", "rg", "ls", "tree", 
 READONLY_GIT = {"log", "show", "diff", "status", "grep", "blame", "ls-files", "rev-parse", "branch", "remote", "describe", "shortlog"}
 
 
+# heredoc : <<EOF … EOF, <<'EOF', <<-EOF
+HEREDOC = r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2\s*(?=\n|$)"
+
+
+def shell_of(command: str) -> str:
+    """Le shell seul, sans le corps des heredocs : c'est là que se jugent cd, rm -r et redirections (un « > » ou
+    « <QG_URL>/api/team » dans un script Python envoyé par heredoc n'est pas une redirection du shell)."""
+    return re.sub(HEREDOC, r"<<\2\3", command, flags=re.DOTALL)
+
+
 def code_of(command: str) -> str:
     """La commande sans le texte qu'elle transporte : corps des heredocs et message de commit (-m)."""
     if re.search(INTERPRETER, command):
         return command
-    # heredoc : <<EOF … EOF, <<'EOF', <<-EOF
-    out = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2\s*(?=\n|$)", r"<<\2\3", command, flags=re.DOTALL)
+    out = shell_of(command)
     # git commit -m "…" / --message '…' (plusieurs -m possibles)
     out = re.sub(r"(\s(?:-m|--message)(?:\s+|=))(\"(?:[^\"\\]|\\.)*\"|'[^']*')", r"\1''", out)
     return out
@@ -123,10 +133,11 @@ def bash_problem(command: str, cwd: str) -> str | None:
         for pattern, why in RULES:
             if re.search(pattern, code, re.IGNORECASE):
                 return why
+    shell = shell_of(code)
     try:
-        words = shlex.split(code, posix=True)
+        words = shlex.split(shell, posix=True)
     except ValueError:
-        words = code.split()
+        words = shell.split()
     for i, w in enumerate(words):
         # cd : rester dans le dépôt ; pour lire seulement, un autre dépôt de ~/Git aussi
         if w == "cd" and i + 1 < len(words):
@@ -150,7 +161,7 @@ def bash_problem(command: str, cwd: str) -> str | None:
                 if not paths or any(not inside(p, cwd) or any(c in p for c in "*?") for p in paths):
                     return "suppression récursive hors du dépôt (ou avec un joker)"
     # redirection vers un fichier hors du dépôt
-    for m in re.finditer(r"(?<![0-9&])>>?\s*([^\s;&|]+)", code):
+    for m in re.finditer(r"(?<![0-9&])>>?\s*([^\s;&|]+)", shell):
         target = m.group(1)
         if target.startswith("/dev/null") or target.startswith("&"):
             continue

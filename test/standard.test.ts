@@ -248,13 +248,18 @@ test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse
     "cat > docs/x.md <<'EOF'\nLe Mécano relance une stack Dockhand (docker compose), jamais ssh.\nEOF",
     'git commit -F - <<EOF\nProxmox : jeton dans .env, rien en ssh\nEOF',
     'grep -rn "truncate" web/src', 'cd ~/Git/projets && git log --oneline -3', 'cat ~/Git/aynalytics/docker/compose.yml | head -20',
-    'cd ~/Git/todo && git status', 'sed -n 1,20p ~/.claude/memory/carte-des-projets.md']) {
+    'cd ~/Git/todo && git status', 'sed -n 1,20p ~/.claude/memory/carte-des-projets.md',
+    // 19/12 (dépôt news) : une route dans un script Python n'est pas une redirection, la classe Tailwind truncate n'efface rien
+    "python3 - <<'EOF'\ns = s.replace(old, \"`GET <QG_URL>/api/team` : les agents\")\nopen('CLAUDE.md','w').write(s)\nEOF\ngit status --short",
+    "python3 - <<'EOF'\ns = s.replace(a, '<span className=\"label min-w-0 truncate\">')\nEOF\nnpm run typecheck", 'grep -n "className=\\"truncate" src/a.tsx']) {
     assert.equal(bash(ok), 0, ok);
   }
   // un texte qu'un interpréteur exécute reste une commande ; écrire ou lancer quelque chose dans un autre dépôt reste interdit
   for (const ko of ['bash -c "docker ps"', 'python3 <<EOF\nimport os; os.system("docker ps")\nEOF', 'cat $(docker ps -q)', 'grep -l x src | xargs docker rm',
     'cd ~/Git/projets && npm test', 'cd ~/Git/projets && sed -i "" s/a/b/ x.ts', 'cat ~/.claude/.credentials.json', 'grep TOKEN .env',
-    'cd ~/Git/todo && sort -o a.txt b.txt', 'cd ~/Git/todo && rg --pre ./x foo', 'cd ~/Git/todo && find . -name "*.ts" -delete']) {
+    'cd ~/Git/todo && sort -o a.txt b.txt', 'cd ~/Git/todo && rg --pre ./x foo', 'cd ~/Git/todo && find . -name "*.ts" -delete',
+    'truncate -s 0 data/qg.db', 'shred -u x.db', 'ls | xargs shred', 'python3 - <<EOF\nimport os; os.system("truncate -s 0 a.db")\nEOF',
+    "python3 - <<'EOF'\nprint(1)\nEOF\necho x > ~/Git/todo/a.txt"]) {
     assert.equal(bash(ko), 2, ko);
   }
   for (const ko of ['git push origin main', '~/.claude/bin/ship .', 'ship .', 'git reset --hard HEAD~1', 'git rebase -i main', 'git commit --amend -m x', 'git checkout -b essai', 'git switch dev',
