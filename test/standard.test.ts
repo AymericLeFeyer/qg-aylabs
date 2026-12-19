@@ -4,7 +4,7 @@ import { AGENTS } from '../shared/team.ts';
 import { withOverrides } from '../shared/org.ts';
 import { parseRouting, routingPrompt } from '../shared/routing.ts';
 import { commandScript, firstMessage } from '../moteur/launch.ts';
-import { chunks, esc, plan } from '../moteur/telegram.ts';
+import { chunks, esc, isStateQuestion, plan } from '../moteur/telegram.ts';
 import { confirmation, frDate, parseActions } from '../moteur/actions.ts';
 
 const agents = withOverrides(AGENTS, { montage: { name: 'Philippe' } });
@@ -474,4 +474,13 @@ test('Mécano : il lit Proxmox en plus du homelab', async () => {
   const { AGENTS } = await import('../shared/team.ts');
   const m = AGENTS.find((a) => a.id === 'mecano')!;
   assert.deepEqual(m.reply!.context.map((c) => c.url), ['homelab:', 'proxmox-detail:']);
+});
+
+test('Telegram : une question d’état n’est pas une demande de session', () => {
+  for (const q of ['Il en est où l’agent montage ?', 'Montage Studio tourne et un monteur analyse des rushs, non ?', 'Où en est le montage ?', 'ça avance le dérush ?', 'Il a fini le Développeur ?'])
+    assert.ok(isStateQuestion(q), q);
+  for (const q of ['Lance le dérush de la vidéo Raspberry', 'Refais l’intro en plus court', 'Corrige le son de la séquence 3'])
+    assert.ok(!isStateQuestion(q), q);
+  const { system } = routingPrompt(agents, [], 'x');
+  assert.match(system, /question sur l'état d'un agent .* n'est PAS une demande de session/);
 });

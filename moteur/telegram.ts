@@ -16,6 +16,8 @@ export interface TelegramDeps {
   /** adresse du QG pour les liens « détails » (celle qu'on ouvre depuis le téléphone) */
   publicUrl: string;
   transcribe: (audio: Buffer, mime: string) => Promise<string>;
+  /** ce que le QG sait d'un agent maintenant (bulle, sessions dans son dossier, dernier échange) : moteur/etat.ts */
+  etat?: (agent: string) => Promise<string>;
   log: (msg: string) => void;
 }
 
@@ -34,6 +36,13 @@ export function plan(ask: Pick<Ask, 'agent' | 'status'>, cards: AskCard[]): 'rep
   const c = cards[0];
   if (ask.status === 'error' || !ask.agent || !c) return 'none';
   return c.reply ? 'reply' : c.launch ? 'launch' : c.open ? 'open' : 'none';
+}
+
+/** « Il en est où ? », « tu vois… », « il tourne ? » : une question sur l'état, pas une demande de travail. */
+export function isStateQuestion(text: string): boolean {
+  const t = text.toLowerCase().replace(/[’']/g, "'");
+  return /(o[uù] en (est|sont|es)|en est o[uù]|il en est|ça avance|ca avance|ça donne quoi|il (tourne|travaille|bosse)|tu (vois|tournes|travailles|bosses)|(est|sont)[- ](il|elle|ils|elles) (en train|au travail|en cours)|en cours|non \?|c'est fini|t'as fini|il a fini|tu as fini|quel état|état d)/.test(t)
+    && !/\b(lance|ouvre|fais|fait|corrige|modifie|monte|refais|ajoute|change|supprime|enlève)[- ]/.test(t);
 }
 
 /** Coupe un long texte en messages Telegram (4096 caractères au plus), aux sauts de ligne si possible. */
@@ -128,14 +137,23 @@ export function startTelegram(d: TelegramDeps) {
           return;
         }
         case 'launch':
-          keep(text, `(propose une session de travail avec ${c!.name})`, c!.id);
-          await send(`Ça demande une vraie session de travail (${esc(c!.name)}).`, {
-            reply_markup: { inline_keyboard: [[{ text: 'Lancer la session', callback_data: `s:${ask.id}:${c!.id}` }]] },
-          });
+        case 'open': {
+          // une question d'état (« il en est où ? ») : d'abord ce que le QG sait, puis le bouton pour le vrai travail
+          const etat = isStateQuestion(text) && d.etat ? await d.etat(c!.id).catch((e: Error) => { d.log(`Telegram : état de ${c!.id} : ${e.message}`); return ''; }) : '';
+          const button = c!.launch
+            ? { reply_markup: { inline_keyboard: [[{ text: etat ? `Session avec ${c!.name}` : 'Lancer la session', callback_data: `s:${ask.id}:${c!.id}` }]] } }
+            : { reply_markup: { inline_keyboard: [[{ text: 'Ouvrir', url: c!.open!.url }]] } };
+          if (etat) {
+            keep(text, `Ce que le QG sait de ${c!.name} :\n${etat}`, c!.id);
+            await send(`Ce que je sais de ${esc(c!.name)} maintenant :\n${esc(etat)}`, button);
+          } else if (c!.launch) {
+            keep(text, `(propose une session de travail avec ${c!.name})`, c!.id);
+            await send(`Ça demande une vraie session de travail (${esc(c!.name)}).`, button);
+          } else {
+            await send(`Ça se fait dans ${esc(c!.open!.label)}.`, button);
+          }
           return;
-        case 'open':
-          await send(`Ça se fait dans ${esc(c!.open!.label)}.`, { reply_markup: { inline_keyboard: [[{ text: 'Ouvrir', url: c!.open!.url }]] } });
-          return;
+        }
         default:
           await send(esc(ask.status === 'error' ? `Je n’ai pas pu m’en occuper : ${ask.error ?? 'erreur'}` : ask.why || 'Personne ne sait faire ça pour l’instant.'));
       }

@@ -428,6 +428,7 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       token: process.env.TELEGRAM_BOT_TOKEN, chatId: (process.env.TELEGRAM_CHAT_ID || '').trim(), qg,
       publicUrl: (process.env.QG_PUBLIC_URL || (QG_URL.includes('localhost') ? 'http://localhost:5180' : QG_URL)).replace(/\/$/, ''),
       transcribe: (audio, mime) => whisper(audio, mime),
+      etat: etatDe,
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;
