@@ -484,3 +484,15 @@ test('Telegram : une question d’état n’est pas une demande de session', () 
   const { system } = routingPrompt(agents, [], 'x');
   assert.match(system, /question sur l'état d'un agent .* n'est PAS une demande de session/);
 });
+
+test('Les agents de « also » répondent même si l’agent principal n’a qu’une session', async () => {
+  const { saveAsk, getAsk } = await import('../server/db.ts');
+  const { answerAlso } = await import('../server/asks.ts');
+  saveAsk({ id: 'al1', text: 'Qu’est-ce que tu me racontes ?', at: new Date().toISOString(), agent: 'animations', why: '', others: [], also: ['ameliorateur', 'nimp'], chosen: null, status: 'routed', via: 'telegram' });
+  const ask = await answerAlso('al1');
+  // sans moteur en test : la réponse dit qu'il n'a pas pu, mais il a bien été sollicité
+  assert.deepEqual(ask.answers?.map((x) => x.agent), ['ameliorateur']);
+  assert.match(getAsk('al1')!.answer ?? '', /Améliorateur/);
+  saveAsk({ id: 'al2', text: 'x', at: new Date().toISOString(), agent: 'animations', why: '', others: [], also: [], chosen: null, status: 'routed', via: 'telegram' });
+  assert.equal((await answerAlso('al2')).answers ?? null, null);
+});

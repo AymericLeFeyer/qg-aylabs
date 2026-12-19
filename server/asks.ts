@@ -169,6 +169,40 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
   return { ask, url: agent.open?.url ?? null };
 }
 
+/**
+ * Les agents de « also » qui savent répondre répondent à leur partie, même quand l'agent principal n'a qu'une session
+ * ou une appli (le Monteur, une remarque pour l'Améliorateur) : sinon leur partie est perdue. La demande garde son statut
+ * (session ou page proposée) ; leurs réponses vont dans `answers` / `answer`.
+ */
+export async function answerAlso(id: string, history: Turn[] = []): Promise<Ask> {
+  const ask = getAsk(id);
+  if (!ask) throw notFound();
+  const main = team().agents.find((a) => a.id === ask.agent);
+  const crew = (ask.also ?? []).flatMap((x) => team().agents.filter((a) => a.id === x && a.reply && !a.work));
+  if (!crew.length || ask.answers?.length) return ask;
+  if (ask.via === 'qg' && !history.length) history = webHistory(ask.id);
+  const answers = await Promise.all(crew.map(async (a) => {
+    const others = [main, ...crew.filter((o) => o !== a)].filter((o): o is NonNullable<typeof o> => !!o).map((o) => o.name);
+    const note = `\n\n(Cette demande va aussi à ${others.join(' et ')} : réponds seulement à ta partie, sans parler du reste ni dire qui s’en occupe.)`;
+    const key = `${ask.id}:${a.id}`;
+    inflight.set(key, { agent: a.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
+    try {
+      const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.id === 'ameliorateur' || a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
+      addUsage(a.id, out.cost, ask.id);
+      return { agent: a.id, text: out.text };
+    } catch (e) {
+      return { agent: a.id, text: `(${a.name} n’a pas pu répondre : ${(e as Error).message})` };
+    } finally { inflight.delete(key); }
+  }));
+  const fresh = getAsk(id) ?? ask;
+  Object.assign(fresh, {
+    answers,
+    answer: answers.map((x) => `${crew.find((a) => a.id === x.agent)!.name} :\n${x.text}`).join('\n\n'),
+  });
+  saveAsk(fresh);
+  return fresh;
+}
+
 /** Une étape d'un travail autonome, envoyée par le moteur ; `done` = le compte rendu final. */
 export function stepAsk(id: string, step: { agent: string; text: string; done?: boolean; answer?: string; cost?: number }): Ask {
   const ask = getAsk(id);
@@ -227,6 +261,8 @@ route('POST', '/api/agents/:id/talk', async ({ params, body }) => {
   return talk(params.id, text!, mode!);
 });
 
+route('POST', '/api/asks/:id/also', async ({ params, body }) => answerAlso(params.id, fields({ history: HISTORY }, body).history ?? []));
+
 route('POST', '/api/asks/:id/go', async ({ params, body }) => {
   const { agent, mode, history } = fields(GO, body);
   return goAsk(params.id, agent!, mode, history ?? []);
@@ -259,6 +295,8 @@ export async function moteurRoute(method: string, pathname: string, body: Record
     const s = fields({ agent: z.string().max(60), text: z.string().trim().min(1).max(300), done: z.boolean().optional(), answer: z.string().max(8000).optional(), cost: z.number().min(0).max(1000).optional() }, body);
     return stepAsk(st[1]!, { agent: s.agent!, text: s.text!, done: s.done, answer: s.answer, cost: s.cost });
   }
+  const al = /^\/api\/moteur\/asks\/([\w-]{1,64})\/also$/.exec(pathname);
+  if (method === 'POST' && al) return { ask: await answerAlso(al[1]!, fields({ history: HISTORY }, body).history ?? []) };
   const m = /^\/api\/moteur\/asks\/([\w-]{1,64})\/go$/.exec(pathname);
   if (method === 'POST' && m) {
     const { agent, mode, history } = fields(GO, body);

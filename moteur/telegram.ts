@@ -143,15 +143,18 @@ export function startTelegram(d: TelegramDeps) {
           const button = c!.launch
             ? { reply_markup: { inline_keyboard: [[{ text: etat ? `Session avec ${c!.name}` : 'Lancer la session', callback_data: `s:${ask.id}:${c!.id}` }]] } }
             : { reply_markup: { inline_keyboard: [[{ text: 'Ouvrir', url: c!.open!.url }]] } };
-          if (etat) {
-            keep(text, `Ce que le QG sait de ${c!.name} :\n${etat}`, c!.id);
-            await send(`Ce que je sais de ${esc(c!.name)} maintenant :\n${esc(etat)}`, button);
-          } else if (c!.launch) {
-            keep(text, `(propose une session de travail avec ${c!.name})`, c!.id);
-            await send(`Ça demande une vraie session de travail (${esc(c!.name)}).`, button);
-          } else {
-            await send(`Ça se fait dans ${esc(c!.open!.label)}.`, button);
+          // les agents de « also » qui savent répondre le font quand même (une remarque pour l'Améliorateur…)
+          let also = '';
+          if (ask.also?.length) {
+            const { ask: withAlso } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/also`, { history: before });
+            also = withAlso.answer ?? '';
+            for (const part of chunks(also)) await send(esc(part));
           }
+          const said = etat ? `Ce que le QG sait de ${c!.name} :\n${etat}` : c!.launch ? `(propose une session de travail avec ${c!.name})` : `(propose ${c!.open!.label})`;
+          keep(text, also ? `${also}\n\n${said}` : said, c!.id);
+          if (etat) await send(`Ce que je sais de ${esc(c!.name)} maintenant :\n${esc(etat)}`, button);
+          else if (c!.launch) await send(`Ça demande une vraie session de travail (${esc(c!.name)}).`, button);
+          else await send(`Ça se fait dans ${esc(c!.open!.label)}.`, button);
           return;
         }
         default:
