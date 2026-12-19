@@ -66,7 +66,7 @@ export function devSettings(hook: string): string {
 }
 
 /** La consigne de la session : sa persona, et le cadre de cette fois. */
-export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[]; busy?: string[] }): string {
+export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[]; busy?: string[]; suite?: boolean }): string {
   const before = opts.history?.length ? `Ce qu'on s'est dit juste avant (Telegram) :\n${conversation(opts.history)}\n\n` : '';
   return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Développeur. Tu travailles seul dans ~/Git/${opts.repo} (tu y es), sur main.
 Fais la modification, vérifie-la, commite tes fichiers sur main. Ne pousse pas et ne lance pas ship : le Déployeur met en ligne juste après toi.
@@ -77,9 +77,28 @@ ${opts.busy?.length ? `\nD'autres agents (Monteur, Animateur…) travaillent en 
 et ne les commite pas ; ajoute seulement tes propres fichiers (git add <tes fichiers>, jamais -A ni .) :
 ${opts.busy.slice(0, 40).map((f) => `- ${f}`).join('\n')}
 ` : ''}
+${opts.suite ? '' : `\n${SUITE_RULES}\n`}
 ${before}La demande :
-${opts.text.slice(0, 4000)}`;
+${opts.text.slice(0, 6000)}`;
 }
+
+/** La partie d'une demande qui se fait dans un autre dépôt (le QG surtout) : le Développeur la signale, le moteur enchaîne. */
+export const SUITE_RULES = `Si la demande a aussi une partie à faire dans un autre dépôt de ~/Git (le QG, ~/Git/qg-aylabs, surtout), ne pose pas la
+question « je le fais ? » : fais ta partie ici, commite, puis ajoute à la fin de ton compte rendu une ligne par dépôt (2 au plus) :
+SUITE_DANS: <dossier dans ~/Git> | <la consigne complète pour ce dépôt : quoi changer, pourquoi, ce qui est déjà fait ici>
+Le moteur y lance un second chantier dans la foulée (commit puis Déployeur). Ne garde une question que pour un vrai choix.`;
+
+export interface Suite { repo: string; text: string }
+/** Les suites demandées par le Développeur : dépôts connus, autres que le sien, 2 au plus. */
+export function readSuites(report: string, repos: string[], self: string): Suite[] {
+  const out: Suite[] = [];
+  for (const m of report.matchAll(/^\s*SUITE_DANS\s*:\s*(?:~\/Git\/)?([\w.-]+)\/?\s*\|\s*(.+)$/gim)) {
+    const repo = m[1]!, text = m[2]!.trim();
+    if (repo !== self && repos.includes(repo) && text && !out.some((x) => x.repo === repo)) out.push({ repo, text: text.slice(0, 3000) });
+  }
+  return out.slice(0, 2);
+}
+export const stripSuites = (s: string) => s.replace(/^\s*SUITE_DANS\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 
 /** Une commande, sa sortie et son code (sans jamais lever). */
 function run(cmd: string, args: string[], opts: { cwd: string; ms: number; env?: NodeJS.ProcessEnv }): Promise<{ code: number; out: string }> {
@@ -133,7 +152,7 @@ export interface DevDeps {
 export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'ko' | 'non'; cost?: number | null }
 
 /** Le travail lui-même : Claude Code seul dans le dépôt, puis ship si un commit est sorti. */
-export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string }): Promise<DevResult> {
+export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string; suite?: boolean }): Promise<DevResult> {
   const cwd = path.join(GIT, o.repo);
   const start = await git(cwd, 'rev-parse', 'HEAD');
   const busy = SHARED_REPOS.has(o.repo) ? await busyFiles(cwd) : [];

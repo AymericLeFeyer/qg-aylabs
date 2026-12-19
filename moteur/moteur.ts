@@ -40,7 +40,7 @@ import { startVeille } from './veille.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
-import { CARTE, GIT, deploy, develop, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
+import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
 import { startRelance } from './relance.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem } from './projets.ts';
@@ -703,7 +703,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
       { name: String(name).slice(0, 40), repo, text: backlog ? `${String(text)}
 
 ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
-      .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [], shipped: 'non' as const }));
+      .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [] as string[], shipped: 'non' as const }));
     if (backlog) {
       // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
       const report = readReport(out.text, new Set(backlog.tasks.map((t) => t.id)));
@@ -721,6 +721,24 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
         await step('chef-projet', `Projets injoignable : ${failed.length} tâche(s) pas mise(s) à jour`);
       }
       if (ticked.length || check.length) await step('chef-projet', [ticked.length && `${ticked.length} à valider`, check.length && `${check.length} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
+    }
+    // la partie de la demande qui se fait dans un autre dépôt (le QG surtout) : un second chantier dans la foulée
+    const suites = readSuites(out.text, repos, repo);
+    out.text = stripSuites(out.text);
+    for (const s of suites) {
+      if (busyRepos.has(s.repo)) { out.text += `\n\nSuite dans ${s.repo} pas lancée : le Développeur y travaille déjà. À redemander : ${s.text.slice(0, 300)}`; continue; }
+      const ready = await precheck(path.join(GIT, s.repo)).then(() => '', (e: Error) => e.message);
+      if (ready) { out.text += `\n\nSuite dans ${s.repo} pas lancée : ${ready}. À redemander : ${s.text.slice(0, 300)}`; continue; }
+      busyRepos.add(s.repo);
+      await step('developpeur', `enchaîne dans ${s.repo}`);
+      const more = await develop({ claude: claudeBin(), hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
+        { name: String(name).slice(0, 40), repo: s.repo, suite: true, history, model: MODELS[agent.llm] ?? 'claude-opus-5-5',
+          text: `${s.text}\n\nC'est la suite d'une demande d'Aymeric, déjà faite dans ${repo}${out.commits.length ? ` (commits ${out.commits.map((c) => c.split(' ')[0]).join(', ')})` : ''} :\n« ${String(text).slice(0, 1500)} »` })
+        .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [] as string[], shipped: 'non' as const }))
+        .finally(() => busyRepos.delete(s.repo));
+      out.text += `\n\n**Suite dans ${s.repo}**\n${stripSuites(stripReport(more.text))}`;
+      out.commits.push(...more.commits);
+      if (more.shipped === 'ko' || (more.shipped === 'ok' && out.shipped === 'non')) out.shipped = more.shipped;
     }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
     await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: shorten(out.text, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });

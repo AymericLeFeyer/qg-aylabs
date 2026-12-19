@@ -617,3 +617,12 @@ test('Telegram : une demande en erreur est gardée 24 h pour « Relancer », rap
   assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c']);
   assert.deepEqual(toRecall([...list, f('d', 1, true)], now).map((x) => x.id), ['a', 'c']);
 });
+
+test('Développeur : la partie QG d’une tâche d’une autre appli part en second chantier (SUITE_DANS), pas en question', async () => {
+  const { readSuites, stripSuites, devPrompt } = await import('../moteur/dev.ts');
+  const report = `Fait dans news.\nSUITE_DANS: qg-aylabs | Le Journaliste remplit actions dans moteur/journaliste.ts\nSUITE_DANS: ~/Git/inconnu | x\nSUITE_DANS: news | soi-même\nTACHE_FAITE: t1 | ok`;
+  assert.deepEqual(readSuites(report, ['news', 'qg-aylabs'], 'news'), [{ repo: 'qg-aylabs', text: 'Le Journaliste remplit actions dans moteur/journaliste.ts' }]);
+  assert.doesNotMatch(stripSuites(report), /SUITE_DANS/);
+  assert.match(devPrompt({ name: 'Dev', repo: 'news', text: 'x' }), /SUITE_DANS:/);
+  assert.doesNotMatch(devPrompt({ name: 'Dev', repo: 'qg-aylabs', text: 'x', suite: true }), /SUITE_DANS:/);
+});
