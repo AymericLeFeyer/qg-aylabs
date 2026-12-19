@@ -5,12 +5,23 @@ beaucoup de tâches ».
 
 ## Décidé (19/12)
 - Nombre de copies : « autant qu'il en faut » (Aymeric). Pas de plafond.
-- Dépôts différents (option 3) : **déjà en place**. Le moteur lance autant de Développeurs que de demandes, chacun dans
-  son dépôt ; seul un deuxième chantier dans le **même** dépôt est refusé (`busyRepos`, `moteur/moteur.ts`). Le
-  Déployeur est déjà un par dépôt (le dépôt reste occupé jusqu'à la fin de `ship`). Une demande qui touche aussi le QG
-  enchaîne un second chantier là-bas (`SUITE_DANS`).
-- Reste à trancher : le **même** dépôt (option 1, worktrees et branches temporaires fusionnées par le moteur), question 3
-  ci-dessous.
+- Dépôts différents (option 3) : **en place**. Le moteur lance autant de Tech leads que de demandes, chacun dans son
+  dépôt. Une demande qui touche aussi le QG enchaîne un second chantier là-bas (`SUITE_DANS`).
+- Même dépôt (option 1, décidé le 19/12 : « plusieurs branches et après vous mergez comme des humains ») : **en place**.
+  Plus aucun refus. Si le main d'un dépôt est déjà pris par un chantier, la nouvelle demande (ou une `SUITE_DANS`) part
+  tout de suite dans une copie du Tech lead : `git worktree add -b qg/<demande> ~/Git/.qg-copies/<dépôt>-<demande> main`,
+  session `develop()` avec `cwd`, `branch`, `noShip`. Quand la copie a fini, le **moteur** (pas la session) fusionne sa
+  branche dans main (`git merge --no-ff`, « Fusion de la copie du Tech lead : … », identité d'Aymeric), seulement quand
+  le main du dépôt est libre (chantier principal et son ship finis), une fusion à la fois, puis range la copie
+  (`git worktree remove`, `git branch -d`) et passe au Déployeur s'il y a une pipeline Release.
+- Conflit : `git merge --abort`, main inchangé, branche `qg/…` gardée, le compte rendu le dit et les tâches de Projets
+  du chantier passent « à vérifier » (pas « à valider »). Main sale ou pas sur main au moment de fusionner : pareil.
+- Un seul `ship` à la fois par dépôt : le main de chaque dépôt est un verrou avec file d'attente (`RepoLocks`,
+  `moteur/copies.ts`) tenu par le chantier principal jusqu'à la fin de son ship, puis par chaque fusion et son ship.
+  Copie impossible à créer : la demande attend en file (« en attente derrière le chantier en cours dans … »).
+- Moteur redémarré pendant une copie : le chantier noté dans `chantiers-en-cours.json` porte la copie ; ses commits
+  restent sur la branche (rien de fusionné ni mis en ligne tout seul), une copie vide est rangée. La relance du moteur
+  attend qu'aucune demande, copie ni file ne reste.
 
 ## Où ça coince aujourd'hui
 - **Réponses directes** (Cuisinier, Intendant, Mécano…) : chaque demande lance déjà son propre `claude -p`. Deux

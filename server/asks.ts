@@ -49,12 +49,16 @@ export function working(now = Date.now()): Working[] {
   const fromAsks = workingFromAsks(now);
   if (now - reported.at > 45_000) return dedupe([...inflight.values(), ...fromAsks]);
   const stepOf = new Map(fromAsks.map((w) => [`${w.agent}:${w.ask}`, w.step]));
-  const live = reported.list.map((w) => ({ ...w, step: (w.ask && stepOf.get(`${w.agent}:${w.ask}`)) || w.step }));
+  // l'étape de la demande remplace celle du moteur, sauf pour un équipier du Tech lead : la sienne est sa tâche
+  const live = reported.list.map((w) => (w.crew ? w : { ...w, step: (w.ask && stepOf.get(`${w.agent}:${w.ask}`)) || w.step }));
   return dedupe([...inflight.values(), ...live]);
 }
 // un même agent vu deux fois pour le même travail ne compte qu'une ; mais des copies en parallèle dans une appli du Mac
-// (2 Animateurs sur le même montage : même texte, étapes « Animateur 1/2 » et « 2/2 ») restent toutes, pour le « ×2 » du labo
-const same = (o: Working, w: Working) => o.agent === w.agent && (o.ask === w.ask || !o.ask || !w.ask) && !(!o.ask && !w.ask && o.text === w.text && o.step !== w.step);
+// (2 Animateurs sur le même montage : même texte, étapes « Animateur 1/2 » et « 2/2 ») restent toutes, pour le « ×2 » du labo ;
+// l'équipe du Tech lead (`crew`, même demande que lui) aussi : chaque équipier est un travail à part
+const same = (o: Working, w: Working) => (o.crew || w.crew
+  ? o.agent === w.agent && o.crew === w.crew && o.ask === w.ask && o.text === w.text && o.since === w.since
+  : o.agent === w.agent && (o.ask === w.ask || !o.ask || !w.ask) && !(!o.ask && !w.ask && o.text === w.text && o.step !== w.step));
 const dedupe = (list: Working[]) => list.filter((w, i) => w.agent && list.findIndex((o) => same(o, w)) === i);
 
 function workingFromAsks(now: number): Working[] {
@@ -296,7 +300,7 @@ export async function moteurRoute(method: string, pathname: string, body: Record
     return { ask, cards: list };
   }
   if (method === 'POST' && pathname === '/api/moteur/working') {
-    const W = z.object({ agent: z.string().max(60), ask: z.string().max(64), text: z.string().max(300), step: z.string().max(300).nullable(), since: z.string().max(40) });
+    const W = z.object({ agent: z.string().max(60), ask: z.string().max(64), text: z.string().max(300), step: z.string().max(300).nullable(), since: z.string().max(40), crew: z.string().max(40).optional() });
     const { list } = fields({ list: z.array(W).max(50) }, body);
     reportWorking(list ?? []);
     return { ok: true };

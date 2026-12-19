@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { alertComptaAccess } from './compta.ts';
 import { ignoredGuests, proxmoxConfig, proxmoxGet, proxmoxProblems, type ProxmoxConfig, type PveResource } from './proxmox.ts';
 
 export interface Container { name: string; state: string; health?: string | null; restartCount?: number }
@@ -47,13 +48,26 @@ async function json<T>(url: string): Promise<T | null> {
   } catch { return null; }
 }
 
-export function startVeille(send: (text: string) => Promise<unknown>, log: (s: string) => void, everyMs = 10 * 60_000) {
+export interface VeilleOptions {
+  /** Tester aussi que le Comptable peut lire ses exports (~/Documents/Indy) : `state` = fichier « déjà alerté » dans le
+   *  cache ; `notify` = où envoyer l'alerte (le Comptable plutôt que le Sysadmin : ce n'est rien à réparer pour lui). */
+  compta?: { state: string; notify?: (text: string) => Promise<unknown> };
+}
+
+export function startVeille(send: (text: string) => Promise<unknown>, log: (s: string) => void, everyMs = 10 * 60_000, opts: VeilleOptions = {}) {
   let before: Record<string, string> = {};
   try { before = JSON.parse(readFileSync(STATE, 'utf8')); } catch { /* première ronde */ }
   // Proxmox, si son token en lecture seule est réglé sur le Mac (docs/proxmox.md) ; sinon la ronde fait sans
   let pve: ProxmoxConfig | null = null;
   try { pve = proxmoxConfig(); } catch (e) { log(`veille : Proxmox ignoré (${(e as Error).message})`); }
   const round = async () => {
+    // l'accès du Comptable à ses exports : un `ls` coupé après 5 s, une alerte tant que ça échoue (puis de nouveau après un retour)
+    if (opts.compta) {
+      const c = opts.compta;
+      void alertComptaAccess(c.state, c.notify ?? send)
+        .then((r) => { if (r === 'alerte') log('veille : le Comptable ne lit pas ses exports, alerte envoyée'); })
+        .catch((e: Error) => log(`veille : accès du Comptable non vérifié (${e.message})`));
+    }
     const now = problems(await json<Container[]>(DOCKHAND), await json<Service[]>(MAC_ADMIN));
     if (pve) for (const [k, v] of proxmoxProblems(await proxmoxGet<PveResource[]>(pve, '/cluster/resources').catch(() => null), ignoredGuests())) now.set(k, v);
     const text = message(before, now);

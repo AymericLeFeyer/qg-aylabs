@@ -3,7 +3,8 @@
 // salon, jeux, terrasse). Flex office : un agent ne descend à un bureau que quand il travaille (il y court), puis remonte.
 // On zoome (molette, pincement, boutons) et on se promène (glisser) ; un bouton passe d'un étage à l'autre.
 // En pause, il vit sa vie (ping-pong, babyfoot, café, poissons, papotages). Quand il travaille en plusieurs
-// exemplaires (2 Animateurs), il se dédouble pour de vrai. Les rôles proposés (pas encore créés) font la sieste.
+// exemplaires (2 Animateurs), il se dédouble pour de vrai ; l'équipe du Tech lead (développeurs, testeurs) vient
+// s'asseoir en salle Infra le temps de sa tâche. Les rôles proposés (pas encore créés) font la sieste.
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -449,8 +450,21 @@ type Step =
   | { k: 'floor'; to: Floor }
   | { k: 'vanish' };
 
-/** Un personnage du labo : un agent, ou une de ses copies quand il travaille en plusieurs exemplaires (2 Animateurs). */
-interface Ent { key: string; agent: Agent; copy: number }
+/** Un personnage du labo : un agent, ou une de ses copies quand il travaille en plusieurs exemplaires (2 Animateurs).
+ * `crew` : la copie est un équipier du Tech lead (un sous-agent « developpeur » ou « testeur »), reliée à son entrée. */
+interface Ent { key: string; agent: Agent; copy: number; crew?: Crew }
+/** Un équipier : son type, son numéro parmi ceux de ce type (« Testeur 2 »), la clé de son entrée dans /api/working. */
+interface Crew { type: string; n: number; id: string }
+
+/** La clé d'un équipier dans /api/working : stable tant qu'il travaille (heure de départ, type, tâche). */
+export const crewId = (w: Pick<Working, 'crew' | 'since' | 'text'>) => `${w.crew}|${w.since}|${w.text}`;
+const CREW_NAMES: Record<string, [string, string]> = { developpeur: ['Développeur', 'DEV'], testeur: ['Testeur', 'TEST'] };
+/** « Développeur », « Testeur 2 » ; un type inconnu garde son nom (« Relecteur »). */
+export function crewName(c: Pick<Crew, 'type' | 'n'>): string {
+  const base = CREW_NAMES[c.type]?.[0] ?? (c.type.charAt(0).toUpperCase() + c.type.slice(1));
+  return c.n > 1 ? `${base} ${c.n}` : base;
+}
+export const crewBadge = (type: string) => CREW_NAMES[type]?.[1] ?? type.slice(0, 4).toUpperCase();
 
 /** État d'un personnage. Pendant une marche, il va de `from` (à t0) à `pos` (à t1) : sa position se calcule à chaque
  * image, jamais par une transition CSS, qui sauterait à l'arrivée chaque fois que le tri par profondeur le déplace.
@@ -511,13 +525,14 @@ const pick = <T,>(list: T[]): T | undefined => list[Math.floor(Math.random() * l
  * détente, bibliothèque, salon, jeux, terrasse) : on le voit prendre l'escalier. Avec `vie`, ceux qui sont en pause bougent : changent de coin, jouent au ping-pong ou au babyfoot,
  * vont au café, discutent. Une copie en plus (2 Animateurs) apparaît à côté de l'agent et file à son propre bureau.
  */
-function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, loaded: boolean, meeting: Set<string> = new Set()) {
+function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, loaded: boolean, meeting: Set<string> = new Set(), crews: Map<string, Working[]> = new Map()) {
   const key = agents.map((a) => a.id).join(',');
   const awake = (a: Agent) => exists(a.state);
   const rt = useRef<Record<string, Runtime>>({});
   const ents = useRef<Map<string, Ent>>(new Map());
   const taken = useRef<Map<string, string>>(new Map()); // place → personnage
   const want = useRef(demand); want.current = demand;
+  const team = useRef(crews); team.current = crews;
   const meet = useRef(meeting); meet.current = meeting;
   const ready = useRef(loaded); ready.current = loaded;
   const first = useRef(true);
@@ -651,6 +666,33 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
           } else if (c > n && has && cr && !cr.leaving) {
             cr.leaving = now; cr.steps = [{ k: 'vanish' }]; cr.started = false;
           }
+        }
+        // l'équipe du Tech lead : un personnage par équipier, relié à son entrée ; il apparaît à côté du Tech lead,
+        // file à un bureau libre de la salle (Infra), et s'en va quand son entrée disparaît
+        const crew = team.current.get(a.id) ?? [];
+        const ids = new Set(crew.map(crewId));
+        for (const w of crew) {
+          const k = `${a.id}~${crewId(w)}`;
+          if (ents.current.has(k)) continue;
+          const type = w.crew!;
+          const used = new Set([...ents.current].filter(([kk, e]) => e.agent.id === a.id && e.crew?.type === type && !rt.current[kk]?.leaving).map(([, e]) => e.crew!.n));
+          let n2 = 1; while (used.has(n2)) n2++;
+          const who: Crew = { type, n: n2, id: crewId(w) };
+          const desk = freeDesk(a, 2);
+          const here = where(r, now);
+          ents.current.set(k, { key: k, agent: a, copy: 0, crew: who });
+          rt.current[k] = { pos: { x: here.x + 0.6, y: here.y + 0.3 }, from: { x: here.x + 0.6, y: here.y + 0.3 }, t0: 0, t1: 0, posture: 'stand', mood: 'idle', steps: [], started: false, flip: false, busy: true, born: now, floor: r.floor };
+          if (desk) {
+            claim(desk.id, k);
+            if (instant) sit(k, desk); else { goTo(k, desk, RUN); rt.current[k]!.steps.unshift({ k: 'pause', ms: 700 }); }
+          }
+          if (!instant) log(`${a.name} confie une tâche à ${crewName(who)} : ${w.text}`);
+        }
+        for (const [k, e] of ents.current) {
+          const cr = rt.current[k];
+          if (e.agent.id !== a.id || !e.crew || ids.has(e.crew.id) || !cr || cr.leaving) continue;
+          cr.leaving = now; cr.steps = [{ k: 'vanish' }]; cr.started = false;
+          log(`${crewName(e.crew)} a fini sa tâche`);
         }
       }
     };
@@ -849,16 +891,17 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const [picked, setPicked] = useState<string | null>(null);
   // où était l'agent cliqué (la fiche s'ouvre à côté de lui) ; celui que la souris survole (aperçu)
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const [hover, setHover] = useState<{ id: string; el: Element } | null>(null);
+  const [hover, setHover] = useState<{ id: string; el: Element; crew?: Crew } | null>(null);
   const [vie, setVie] = useState(savedVie);
   const toggleVie = () => setVie((v) => { try { localStorage.setItem(VIE_KEY, v ? '0' : '1'); } catch { /* navigation privée */ } return !v; });
   const [working, setWorking] = useState<string[]>([]);
   // qui travaille en ce moment, d'où que vienne la demande (Telegram, « Demander », fiche, labo)
   const { data: busyNow = [], isSuccess: loaded } = useQuery({ queryKey: ['working'], queryFn: () => api<Working[]>('/api/working'), refetchInterval: 4000 });
   // combien d'exemplaires de chaque agent travaillent (2 Animateurs en parallèle = 2) : chacun aura son bureau
+  // (l'équipe du Tech lead n'en fait pas partie : chaque équipier a son propre personnage, relié à son entrée)
   const demand = useMemo(() => {
     const m = new Map<string, number>();
-    for (const w of busyNow) m.set(w.agent, (m.get(w.agent) ?? 0) + 1);
+    for (const w of busyNow) if (!w.crew) m.set(w.agent, (m.get(w.agent) ?? 0) + 1);
     for (const id of working) if (id && !m.has(id)) m.set(id, 1);
     return m;
   }, [busyNow, working]);
@@ -867,8 +910,14 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
     const on = busyNow.some((w) => w.agent === JOURNALISTE_ID && w.step === 'réunion des chefs');
     return new Set(on ? [JOURNALISTE_ID, ...agents.filter((a) => a.kind === 'chef').map((a) => a.id)] : []);
   }, [busyNow, agents]);
-  const { rt, ents, taken, events, deliver, note } = useLab(agents, vie, demand, loaded, meeting);
-  const doing = (id: string) => busyNow.find((w) => w.agent === id);
+  const crews = useMemo(() => {
+    const m = new Map<string, Working[]>();
+    for (const w of busyNow) if (w.crew) m.set(w.agent, [...(m.get(w.agent) ?? []), w]);
+    return m;
+  }, [busyNow]);
+  const { rt, ents, taken, events, deliver, note } = useLab(agents, vie, demand, loaded, meeting, crews);
+  /** Ce que fait un agent (lui, pas son équipe), ou un de ses équipiers. */
+  const doing = (id: string, crew?: Crew) => busyNow.find((w) => w.agent === id && (crew ? !!w.crew && crewId(w) === crew.id : !w.crew));
   const now = Date.now();
   const furniture = useMemo(() => [decor0(), decor1()] as const, []);
   const box = useRef<HTMLDivElement>(null);
@@ -966,14 +1015,14 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
   const toggleFull = () => void (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())?.catch(() => {});
 
   // personnages (et leurs copies) et meubles, du fond vers l'avant
-  const people: Item[] = [...ents.values()].flatMap(({ key: k, agent: a, copy }) => {
+  const people: Item[] = [...ents.values()].flatMap(({ key: k, agent: a, copy, crew }) => {
     const r = rt[k];
     if (!r || r.floor !== floor) return [];
     const at = where(r, now);
     // il travaille à son bureau : bulle ; en route ou encore en pause, pas encore
     const atWork = r.busy && !r.steps.length;
-    return [{ key: `agent-${k}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} copy={copy} working={atWork} doing={doing(a.id)} copies={copy === 1 ? demand.get(a.id) ?? 0 : 0} onOpen={(el) => { setAnchor(el.getBoundingClientRect()); setPicked(a.id); setHover(null); }}
-      onHover={(el) => setHover(el ? { id: a.id, el } : null)} /> }];
+    return [{ key: `agent-${k}`, depth: at.x + at.y + (r.posture === 'sit' ? 0.05 : 0.3), node: <Bot agent={a} r={r} at={at} copy={copy} crew={crew} working={atWork} doing={doing(a.id, crew)} copies={copy === 1 ? demand.get(a.id) ?? 0 : 0} onOpen={(el) => { setAnchor(el.getBoundingClientRect()); setPicked(a.id); setHover(null); }}
+      onHover={(el) => setHover(el ? { id: a.id, el, crew } : null)} /> }];
   });
   // la balle de ping-pong, quand les deux joueurs sont à la table
   const playing = (id: string) => { const k = taken.get(id), r = k ? rt[k] : undefined; return !!r && r.steps[0]?.k === 'play' && r.started; };
@@ -1035,7 +1084,7 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
         <AgentModal agent={agents.find((a) => a.id === picked)!} team={team} doing={doing(picked)} anchor={anchor} onClose={() => setPicked(null)} />
       )}
       {hover && hover.id !== picked && agents.find((a) => a.id === hover.id) && (
-        <BotTip agent={agents.find((a) => a.id === hover.id)!} el={hover.el} doing={doing(hover.id)} />
+        <BotTip agent={agents.find((a) => a.id === hover.id)!} el={hover.el} doing={doing(hover.id, hover.crew)} crew={hover.crew} />
       )}
 
       <LabAsk agents={agents} mobile={mobile} onWorking={setWorking} onRouted={deliver} onNote={note} />
@@ -1082,14 +1131,19 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
 }
 
 /** Un agent dans le labo : son personnage, son étiquette, sa bulle quand il parle. */
-function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0, copy = 1 }: { agent: Agent; r: Runtime; at: Pt; onOpen: (el: Element) => void; onHover: (el: Element | null) => void; working?: boolean; doing?: Working; copies?: number; copy?: number }): ReactNode {
+function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0, copy = 1, crew }: { agent: Agent; r: Runtime; at: Pt; onOpen: (el: Element) => void; onHover: (el: Element | null) => void; working?: boolean; doing?: Working; copies?: number; copy?: number; crew?: Crew }): ReactNode {
   // il travaille sur ta demande : bulle « … » à son poste
   const mood: Mood = working && r.mood !== 'walk' ? 'talk' : r.mood;
   const [sx, sy] = P(at.x, at.y);
   const scale = 0.4;
   const Icon = iconOf(agent.id);
-  const label = copy > 1 ? `${agent.name} ${copy}` : agent.name;
+  const label = crew ? crewName(crew) : copy > 1 ? `${agent.name} ${copy}` : agent.name;
   const tagW = label.length * 6.1 + 26;
+  const uid = crew ? `${agent.id}-${crew.type.replace(/[^\w-]/g, '')}-${crew.n}` : copy > 1 ? `${agent.id}-${copy}` : agent.id;
+  const badge = crew ? crewBadge(crew.type) : null;
+  // un équipier montre sa tâche dans sa bulle
+  const task = crew && doing?.text ? (doing.text.length > 28 ? `${doing.text.slice(0, 27)}…` : doing.text) : null;
+  const taskW = task ? task.length * 4.7 + 16 : 0;
   const head = r.posture === 'sit' ? -36 : -46;
   return (
     <g className={cx('labo-bot cursor-pointer', !!r.leaving && 'labo-poof', !!r.climbing && 'labo-climb', !!r.arrived && Date.now() - r.arrived < 700 && 'labo-arrive')} onClick={(e) => onOpen(e.currentTarget)} role="button" aria-label={`${agent.name}, ${agent.role}`}
@@ -1099,7 +1153,7 @@ function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0, copy =
       {r.born && Date.now() - r.born < 900 && <g className="labo-pop-burst">{[0, 60, 120, 180, 240, 300].map((d) => <circle key={d} cx={Math.cos((d * Math.PI) / 180) * 16} cy={-20 + Math.sin((d * Math.PI) / 180) * 16} r="2.4" style={{ fill: agent.color }} />)}</g>}
       <g className={r.born && Date.now() - r.born < 900 ? 'labo-pop' : undefined}>
       <g transform={`translate(${-50 * scale * (r.flip ? -1 : 1)} ${-104 * scale}) scale(${r.flip ? -scale : scale} ${scale})`}>
-        <CharacterArt color={agent.color} look={agent.look} mood={mood} posture={r.posture} uid={copy > 1 ? `${agent.id}-${copy}` : agent.id} />
+        <CharacterArt color={agent.color} look={agent.look} mood={mood} posture={r.posture} uid={uid} />
       </g>
       </g>
       {r.mood === 'sleep' && (
@@ -1110,8 +1164,22 @@ function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0, copy =
         <rect width={tagW} height="15" rx="7.5" style={{ fill: agent.color }} opacity={r.mood === 'sleep' ? 0.6 : 1} />
         <Icon x={5} y={2.5} width={10} height={10} color="#0b1220" strokeWidth={2.6} />
         <text x="19" y="11" fontSize="9.5" fontWeight="700" style={{ fill: '#0b1220', fontFamily: 'var(--font-body)' }}>{label}</text>
+        {/* un équipier du Tech lead : DEV ou TEST, comme le « ×2 » des copies */}
+        {badge && (
+          <g transform={`translate(${tagW - 6} -7)`}>
+            <rect x="0" y="0" width={badge.length * 6 + 8} height="13" rx="6.5" style={{ fill: agent.color }} stroke="white" strokeWidth="1" />
+            <text x={(badge.length * 6 + 8) / 2} y="9.5" textAnchor="middle" fontSize="8.5" fontWeight="800" style={{ fill: '#0b1220', fontFamily: 'var(--font-body)' }}>{badge}</text>
+          </g>
+        )}
       </g>
-      {working && r.mood !== 'walk' && (
+      {working && r.mood !== 'walk' && task && (
+        <g transform={`translate(0 ${head - 34})`} className="labo-bubble-svg">
+          <rect x={-taskW / 2} y="0" width={taskW} height="16" rx="8" fill="white" style={{ stroke: agent.color }} strokeWidth="1.5" />
+          <path d="M-3 16 L0 21 L3 16 Z" fill="white" />
+          <text x="0" y="11" textAnchor="middle" fontSize="8" fontWeight="600" style={{ fill: '#0b1220', fontFamily: 'var(--font-body)' }}>{task}</text>
+        </g>
+      )}
+      {working && r.mood !== 'walk' && !task && (
         <g transform={`translate(0 ${head - 34})`} className="labo-bubble-svg">
           <rect x="-17" y="0" width="34" height="16" rx="8" fill="white" style={{ stroke: agent.color }} strokeWidth="1.5" />
           <path d="M-3 16 L0 21 L3 16 Z" fill="white" />
@@ -1130,7 +1198,7 @@ function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0, copy =
 }
 
 /** L'aperçu au survol d'un agent : nom, métier, état, et ce qu'il fait s'il travaille. Il suit l'agent qui marche. */
-function BotTip({ agent, el, doing }: { agent: Agent; el: Element; doing?: Working }): ReactNode {
+function BotTip({ agent, el, doing, crew }: { agent: Agent; el: Element; doing?: Working; crew?: Crew }): ReactNode {
   const tip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
@@ -1157,8 +1225,8 @@ function BotTip({ agent, el, doing }: { agent: Agent; el: Element; doing?: Worki
       <div className="flex items-center gap-2">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full" style={{ background: agent.color }}><Icon size={15} color="#0b1220" strokeWidth={2.4} /></span>
         <div className="min-w-0 flex-1">
-          <div className="overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold text-text">{agent.name}</div>
-          <div className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted">{agent.role}</div>
+          <div className="overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold text-text">{crew ? crewName(crew) : agent.name}</div>
+          <div className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted">{crew ? `Équipe de ${agent.name}` : agent.role}</div>
         </div>
         <StateChip state={agent.state} />
       </div>

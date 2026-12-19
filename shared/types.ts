@@ -187,7 +187,8 @@ export interface ReplyContext {
 /** Une session Claude Code active dans un dépôt de ~/Git (lue par le moteur du Mac). */
 export interface Chantier { dossier: string; depot: string; session: string; depuis: number; quoi: string }
 
-export interface Working { agent: string; ask: string; text: string; step: string | null; since: string }
+/** `crew` : un sous-agent du Tech lead (« developpeur », « testeur ») ; le labo le dessine comme un membre de son équipe. */
+export interface Working { agent: string; ask: string; text: string; step: string | null; since: string; crew?: string }
 
 export interface Turn { text: string; answer: string; agent: string | null; at: string }
 

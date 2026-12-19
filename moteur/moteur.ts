@@ -41,12 +41,14 @@ import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { noteSession, startSalaires } from './salaires.ts';
+import { mailsBrief, startMailWatch } from './mails.ts';
 import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
-import { CARTE, GIT, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten } from './dev.ts';
+import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
 import { startRelance } from './relance.ts';
-import { cutMessage, forget, note, step as noteStep, takeOrphans } from './coupes.ts';
+import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
+import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { PROJETS_RULES, WANTS_TASKS, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -292,6 +294,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
     if (c.url === 'compta:') return { c, body: await comptaBrief(Date.now(), MONEY_SHA), tasks: '' };
     if (c.url === 'aynalytics:') return { c, body: await aynalyticsBrief(), tasks: '' };
+    if (c.url === 'mails:') return { c, body: await mailsBrief(), tasks: '' };
     if (c.url === 'proxmox:') return { c, body: await proxmoxBrief(), tasks: '' };
     if (c.url === 'proxmox-detail:') return { c, body: await proxmoxReport(), tasks: '' };
     if (c.url === 'noeuds:') return { c, body: await nodesReport(), tasks: '' };
@@ -774,9 +777,102 @@ async function qgSure(p: string, body: unknown, tries = 40): Promise<void> {
     }
   }
 }
-const busyRepos = new Set<string>();
+/** Le main de chaque dépôt : un chantier principal (jusqu'à la fin de son ship) ou une fusion de copie (et son ship) à la fois. */
+const mains = new RepoLocks();
+/** Les demandes du Tech lead en cours (la relance du moteur attend qu'il n'y en ait plus), et ses copies au travail. */
+const devAsks = new Set<string>();
+const copies = new Map<string, string>();
+const COPIES = path.join(GIT, '.qg-copies');
+const DEV_GUARD = path.join(ROOT, 'moteur/guards/dev-guard.py');
+const COPY_NOTE = `Tu travailles dans une copie fraîche du dépôt : les dépendances (node_modules…) et les fichiers non versionnés n'y sont
+pas. Installe les dépendances (npm ci ou l'équivalent du projet) avant de lancer les vérifications.`;
 const commitExists = (dir: string, sha: string) => new Promise<boolean>((resolve) =>
   execFile('git', ['-C', dir, 'merge-base', '--is-ancestor', sha, 'HEAD'], { timeout: 10_000 }, (e) => resolve(!e)));
+
+/** Le résultat d'un chantier : `merge` pour une copie (sa branche fusionnée dans main ou non), `refused` s'il n'a pas pu commencer. */
+type Work = DevResult & { merge?: 'ok' | 'conflit' | 'refus'; branch?: string; refused?: string };
+const stopped = (e: Error): Work => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [], shipped: 'non' });
+interface WorkOpts {
+  ask: string; repo: string; name: string; text: string; history: Turn[]; model: string; suite?: boolean;
+  /** le main du dépôt est déjà pris (et vérifié) par l'appelant */
+  held?: boolean;
+  /** une phrase pour le message de fusion */
+  summary: string;
+  step: DevDeps['step']; log: DevDeps['log'];
+  /** la copie en cours (ou plus de copie) : notée pour les chantiers coupés */
+  mark: (copy: { copy: string; copyRepo: string; branch: string } | null) => void;
+}
+
+/**
+ * Un chantier dans un dépôt. Main libre : le Tech lead y travaille, puis ship (comme avant). Main occupé : il se dédouble
+ * dans une copie (worktree, branche qg/<demande>), puis le moteur fusionne la branche quand main est libre, et met en
+ * ligne. Copie impossible : la demande attend son tour derrière le chantier en cours, puis travaille sur main.
+ */
+async function work(o: WorkOpts): Promise<Work> {
+  const repoDir = path.join(GIT, o.repo);
+  const d: DevDeps = { claude: claudeBin(), hook: DEV_GUARD, cache: CACHE, step: o.step, log: o.log };
+  const dev = { name: o.name, repo: o.repo, text: o.text, history: o.history, model: o.model, suite: o.suite };
+  if (!o.held && !mains.tryTake(o.repo)) {
+    const branch = branchOf(o.ask), dir = copyDir(COPIES, o.repo, o.ask);
+    const failed = await addCopy(repoDir, dir, branch).then(() => '', (e: Error) => e.message);
+    if (!failed) return copyWork(o, d, dev, dir, branch);
+    o.log(`développeur ${o.repo} : ${failed}, en file`);
+    await o.step('developpeur', `en attente derrière le chantier en cours dans ${o.repo}`);
+    await mains.take(o.repo);
+  }
+  // main est à nous (pris par l'appelant, tout de suite, ou après l'attente) : vérifié ici sauf s'il l'a déjà été
+  try {
+    const ready = o.held ? '' : await precheck(repoDir).then(() => '', (e: Error) => e.message);
+    if (ready) return { text: `Pas lancé dans ${o.repo} : ${ready}.`, commits: [], shipped: 'non', refused: ready };
+    return await develop(d, dev).catch(stopped);
+  } finally { mains.release(o.repo); }
+}
+
+/** La copie du Tech lead : son travail sur sa branche, puis la fusion dans main (une à la fois par dépôt) et le Déployeur. */
+async function copyWork(o: WorkOpts, d: DevDeps, dev: { name: string; repo: string; text: string; history: Turn[]; model: string; suite?: boolean }, dir: string, branch: string): Promise<Work> {
+  const repoDir = path.join(GIT, o.repo), key = `${o.repo}:${o.ask}`;
+  copies.set(key, dir);
+  o.mark({ copy: dir, copyRepo: o.repo, branch });
+  try {
+    await o.step('developpeur', `se dédouble : copie sur la branche ${branch} (${o.repo} est déjà occupé)`);
+    const out: Work = await develop(d, { ...dev, text: `${dev.text}\n\n${COPY_NOTE}`, cwd: dir, branch, noShip: true }).catch(stopped);
+    out.branch = branch;
+    const commits = await aheadOf(repoDir, branch);
+    if (!commits.length) {
+      const gone = await removeCopy(repoDir, dir, branch);
+      if (gone.why) out.text += `\n\nCopie pas rangée : ${gone.why}.`;
+      return out;
+    }
+    out.commits = commits;
+    if (mains.busy(o.repo)) await o.step('developpeur', `en attente : fusionnera ${branch} quand main de ${o.repo} sera libre`);
+    return await mains.run(o.repo, async () => {
+      await o.step('developpeur', `fusionne ${branch} dans main`);
+      const m = await mergeCopy(repoDir, branch, `Fusion de la copie du Tech lead : ${o.summary}`, IDENTITY, { shared: SHARED_REPOS.has(o.repo) });
+      out.merge = m.status;
+      if (m.status !== 'ok') {
+        const gone = await removeCopy(repoDir, dir, branch, { keepBranch: true });
+        await o.step('developpeur', m.status === 'conflit' ? `conflit en fusionnant ${branch} : fusion annulée, branche gardée` : `fusion de ${branch} pas faite : ${m.why}`);
+        out.text += m.status === 'conflit'
+          ? `\n\nFusion de ${branch} dans main annulée : conflit sur ${m.files.join(', ') || '?'}. Les commits (${commits.map((c) => c.split(' ')[0]).join(', ')}) restent sur la branche ${branch} : à fusionner à la main, rien n’est en ligne.`
+          : `\n\nFusion de ${branch} dans main pas faite : ${m.why}. Les commits (${commits.map((c) => c.split(' ')[0]).join(', ')}) restent sur la branche ${branch}, rien n’est en ligne.`;
+        if (gone.why) out.text += ` ${gone.why[0]!.toUpperCase()}${gone.why.slice(1)}.`;
+        return out;
+      }
+      const gone = await removeCopy(repoDir, dir, branch);
+      o.mark(null);
+      await o.step('developpeur', `a fusionné ${branch} dans main (${m.sha})`);
+      if (gone.why) out.text += `\n\nCopie pas tout à fait rangée : ${gone.why}.`;
+      if (!fs.existsSync(path.join(repoDir, '.github/workflows/release.yml'))) {
+        out.text += `\n\nFusionné dans main (${m.sha}). Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`;
+        return out;
+      }
+      const shipped = await deploy({ step: o.step }, o.repo, [`${m.sha} fusion`, ...commits]);
+      out.shipped = shipped.ok ? 'ok' : 'ko';
+      out.text += `\n\nFusionné dans main (${m.sha}). Le Déployeur : ${shipped.text}`;
+      return out;
+    });
+  } finally { copies.delete(key); }
+}
 
 async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask: string; agent: string; name: string; role: string; text: string; history?: Turn[] }): Promise<{ repo: string; why: string }> {
   const agent = AGENTS.find((a) => a.id === id);
@@ -796,8 +892,10 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
     console.log(`${new Date().toISOString()} choix du dépôt illisible : ${raw.replace(/\s+/g, ' ').slice(0, 300)}`);
   }
   if (!repo) throw new Error(why);
-  if (busyRepos.has(repo)) throw new Error(`le Tech lead travaille déjà dans ${repo} : attends son compte rendu`);
-  await precheck(path.join(GIT, repo));
+  // dépôt libre : vérifié tout de suite (une erreur part au QG comme avant) ; déjà occupé par le Tech lead : jamais de refus,
+  // la demande part dans une copie (ou attend son tour)
+  const free = !mains.busy(repo);
+  if (free) await precheck(path.join(GIT, repo));
   // « fais les tâches du labo », « lance un chantier sur la story … » : le Chef de projet lui passe les tâches prêtes du projet
   // de ce dépôt (celles de la story nommée, s'il y en a une), avec leur description et les réponses d'Aymeric
   const all = await tasksForRepo(repo).catch(() => null);
@@ -807,11 +905,20 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   const backlog = all && (story || named.length || WANTS_TASKS.test(String(text)))
     ? { ...all, story, tasks: named.length ? named : story ? all.tasks.filter((t) => t.parentId === story.id) : all.tasks } : null;
   if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche prête dans Projets pour ${story ? `la story « ${story.title} »` : backlog.project.name}`);
-  busyRepos.add(repo);
+  // main pris tout de suite s'il est libre ; vérifié s'il ne l'a pas été plus haut (libéré entre-temps)
+  const held = mains.tryTake(repo);
+  if (held && !free) await precheck(path.join(GIT, repo)).catch((e: Error) => { mains.release(repo); throw e; });
+  devAsks.add(String(ask));
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   const actif = track({ agent: agent.id, ask: String(ask), text: String(text), step: `s’y met dans ${repo}` });
-  note(EN_COURS, { ask: String(ask), repo, name: String(name).slice(0, 40), agent: agent.id, text: String(text).slice(0, 200), at: new Date().toISOString(), last: `s’y met dans ${repo}` });
-  const step = (who: string, t: string) => { actif.step(t, who); noteStep(EN_COURS, String(ask), t); return qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4); };
+  const entry: EnCours = { ask: String(ask), repo, name: String(name).slice(0, 40), agent: agent.id, text: String(text).slice(0, 200), at: new Date().toISOString(), last: `s’y met dans ${repo}` };
+  note(EN_COURS, entry);
+  const step = (who: string, t: string) => { actif.step(t, who); entry.last = t.slice(0, 200); noteStep(EN_COURS, String(ask), t); return qgSure(`/api/moteur/asks/${ask}/step`, { agent: who, text: t.slice(0, 300) }, 4); };
+  // la copie en cours, notée avec le chantier : au redémarrage, sa branche n'est pas prise pour des commits de main
+  const mark: WorkOpts['mark'] = (copy) => note(EN_COURS, { ...entry, ...(copy ?? {}) } as EnCours);
+  const model = MODELS[agent.llm] ?? 'claude-opus-5-5';
+  const summary = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 120);
+  let handed = false; // main passé à work(), qui le rend lui-même
   void (async () => {
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
     if (backlog) {
@@ -819,11 +926,11 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
       if (notStarted.length) await step('chef-projet', `Projets injoignable : ${notStarted.length} tâche(s) pas passée(s) en cours`);
       await step('chef-projet', `donne au Tech lead ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
     }
-    const out = await develop({ claude: claudeBin(), hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
-      { name: String(name).slice(0, 40), repo, text: backlog ? `${String(text)}
+    // sur main (dépôt libre) ou dans une copie fusionnée ensuite ; main relâché dès la fin de son ship (avant les suites)
+    handed = true;
+    const out = await work({ ask: String(ask), repo, name: String(name).slice(0, 40), text: backlog ? `${String(text)}
 
-${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'claude-opus-5-5' })
-      .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [] as string[], shipped: 'non' as const }));
+${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(String(text)), step, log, mark });
     if (backlog) {
       await step('developpeur', 'a fini : prévient le Chef de projet');
       // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
@@ -839,6 +946,11 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       }
       // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
       for (const a of report.already) if (await commitExists(path.join(GIT, repo), a.commit) && !report.done.includes(a.id)) report.done.push(a.id);
+      // une copie dont la branche n'a pas pu être fusionnée : ses tâches faites passent « à vérifier », pas « à valider »
+      if (out.merge && out.merge !== 'ok' && out.branch) {
+        for (const id of report.done) report.check.push({ id, text: `${report.notes[id] ? `Fait : ${report.notes[id]}\n\n` : ''}Fait sur la branche ${out.branch}, mais pas fusionné dans main (${out.merge === 'conflit' ? 'conflit avec un autre chantier' : 'fusion refusée'}) : à fusionner à la main, rien n’est en ligne.` });
+        report.done = []; report.already = [];
+      }
       const shippedLine = out.commits.length ? `Commits : ${out.commits.map((c) => c.split(' ')[0]).join(', ')} · ${out.shipped === 'ok' ? 'mis en ligne (pipeline verte, Dockhand)' : out.shipped === 'ko' ? 'mise en ligne ratée' : 'pas mis en ligne'}.` : '';
       const { done: ticked, check, left, failed } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name), shippedLine, new Map(backlog.tasks.map((t) => [t.id, t.status])));
       out.text = stripReport(out.text);
@@ -855,16 +967,11 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
     const suites = readSuites(out.text, repos, repo);
     out.text = stripSuites(out.text);
     for (const s of suites) {
-      if (busyRepos.has(s.repo)) { out.text += `\n\nSuite dans ${s.repo} pas lancée : le Tech lead y travaille déjà. À redemander : ${s.text.slice(0, 300)}`; continue; }
-      const ready = await precheck(path.join(GIT, s.repo)).then(() => '', (e: Error) => e.message);
-      if (ready) { out.text += `\n\nSuite dans ${s.repo} pas lancée : ${ready}. À redemander : ${s.text.slice(0, 300)}`; continue; }
-      busyRepos.add(s.repo);
+      // dépôt occupé : la suite part dans une copie, ou attend son tour (jamais « pas lancée » pour ça)
       await step('developpeur', `enchaîne dans ${s.repo}`);
-      const more = await develop({ claude: claudeBin(), hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
-        { name: String(name).slice(0, 40), repo: s.repo, suite: true, history, model: MODELS[agent.llm] ?? 'claude-opus-5-5',
-          text: `${s.text}\n\nC'est la suite d'une demande d'Aymeric, déjà faite dans ${repo}${out.commits.length ? ` (commits ${out.commits.map((c) => c.split(' ')[0]).join(', ')})` : ''} :\n« ${String(text).slice(0, 1500)} »` })
-        .catch((e: Error) => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [] as string[], shipped: 'non' as const }))
-        .finally(() => busyRepos.delete(s.repo));
+      const more = await work({ ask: String(ask), repo: s.repo, name: String(name).slice(0, 40), suite: true, history, model, summary: summary(s.text), step, log, mark,
+        text: `${s.text}\n\nC'est la suite d'une demande d'Aymeric, déjà faite dans ${repo}${out.commits.length ? ` (commits ${out.commits.map((c) => c.split(' ')[0]).join(', ')})` : ''} :\n« ${String(text).slice(0, 1500)} »` });
+      if (more.refused) { out.text += `\n\nSuite dans ${s.repo} pas lancée : ${more.refused}. À redemander : ${s.text.slice(0, 300)}`; continue; }
       out.text += `\n\n**Suite dans ${s.repo}**\n${stripSuites(stripReport(more.text))}`;
       out.commits.push(...more.commits);
       if (more.shipped === 'ko' || (more.shipped === 'ok' && out.shipped === 'non')) out.shipped = more.shipped;
@@ -873,7 +980,7 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
     await qgSure(`/api/moteur/asks/${ask}/step`, { agent: out.shipped === 'non' ? 'developpeur' : 'deploiement', text: done, done: true, answer: shorten(out.text, 7900), ...('cost' in out && typeof out.cost === 'number' ? { cost: out.cost } : {}) });
     if (telegram) await telegram.notify(`${name} — ${repo}\n« ${String(text).slice(0, 120)} »\n\n${shorten(out.text, 6800)}`, agent.id).catch((e: Error) => log(`Telegram : ${e.message}`));
     log(`développeur ${repo} : ${done}`);
-  })().finally(() => { busyRepos.delete(repo); actif.done(); forget(EN_COURS, String(ask)); });
+  })().finally(() => { if (held && !handed) mains.release(repo); devAsks.delete(String(ask)); actif.done(); forget(EN_COURS, String(ask)); });
   return { repo, why };
 }
 
@@ -937,6 +1044,19 @@ startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/mo
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
 // les salaires : la consommation de chaque agent, relevée dans les journaux de Claude, envoyée au QG toutes les 15 min
+// la Secrétaire : un mail important qui attend Aymeric depuis 2 jours → un message dans le sujet Business
+if (telegram && process.env.MAILS_ALERTES !== 'off') startMailWatch({
+  cache: CACHE,
+  notify: (text) => telegram.notify(text, 'secretaire'),
+  triage: async (list) => {
+    const out = await think({ model: 'claude-haiku-5-5', agent: 'secretaire',
+      system: `Tu es la Secrétaire d'AyLabs (chaîne YouTube domotique d'Aymeric). Parmi ces mails qui attendent sa réponse, garde seulement ceux qui comptent vraiment : une marque ou un partenaire en discussion, un paiement, une facture, une date ou un délai, une vraie personne qui attend une réponse. Écarte les promos, newsletters, invitations automatiques à des programmes et prospections de masse. Réponds uniquement par les id gardés, un par ligne (rien si aucun).`,
+      prompt: JSON.stringify(list.map((w) => ({ id: w.id, de: w.de, marque: w.marque, video: w.video, sujet: w.sujet, jours: w.jours, apercu: w.apercu }))) }, 60_000);
+    const ids = new Set(list.map((w) => w.id));
+    return out.text.split(/\s+/).map((s) => s.trim()).filter((s) => ids.has(s));
+  },
+  log: (m) => console.log(`${new Date().toISOString()} ${m}`),
+});
 startSalaires(CACHE, () => AGENTS.map((a) => ({ id: a.id, name: a.name })), (body) => qg('/api/moteur/salaires', body), (m) => console.log(`${new Date().toISOString()} ${m}`));
 // les interventions du Sysadmin validées par GO dans Projets (moteur/intervention.ts)
 if (process.env.INTERVENTIONS !== 'off') startInterventions({
@@ -965,13 +1085,22 @@ setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0
 async function recoverCut() {
   for (const e of takeOrphans(EN_COURS)) {
     const log = (m: string) => console.log(`${new Date().toISOString()} chantier coupé ${e.repo} : ${m}`);
-    const left = await leftovers(e.repo).catch((err: Error) => ({ commits: [], canShip: false, why: err.message }));
+    // coupé dans une copie (branche qg/… pas encore fusionnée) : ses commits sont sur la branche, pas sur main ; rien n'est
+    // fusionné ni mis en ligne tout seul, la copie vide est rangée
+    const c = e as EnCours & { copy?: string; copyRepo?: string; branch?: string };
+    const copyDirOf = c.copy && c.copyRepo && c.branch && await branchExists(path.join(GIT, c.copyRepo), c.branch) ? c.copy : null;
+    let left: { commits: string[]; canShip: boolean; why: string };
+    if (copyDirOf) {
+      const repoDir = path.join(GIT, c.copyRepo!);
+      const commits = await aheadOf(repoDir, c.branch!);
+      const gone = commits.length ? null : await removeCopy(repoDir, copyDirOf, c.branch!);
+      left = { commits, canShip: false, why: `ils sont sur la branche ${c.branch} de ${c.copyRepo} (copie ${copyDirOf}), pas fusionnés dans main : à fusionner à la main${gone?.why ? ` ; ${gone.why}` : ''}` };
+    } else left = await leftovers(e.repo).catch((err: Error) => ({ commits: [], canShip: false, why: err.message }));
     log(left.commits.length ? `${left.commits.length} commit(s) en attente` : 'aucun commit en attente');
     let shipped: { ok: boolean; text: string } | null = null;
-    if (left.canShip && !busyRepos.has(e.repo)) {
-      busyRepos.add(e.repo);
+    if (left.canShip && mains.tryTake(e.repo)) {
       const step = (who: string, t: string) => qgSure(`/api/moteur/asks/${e.ask}/step`, { agent: who, text: t.slice(0, 300) }, 8);
-      try { shipped = await deploy({ step }, e.repo, left.commits); } finally { busyRepos.delete(e.repo); }
+      try { shipped = await deploy({ step }, e.repo, left.commits); } finally { mains.release(e.repo); }
     }
     const answer = cutMessage(e, left, shipped);
     await qgSure(`/api/moteur/asks/${e.ask}/step`, { agent: shipped ? 'deploiement' : 'developpeur', text: shipped?.ok ? 'coupé, puis remis en ligne' : 'coupé', done: true, cut: true, answer }, 8);
@@ -981,7 +1110,7 @@ async function recoverCut() {
 void recoverCut();
 
 // Relance sur le nouveau code de qg-aylabs, dès qu'aucun chantier ne tourne (moteur/relance.ts), puis un mot sur Telegram
-void startRelance({ root: ROOT, cache: CACHE, busy: () => busyRepos.size > 0, log: (m) => console.log(`${new Date().toISOString()} ${m}`) })
+void startRelance({ root: ROOT, cache: CACHE, busy: () => devAsks.size > 0 || mains.size > 0 || copies.size > 0, log: (m) => console.log(`${new Date().toISOString()} ${m}`) })
   .then(async ({ head, previous }) => {
     if (!previous || !telegram) return;
     const subject = await new Promise<string>((resolve) => execFile('git', ['-C', ROOT, 'log', '-1', '--format=%s', head], { timeout: 10_000 }, (e, out) => resolve(e ? '' : String(out).trim())));

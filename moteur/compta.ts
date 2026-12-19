@@ -2,6 +2,7 @@
 // PayPal y est ressaisi), déposé dans ~/Documents/Indy. Le moteur l'envoie à Money (~/Git/money, money.lefeyer.fr) qui le
 // contrôle et en fait la synthèse ; le Comptable lit cette synthèse (contexte `compta:`), à défaut les lignes brutes.
 // Un export PayPal reste lu s'il y en a un, sans rappel. Le lundi, si le grand livre a plus de 6 jours, une tâche dans Todo.
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -130,3 +131,60 @@ export async function staleSources(now = Date.now()): Promise<string[]> {
   return stale;
 }
 export const RAPPEL_TITLE = 'Exporter le grand livre d’Indy pour Money et le Comptable';
+
+// ── L'accès aux dossiers des exports ──
+// macOS peut refuser (ou laisser en suspens, un `ls` a attendu 10 min) la lecture de ~/Documents par node. On teste donc
+// dans un processus à part, coupé au bout de quelques secondes : le moteur, lui, n'attend jamais plus que ça.
+
+/** Lit un dossier avec `ls` dans un processus enfant : null si c'est lisible (ou si le dossier n'existe pas), sinon pourquoi. */
+export function lsProbe(dir: string, ms = 5000, cmd = 'ls'): Promise<string | null> {
+  return new Promise((resolve) => {
+    let err = '', settled = false;
+    const done = (v: string | null) => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } };
+    const child = spawn(cmd, [dir], { stdio: ['ignore', 'ignore', 'pipe'] });
+    // le minuteur ne dépend pas de la fin du processus : un `ls` coincé par macOS ne retient pas le moteur
+    const timer = setTimeout(() => { child.kill('SIGKILL'); done(`pas de réponse en ${Math.round(ms / 1000)} s (macOS attend une autorisation ?)`); }, ms);
+    timer.unref?.();
+    child.stderr.on('data', (c: Buffer) => { err += c; });
+    child.on('error', (e) => done(`impossible de lancer ${cmd} (${e.message})`));
+    child.on('close', (code) => {
+      if (code === 0 || /No such file or directory/i.test(err)) return done(null); // pas encore de dossier : pas un souci d'accès
+      done(/Operation not permitted|Permission denied/i.test(err) ? 'accès refusé par macOS' : (err.trim().split('\n')[0] || `ls a échoué (code ${code})`));
+    });
+  });
+}
+
+/**
+ * Teste que le moteur peut lire les dossiers des exports (par défaut ceux de SOURCES, ~/Documents/Indy…), chacun dans un
+ * `ls` coupé après `ms`. Renvoie null si tout est lisible, sinon le message d'alerte prêt pour Telegram.
+ */
+export async function checkComptaAccess(dirs: string[] = SOURCES().map((s) => s.dir), ms = 5000, probe: (dir: string, ms: number) => Promise<string | null> = lsProbe): Promise<string | null> {
+  const ko = (await Promise.all(dirs.map(async (d) => [d, await probe(d, ms)] as const))).filter(([, why]) => why);
+  if (!ko.length) return null;
+  const short = (d: string) => d.replace(os.homedir(), '~');
+  return [
+    '⚠️ Le Comptable ne peut pas lire ses exports :',
+    ...ko.map(([d, why]) => `• ${short(d)} : ${why}`),
+    '',
+    'Deux façons de régler ça :',
+    '1. Autoriser node : Réglages → Confidentialité et sécurité → Fichiers et dossiers (Documents), ou Accès complet au disque ; puis relancer le moteur.',
+    '2. Ou déposer les exports dans ~/Compta (hors de Documents) et mettre COMPTA_INDY=~/Compta dans le .env du Mac.',
+  ].join('\n');
+}
+
+/**
+ * La même vérification, avec une mémoire « déjà alerté » (`stateFile`, dans le cache) : on prévient une fois tant que ça
+ * échoue, et de nouveau seulement après que ça a remarché. L'alerte n'est retenue que si `send` a réussi.
+ * Renvoie ce qui s'est passé : 'ok', 'alerte' (envoyée), 'deja' (déjà signalée).
+ */
+export async function alertComptaAccess(stateFile: string, send: (text: string) => Promise<unknown>, dirs?: string[], ms = 5000,
+  probe?: (dir: string, ms: number) => Promise<string | null>): Promise<'ok' | 'alerte' | 'deja'> {
+  const text = await checkComptaAccess(dirs, ms, probe);
+  const alerted = await fs.access(stateFile).then(() => true, () => false);
+  if (!text) { if (alerted) await fs.rm(stateFile, { force: true }); return 'ok'; }
+  if (alerted) return 'deja';
+  await send(text);
+  await fs.mkdir(path.dirname(stateFile), { recursive: true });
+  await fs.writeFile(stateFile, new Date().toISOString());
+  return 'alerte';
+}

@@ -4,15 +4,19 @@
 // processus vivants, quel que soit le chemin (labo, Telegram, bouton « ouvrir une session », redémarrage du QG).
 import { execFile } from 'node:child_process';
 
-export interface Actif { agent: string; ask: string; text: string; step: string | null; since: string }
+/**
+ * `crew` : un sous-agent du Tech lead (« developpeur », « testeur »), une entrée de plus pour le même agent et la même
+ * demande : le labo le dessine comme un équipier. `source` : l'appli du Mac qui l'a signalé (Montage Studio…).
+ */
+export interface Actif { agent: string; ask: string; text: string; step: string | null; since: string; crew?: string; source?: string }
 
 const live = new Map<number, Actif & { by?: string }>();
 let seq = 0;
 
 /** Inscrit un travail ; `step` met à jour ce qu'il fait (et qui : le Déployeur prend le relais), `done` le retire. */
-export function track(a: { agent: string; ask?: string; text?: string; step?: string | null }) {
+export function track(a: { agent: string; ask?: string; text?: string; step?: string | null; crew?: string }) {
   const key = ++seq;
-  live.set(key, { agent: a.agent, ask: a.ask ?? '', text: (a.text ?? '').slice(0, 160), step: a.step ?? null, since: new Date().toISOString() });
+  live.set(key, { agent: a.agent, ask: a.ask ?? '', text: (a.text ?? '').slice(0, 160), step: a.step ?? null, since: new Date().toISOString(), ...(a.crew ? { crew: a.crew.slice(0, 40) } : {}) });
   return {
     step(text: string, by?: string) { const x = live.get(key); if (x) Object.assign(x, { step: text.slice(0, 200), by: by && by !== x.agent ? by : undefined }); },
     done() { live.delete(key); },
@@ -51,7 +55,7 @@ export function reportExterne(source: string, list: ActifExterne[], now = Date.n
   const at = new Date(now).toISOString();
   externes.set(source, { at: now, list: list.map((a) => ({
     agent: a.agent, ask: a.ask ?? '', text: (a.text ?? '').slice(0, 160), step: a.step ? a.step.slice(0, 200) : null,
-    since: a.since ?? prev.find((p) => p.agent === a.agent)?.since ?? at,
+    since: a.since ?? prev.find((p) => p.agent === a.agent)?.since ?? at, source,
   })) });
 }
 function externesVivants(now = Date.now()): Actif[] {
@@ -61,7 +65,7 @@ function externesVivants(now = Date.now()): Actif[] {
 
 /** Tout ce qui tourne : les travaux inscrits (et l'agent qui a pris le relais), les applis du Mac, puis les sessions. */
 export async function snapshot(agents: { id: string; name: string }[]): Promise<Actif[]> {
-  const jobs = [...live.values()].flatMap(({ by, ...a }) => (by ? [a, { ...a, agent: by }] : [a]));
+  const jobs = [...live.values()].flatMap(({ by, ...a }) => (by ? [a, { ...a, agent: by, crew: undefined }] : [a]));
   return [...jobs, ...externesVivants(), ...(await sessions(agents))];
 }
 

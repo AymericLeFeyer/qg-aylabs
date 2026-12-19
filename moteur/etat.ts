@@ -18,12 +18,26 @@ const depuis = (iso: string, now: number) => {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
 };
 
+/** L'étape d'une réponse directe du moteur (`track({ agent, step: 'répond' })` dans handleJob). */
+export const REPOND = 'répond';
+/** Le nom de l'appli du Mac qui a signalé un travail (source de `POST /actifs`). */
+const appli = (source: string) => (/montage/i.test(source) ? 'Montage Studio' : source);
+
 /** L'état d'un agent en quelques lignes, lisibles telles quelles (Telegram) ou par le modèle (réponse directe). */
 export function etatAgent(agent: Qui, src: EtatSources, now = Date.now(), except?: string): string {
   const lignes: string[] = [];
-  const bulles = src.actifs.filter((a) => a.agent === agent.id);
+  const toutes = src.actifs.filter((a) => a.agent === agent.id);
+  // la réponse en train de s'écrire (celle-ci) allume aussi sa bulle : elle ne doit pas masquer le vrai travail
+  const reponse = (a: Actif) => a.step === REPOND && !a.source;
+  const bulles = toutes.filter((a) => !reponse(a))
+    .sort((a, b) => Number(!a.source) - Number(!b.source)); // les applis du Mac (Montage Studio) d'abord, avec leur étape
   if (bulles.length) {
-    for (const b of bulles) lignes.push(`- Bulle allumée depuis ${depuis(b.since, now)} : ${b.text || 'au travail'}${b.step ? ` · étape : ${b.step}` : ''}`);
+    for (const b of bulles) {
+      const qui = b.source ? ` par ${appli(b.source)}` : b.crew ? ` (équipier ${b.crew})` : '';
+      lignes.push(`- Bulle allumée${qui} depuis ${depuis(b.since, now)} : ${b.text || 'au travail'}${b.step ? ` · étape : ${b.step}` : ''}`);
+    }
+  } else if (toutes.length) {
+    lignes.push('- Rien d’autre en cours : sa seule bulle est cette réponse (ni Montage Studio ou une autre appli du Mac, ni session ouverte dans Terminal, ni autre travail du moteur).');
   } else {
     lignes.push('- Bulle éteinte : rien ne le signale au travail (ni Montage Studio ou une autre appli du Mac, ni session ouverte dans Terminal, ni travail du moteur).');
   }

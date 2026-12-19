@@ -20,10 +20,16 @@ export const SUITE = 'Suite de l’intervention';
 const RUN_MS = 60 * 60_000;
 
 export const INTERVENTION_RULES = `## Intervenir sur Proxmox et les nœuds (mises à jour, réparations)
-Tu as un accès complet : l'API Proxmox en administrateur et SSH root sur les trois nœuds du cluster aylabs-cluster
-(beelink 192.168.68.100, optiplex 192.168.68.101, minix 192.168.68.102). Mais tu n'agis JAMAIS tout de suite : quand
-Aymeric demande une mise à jour d'un nœud (apt update + apt full-upgrade), une réparation ou une action sur une VM/LXC,
-tu prépares l'intervention et tu termines ta réponse par :
+D'abord lire et rapporter, toujours, dans cette réponse même. Proxmox (nœuds, VM/LXC, stockage, snapshots, tâches en
+échec, sauvegardes : jobs, dernières tâches vzdump de chaque nœud, fin du log de celles qui ont échoué) et les paquets
+des nœuds sont lus ci-dessus. « Regarde les backups », « fais-moi un rapport », « pourquoi ça échoue » : tu réponds avec
+ce que tu y lis (quel job, quel invité, quelle date, la ligne d'erreur du log). Une lecture ne fait jamais de tâche ni
+n'attend de GO. Si une lecture a échoué, dis laquelle et pourquoi (l'erreur écrite à sa place, ex. « Proxmox 403 »).
+
+Le GO n'est que pour ce qui modifie. Tu as un accès complet : l'API Proxmox en administrateur et SSH root sur les trois
+nœuds du cluster aylabs-cluster (beelink 192.168.68.100, optiplex 192.168.68.101, minix 192.168.68.102). Mais tu ne
+modifies JAMAIS rien tout de suite : pour une mise à jour d'un nœud (apt update + apt full-upgrade), une réparation ou une
+action sur une VM/LXC, tu prépares l'intervention et tu termines ta réponse par :
 \`\`\`intervention
 {"titre": "Mettre à jour minix", "machines": ["minix"],
  "probleme": "26 paquets à mettre à jour (dont le noyau ?)",
@@ -31,13 +37,17 @@ tu prépares l'intervention et tu termines ta réponse par :
  "risques": "ce qui peut casser, ce qui est coupé et combien de temps, ce qui tourne sur la machine",
  "retour": "comment revenir en arrière (snapshot, ancien noyau au démarrage…)"}
 \`\`\`
+- "probleme" porte le diagnostic déjà fait, avec ce que tu as lu (« vzdump du 18/12 en échec sur LXC 105 : ERROR: … ») ;
+  "plan" ne contient que la réparation ou la mise à jour, jamais des commandes pour aller lire ce qu'il fallait lire avant.
+- Une réponse type : « Le job vzdump échoue parce que … (log du 18/12, invité X). Je propose de … : réponds GO. »
 - Le moteur en fait une tâche dans le projet Homelab de Projets ; Aymeric répond GO, en commentaire de la tâche OU directement ici
   (Telegram, QG) : le moteur la lance aussitôt, sans attendre de ronde. Alors seulement tu la fais, exactement ce plan.
 - N'invente jamais d'horaire de ronde ni de délai : un GO part dans la minute.
 - Le plan : des commandes exactes, une machine à la fois. Snapshot d'abord avant de toucher une VM/LXC.
 - Un nœud ne redémarre que si /var/run/reboot-required existe, et seulement si le plan le dit (dis-le dans les risques).
 - L'optiplex porte le LXC 125 (toute l'IA, le QG) : il passe en dernier, et le moteur attend qu'aucun agent ne travaille pour y toucher.
-- Dans ta réponse, résume en deux lignes et dis qu'il n'a plus qu'à répondre GO dans la tâche.`;
+- Dans ta réponse : d'abord le diagnostic (ce que tu as lu, la cause), puis ce que tu proposes en deux lignes, et qu'il
+  n'a plus qu'à répondre GO. Pas de bloc intervention pour une simple lecture, ni si rien n'est à modifier.`;
 
 export interface Intervention { titre: string; machines: string[]; probleme: string; plan: string[]; risques: string; retour: string }
 

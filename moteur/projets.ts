@@ -8,7 +8,7 @@
 export const PROJETS_URL = (process.env.PROJETS_URL || 'https://projects.lefeyer.fr').replace(/\/$/, '');
 
 export interface ProjetComment { author: string; text: string; at: string }
-export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'a_valider' | 'fait'; dueDate: string | null; comments?: ProjetComment[] }
+export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'a_valider' | 'fait'; dueDate: string | null; comments?: ProjetComment[]; updatedAt?: string }
 export interface ProjetProject { id: string; name: string; folder: string | null; archived: boolean }
 
 /** Un projet créé par le bloc : `ref` sert de projectId à ses tâches et stories du même bloc. */
@@ -231,12 +231,43 @@ export function namedStory<T extends { title: string }>(text: string, stories: T
 /** Les tâches prêtes du projet d'un dépôt (~/Git/<repo>), pour le Développeur : seulement « à faire » (« à vérifier » attend Aymeric,
  *  « en cours » et « à valider » sont déjà prises). `named` : celles qu'une demande peut nommer (« à faire » ou « à vérifier »,
  *  jamais « à valider »). */
-export async function tasksForRepo(repo: string): Promise<{ project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[]; named: ProjetItem[] } | null> {
+export async function tasksForRepo(repo: string): Promise<{ project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[]; named: ProjetItem[]; open: ProjetItem[] } | null> {
   const project = (await listProjets()).find((p) => p.folder === `~/Git/${repo}` || p.id === repo);
   if (!project) return null;
   const items = await listItems(`project=${encodeURIComponent(project.id)}&status=open`);
   return { project, tasks: items.filter((i) => i.kind === 'tache' && i.status === 'a_faire'), stories: items.filter((i) => i.kind === 'story'),
-    named: items.filter((i) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier')) };
+    named: items.filter((i) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier')), open: items };
+}
+
+/** La tâche qu'une suite vise (« fais aussi le filtre pour les tâches à valider », juste après la livraison) : la tâche
+ *  « à valider » du projet modifiée le plus récemment, depuis moins de `hours` heures. « En cours » n'est jamais prise :
+ *  un chantier y travaille encore. */
+export function followUpTask(items: ProjetItem[], now = Date.now(), hours = 24): ProjetItem | null {
+  const when = (i: ProjetItem) => Date.parse(i.updatedAt ?? '') || 0;
+  return items.filter((i) => i.kind === 'tache' && i.status === 'a_valider' && now - when(i) < hours * 3600_000)
+    .sort((a, b) => when(b) - when(a))[0] ?? null;
+}
+
+/** Un titre de tâche tiré d'une demande : la première phrase, sans l'en-tête « Dans le projet « … » : ». */
+export function titleFromAsk(text: string): string {
+  const t = text.replace(/^\s*(dans\s+)?(le\s+)?projet\s*[«“"][^»”"]*[»”"]\s*[:,]?\s*/i, '').replace(/\s+/g, ' ').trim();
+  const first = (/^(.{8,}?[.!?])(\s|$)/.exec(t)?.[1] ?? t).replace(/[.!]$/, '');
+  const cut = first.length > 120 ? `${first.slice(0, 119).replace(/\s+\S*$/, '')}…` : first;
+  return cut.charAt(0).toUpperCase() + cut.slice(1);
+}
+
+/** Aucune tâche prête pour une demande qui en parle : jamais d'erreur « aucune tâche prête ». Une suite sur une tâche qui
+ *  vient d'être livrée la rouvre (commentaire avec la demande, « à faire ») ; sinon la demande devient une tâche du projet.
+ *  Renvoie la tâche à donner au Tech lead et ce que le Chef de projet en a fait. */
+export async function followUp(all: { project: ProjetProject; open: ProjetItem[] }, text: string, author: string): Promise<{ task: ProjetItem; how: string }> {
+  const prev = followUpTask(all.open);
+  const said = `Suite demandée par Aymeric : « ${text.slice(0, 2000)} »`;
+  if (prev) {
+    await comment(prev.id, author, said, 'a_faire');
+    return { task: { ...prev, status: 'a_faire', comments: [...(prev.comments ?? []), { author, text: said, at: new Date().toISOString() }] }, how: `rouvre la tâche « ${prev.title} » (une suite)` };
+  }
+  const item = await addTask({ projectId: all.project.id, title: titleFromAsk(text), description: text.slice(0, 4000) });
+  return { task: { ...item, status: 'a_faire' }, how: `note la demande comme une tâche de ${all.project.name}` };
 }
 
 /** Les tâches que la demande nomme : par leur id, sinon par leur titre entre guillemets (« fais la tâche « … » »).

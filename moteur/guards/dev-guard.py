@@ -24,7 +24,7 @@ RULES = [
     (r"\bgit\s+push\b", "pousser : c'est le Déployeur qui met en ligne après toi"),
     (r"(^|[;&|(]\s*)ship(\s|$)|/bin/ship\b", "mettre en ligne : c'est le Déployeur qui lance ship après toi"),
     (r"\bgit\s+(reset\s+--hard|clean\s+-\w*f|branch\s+-[dDmM]|checkout\s+(-[bB]|--\s|\.)|switch|restore\s+(\.|-)|rebase|filter-branch|filter-repo|commit\s+[^|;&]*--amend|stash\s+(drop|clear)|tag\s+-d|update-ref|reflog\s+expire|gc\s+--prune)\b", "réécriture Git ou travail perdu"),
-    (r"\bgit\s+checkout\s+(?!-)\S+\s*($|[;&|])", "changer de branche : reste sur main"),
+    (r"\bgit\s+checkout\s+(?!-)\S+\s*($|[;&|])", "changer de branche : reste sur la tienne (main, ou la branche qg/… de ta copie)"),
     (r"\bgit\s+(config\s+(--global|--system)|remote\s+(add|set-url|remove|rm))\b", "réglages Git globaux ou dépôt distant"),
     (r"\b(docker|podman|nerdctl|kubectl)\b", "docker : le Développeur ne touche pas au homelab"),
     (r"\bdockhand\b", "Dockhand : le Développeur ne touche pas aux stacks"),

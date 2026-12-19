@@ -277,6 +277,36 @@ test('Développeur : le garde-fou bloque ce qui sort du dépôt ou casse, laisse
   assert.equal(guard('Edit', { file_path: join(repo, '.github/workflows/release.yml') }), 2);
   assert.equal(guard('Read', { file_path: join(repo, '.env.local') }), 2);
   assert.equal(guard('Read', { file_path: join(repo, 'src/a.ts') }), 0);
+  // 19/12 : le testeur regarde une interface (moteur/capture.ts du QG, lancé depuis l'appli) et ouvre les PNG du dossier temporaire
+  for (const ok of ['node ~/Git/qg-aylabs/moteur/capture.ts --serve "npm run dev -- --port 4391 --strictPort" http://127.0.0.1:4391/',
+    'node ~/Git/qg-aylabs/moteur/capture.ts --wait 500 http://localhost:5173/reglages http://localhost:5173/ 2>&1 | tail -40']) {
+    assert.equal(bash(ok), 0, ok);
+  }
+  assert.equal(bash('node ~/Git/qg-aylabs/moteur/capture.ts --serve "docker compose up" http://127.0.0.1:8080/'), 2, 'la commande du serveur reste jugée');
+  assert.equal(guard('Read', { file_path: join(tmpdir(), 'qg-captures', '2026-12-19T16-47-26-617Z', '1-accueil-mobile-clair.png') }), 0);
+});
+
+test('Développeur : une copie du Tech lead (worktree sur qg/…) commite sur sa branche, sans changer de branche ni sortir de sa copie', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dev-guard-copie-')));
+  const repo = join(root, 'appli'), copy = join(root, '.qg-copies', 'appli-ask1');
+  const genv = { ...process.env, GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@x', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@x', GIT_CONFIG_GLOBAL: '/dev/null' };
+  spawnSync('git', ['init', '-q', '-b', 'main', repo], { env: genv });
+  writeFileSync(join(repo, 'a.ts'), '1\n');
+  spawnSync('git', ['add', 'a.ts'], { cwd: repo, env: genv });
+  spawnSync('git', ['commit', '-q', '-m', 'Départ'], { cwd: repo, env: genv });
+  spawnSync('git', ['worktree', 'add', '-q', '-b', 'qg/ask1', copy, 'main'], { cwd: repo, env: genv });
+  const guard = (tool_name: string, tool_input: Record<string, string>) =>
+    spawnSync('python3', ['moteur/guards/dev-guard.py'], { input: JSON.stringify({ tool_name, tool_input, cwd: copy }), env: { ...process.env, QG_DEV_REPO: copy } }).status;
+  const bash = (command: string) => guard('Bash', { command });
+  for (const ok of ['git add a.ts && git commit -m "Copie : a change"', 'git status', 'git branch --show-current', 'npm ci && npm test']) {
+    assert.equal(bash(ok), 0, ok);
+  }
+  for (const ko of ['git checkout main', 'git switch main', 'git checkout -b autre', 'git branch -d qg/ask1', 'git push origin qg/ask1', `cd ${repo} && git commit -m x`]) {
+    assert.equal(bash(ko), 2, ko);
+  }
+  assert.equal(guard('Edit', { file_path: join(copy, 'a.ts') }), 0);
+  assert.equal(guard('Edit', { file_path: join(repo, 'a.ts') }), 2, 'le dépôt principal n’est pas à la copie');
+  assert.equal(guard('Edit', { file_path: join(copy, '.git') }), 2);
 });
 
 test('Chef de projet : actions Projets valides seulement (projet connu, story du même projet, pas de date sur une story)', async () => {

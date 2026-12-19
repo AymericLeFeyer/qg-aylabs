@@ -131,28 +131,97 @@ export const failedTasks = (tasks: PveTask[], max = 10) => tasks
   .sort((a, b) => b.starttime - a.starttime).slice(0, max)
   .map((t) => ({ quoi: t.type, cible: t.id || null, noeud: t.node, debut: day(t.starttime), erreur: t.status!.slice(0, 200) }));
 
-/** Ce que lit le Mécano : l'état, les snapshots de chaque VM/LXC, et les tâches en échec. Toujours en lecture. */
+// ── Les sauvegardes (vzdump) : jobs, dernières tâches de chaque nœud, fin du log de celles qui ont échoué ──
+
+/** Un job de sauvegarde (`/cluster/backup`). */
+export interface PveBackupJob {
+  id: string; type?: string; enabled?: number | boolean; schedule?: string; starttime?: string; dow?: string; storage?: string;
+  vmid?: string; all?: number | boolean; exclude?: string; pool?: string; node?: string; mode?: string; comment?: string; 'next-run'?: number;
+}
+/** Une tâche d'un nœud (`/nodes/{node}/tasks`) : `status` manque tant qu'elle tourne. */
+export interface PveNodeTask { upid: string; type: string; id?: string; node: string; user?: string; starttime: number; endtime?: number; status?: string }
+/** Une lecture Proxmox (GET) : `proxmoxGet` lié à la config ; remplaçable dans les tests. */
+export type PveRead = <T>(path: string) => Promise<T>;
+
+const failed = (t: { endtime?: number; status?: string }) => !!t.endtime && !!t.status && t.status !== 'OK' && !/^WARNINGS?:/i.test(t.status);
+const oops = (what: string, e: unknown) => `illisible (${what}) : ${(e as Error).message}`;
+const MAX_LOGS = 4;
+
+/** Les jobs de sauvegarde, réduits. */
+export const backupJobs = (jobs: PveBackupJob[]) => jobs.map((j) => ({
+  id: j.id, actif: j.enabled === undefined ? true : !!Number(j.enabled), quand: j.schedule ?? ([j.dow, j.starttime].filter(Boolean).join(' ') || null),
+  prochain: day(j['next-run']), stockage: j.storage ?? null, mode: j.mode ?? null, noeud: j.node ?? 'tous',
+  invites: j.all && Number(j.all) ? `tous${j.exclude ? ` sauf ${j.exclude}` : ''}` : j.pool ? `pool ${j.pool}` : j.vmid ?? null,
+  note: j.comment?.trim().slice(0, 80) || undefined,
+}));
+
+/** Les lignes d'un log vzdump qui disent ce qui a cassé (« ERROR: Backup of VM 101 failed - … »). */
+export const errorLines = (lines: string[], max = 10) => lines.filter((l) => /\bERROR\b|failed|error:/i.test(l)).slice(-max);
+
+/**
+ * Ce qu'il faut pour diagnostiquer une sauvegarde : les jobs, les 5 dernières tâches vzdump de chaque nœud en ligne (statut),
+ * et pour les plus récentes en échec (4 au plus) les lignes d'erreur et les 30 dernières lignes du log. Chaque lecture
+ * qui échoue est dite à sa place, avec l'erreur (jamais un silence).
+ */
+export async function backupReport(get: PveRead, nodes: string[]) {
+  const jobs = await get<PveBackupJob[]>('/cluster/backup').then(backupJobs, (e) => oops('/cluster/backup', e));
+  const perNode = await Promise.all(nodes.map(async (n) => {
+    const tasks = await get<PveNodeTask[]>(`/nodes/${encodeURIComponent(n)}/tasks?typefilter=vzdump&limit=10`).catch((e: Error) => e);
+    return { n, tasks };
+  }));
+  const echecs = perNode.flatMap(({ tasks }) => (tasks instanceof Error ? [] : tasks.filter(failed)))
+    .sort((a, b) => b.starttime - a.starttime).slice(0, MAX_LOGS);
+  const logs = await Promise.all(echecs.map(async (t) => {
+    // l'UPID va tel quel dans le chemin (deux-points compris), mais rien d'autre qu'un UPID
+    if (!/^UPID:[\w.@!:=-]+$/.test(t.upid)) return { t, log: 'illisible (UPID inattendu)' as const };
+    const log = await get<{ n: number; t: string }[]>(`/nodes/${encodeURIComponent(t.node)}/tasks/${t.upid}/log?limit=5000`)
+      .then((l) => l.map((x) => x.t), (e) => oops(`log de la tâche du ${day(t.starttime)}`, e));
+    return { t, log };
+  }));
+  return {
+    jobs,
+    dernieresParNoeud: perNode.map(({ n, tasks }) => ({
+      noeud: n,
+      taches: tasks instanceof Error ? oops(`/nodes/${n}/tasks`, tasks)
+        : tasks.sort((a, b) => b.starttime - a.starttime).slice(0, 5).map((t) => ({ debut: day(t.starttime), fin: day(t.endtime), cible: t.id || 'tout le job', statut: t.status ?? 'en cours' })),
+    })),
+    echecs: logs.map(({ t, log }) => ({
+      noeud: t.node, debut: day(t.starttime), cible: t.id || 'tout le job', statut: t.status!.slice(0, 200),
+      erreurs: typeof log === 'string' ? log : errorLines(log),
+      finDuLog: typeof log === 'string' ? undefined : log.slice(-30),
+    })),
+  };
+}
+
+/** Ce que lit le Mécano : l'état, les snapshots de chaque VM/LXC, les tâches en échec et les sauvegardes. Toujours en lecture. */
 export async function proxmoxReport(): Promise<string> {
   let cfg: ProxmoxConfig | null;
   try { cfg = proxmoxConfig(); } catch (e) { return `Proxmox mal réglé sur le Mac : ${(e as Error).message}`; }
   if (!cfg) return 'Proxmox n’est pas encore branché (token en lecture seule à créer : docs/proxmox.md).';
-  const [res, tasks] = await Promise.all([
-    proxmoxGet<PveResource[]>(cfg, '/cluster/resources').catch((e: Error) => e),
-    proxmoxGet<PveTask[]>(cfg, '/cluster/tasks').catch(() => [] as PveTask[]),
-  ]);
-  if (res instanceof Error) return `Proxmox illisible : ${res.message}`;
   const pve = cfg;
+  const get: PveRead = (p) => proxmoxGet(pve, p);
+  const [res, tasks] = await Promise.all([
+    get<PveResource[]>('/cluster/resources').catch((e: Error) => e),
+    get<PveTask[]>('/cluster/tasks').catch((e: Error) => e),
+  ]);
+  if (res instanceof Error) return `Proxmox illisible (/cluster/resources) : ${res.message}`;
   const guests = res.filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template && r.node && r.vmid).slice(0, 30);
-  const snaps = await Promise.all(guests.map(async (g) => {
-    const list = await proxmoxGet<PveSnapshot[]>(pve, `/nodes/${encodeURIComponent(g.node!)}/${g.type}/${g.vmid}/snapshot`).catch(() => null);
-    return [g.vmid, list === null ? 'illisible' : list.filter((s) => s.name !== 'current').map((s) => ({ nom: s.name, le: day(s.snaptime), note: s.description?.trim().slice(0, 80) || undefined }))] as const;
-  }));
+  const online = res.filter((r) => r.type === 'node' && r.status === 'online').map((r) => r.node ?? r.id.replace(/^node\//, ''));
+  const offline = res.filter((r) => r.type === 'node' && r.status !== 'online').map((r) => r.node ?? r.id);
+  const [snaps, sauvegardes] = await Promise.all([
+    Promise.all(guests.map(async (g) => {
+      const list = await get<PveSnapshot[]>(`/nodes/${encodeURIComponent(g.node!)}/${g.type}/${g.vmid}/snapshot`).catch((e: Error) => e);
+      return [g.vmid, list instanceof Error ? oops('snapshots', list) : list.filter((s) => s.name !== 'current').map((s) => ({ nom: s.name, le: day(s.snaptime), note: s.description?.trim().slice(0, 80) || undefined }))] as const;
+    })),
+    backupReport(get, online),
+  ]);
   const bySnap = new Map(snaps);
   const s = proxmoxSummary(res);
   return JSON.stringify({
     ...s,
     invites: s.invites.map((g) => ({ ...g, snapshots: bySnap.get(g.id) ?? undefined })),
     soucis: [...proxmoxProblems(res, ignoredGuests()).values()],
-    tachesEnEchec: failedTasks(tasks),
+    tachesEnEchec: tasks instanceof Error ? oops('/cluster/tasks', tasks) : failedTasks(tasks),
+    sauvegardes: { ...sauvegardes, ...(offline.length ? { noeudsHorsLigne: `${offline.join(', ')} : tâches non lues (nœud hors ligne)` } : {}) },
   });
 }

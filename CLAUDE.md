@@ -97,8 +97,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - `work: 'code'` dans l'annuaire, « À la demande ». Le Standardiste lui confie toute modif d'appli (code, interface, le
   labo et ses meubles, le QG lui-même) ; le labo, Telegram et « Demander » (bouton « Fais-le ») le lancent sans clic.
 - `POST /api/asks/:id/go` → travail `develop` (`moteur/dev.ts`) : Haiku choisit le dépôt parmi ~/Git d'après
-  `~/.claude/memory/carte-des-projets.md` ; refus si le dépôt n'est pas sur main ou a des modifs non commitées (quelqu'un y
-  travaille) ; puis `claude -p` (Opus, `acceptEdits`, `--permission-prompts none`, Bash ouvert mais garde-fou
+  `~/.claude/memory/carte-des-projets.md` ; refus si le dépôt libre n'est pas sur main ou a des modifs non commitées
+  (quelqu'un y travaille), jamais parce que le Tech lead y est déjà (il se dédouble, voir « Copies du Tech lead ») ; puis `claude -p` (Opus, `acceptEdits`, `--permission-prompts none`, Bash ouvert mais garde-fou
   `moteur/guards/dev-guard.py` avec `QG_DEV_REPO`) modifie, vérifie, commite (identité AymericLeFeyer par variables d'env).
 - Le moteur, pas la session, fait la suite : s'il y a un commit et une `release.yml`, le Déployeur lance
   `~/.claude/bin/ship <dépôt>`. Étapes → `POST /api/moteur/asks/:id/step` (colonne `asks.steps`, statut `working`), le
@@ -167,6 +167,19 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   suit chaque appel `Agent` du flux stream-json (étapes « confie à un développeur : … », « a fini : … », équipe en cours) ;
   seul le Tech lead commite. Fin : étape « prévient le Chef de projet », puis le board avance (`settleTasks`).
   Les sous-agents passent par le même garde-fou (les hooks PreToolUse valent pour eux). Délai : 90 min.
+- **Copies du Tech lead** (`moteur/copies.ts`, `docs/dedoublement.md`) : jamais de refus pour un dépôt occupé. Main pris
+  → la demande (ou une `SUITE_DANS`) part dans un worktree `~/Git/.qg-copies/<dépôt>-<demande>` sur la branche
+  `qg/<demande>` ; le moteur la fusionne dans main (`--no-ff`) quand main est libre, une fusion et un ship à la fois par
+  dépôt (`RepoLocks`) ; conflit → fusion annulée, branche gardée, tâches « à vérifier ».
+- **Captures du testeur** (`moteur/capture.ts`, testé dans `test/capture.test.ts`) : pour une modif d'interface, le
+  testeur lance depuis l'appli `node ~/Git/qg-aylabs/moteur/capture.ts --serve "<serveur de dev>" <http://127.0.0.1:PORT/page>`
+  (plusieurs adresses, `--wait <ms>`) : ordinateur 1280 px et mobile 375 px, clair et sombre, pleine page, 4 PNG par
+  adresse dans `<tmpdir>/qg-captures/<horodatage>/` + erreurs de console et requêtes en échec. Adresses locales seulement
+  (127.0.0.1, localhost, [::1] ; si 127.0.0.1 ne répond pas mais localhost oui, comme Vite, il bascule). Playwright n'est
+  pas une dépendance : pris dans le dépôt courant, sinon bonap / move / creator-studio, dont le chromium est dans
+  `~/Library/Caches/ms-playwright` (rien ne s'installe). Le serveur tourne dans son groupe de processus, arrêté avec ses
+  enfants à la fin, même sur erreur ou Ctrl-C (le garde-fou refuse `kill` : personne n'a à le faire). Le garde-fou laisse
+  passer la commande (la commande `--serve` reste jugée) et la lecture des PNG.
 - **Chef vidéo** (`chef-video`, `agents/chef-video/CLAUDE.md`) : pilote chaque vidéo ; son contexte `atelier:` réunit
   l'état de toute son équipe (`with`). L'orchestration vit dans Montage Studio (`~/Git/aylabs-remotion/montage`).
 - **Sysadmin** (id `mecano`, ex-Veilleur + Mécano) : rondes du Veilleur (veille 10 min, CI 30 min) ; une alerte

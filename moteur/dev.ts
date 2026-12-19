@@ -39,7 +39,12 @@ Le garde-fou refuse une commande : ne le contourne jamais, dis-le. Termine par :
 cherche ce qui peut casser (cas limites, régressions, données réelles), écris les tests qui manquent dans les fichiers de
 test du projet, puis lance toutes les vérifications du projet (tests, typecheck, lint, build). Ne corrige pas le code de
 l'appli toi-même : décris précisément chaque souci (fichier, ligne, comment le reproduire). Ne commite pas.
-Termine par : ce qui passe, ce qui casse, les tests ajoutés.`,
+Un changement d'interface (page, composant, style) : regarde-le pour de vrai avant de dire que ça passe. Lance
+\`node ~/Git/qg-aylabs/moteur/capture.ts --serve "<commande du serveur de dev>" <http://127.0.0.1:PORT/la-page>\` :
+le script démarre le serveur de dev de l'appli, prend une capture sur ordinateur (1280 px) et sur mobile (375 px), dans
+le thème clair et le sombre, puis arrête le serveur. Ouvre chaque capture (Read) et dis ce que tu y vois (mise en page,
+débordements, textes coupés, thème). Seulement le serveur local : jamais une adresse en ligne.
+Termine par : ce qui passe, ce qui casse, les tests ajoutés, et pour une interface les chemins des captures.`,
     tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'],
     model: 'sonnet',
   },
@@ -100,10 +105,10 @@ export function devSettings(hook: string): string {
 }
 
 /** La consigne de la session : sa persona, et le cadre de cette fois. */
-export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[]; busy?: string[]; suite?: boolean }): string {
+export function devPrompt(opts: { name: string; repo: string; text: string; history?: Turn[]; busy?: string[]; suite?: boolean; branch?: string }): string {
   const before = opts.history?.length ? `Ce qu'on s'est dit juste avant (Telegram) :\n${conversation(opts.history)}\n\n` : '';
-  return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Tech lead. Tu mènes le chantier dans ~/Git/${opts.repo} (tu y es), sur main, avec ton équipe si la tâche le mérite.
-Fais la modification, vérifie-la, commite tes fichiers sur main. Ne pousse pas et ne lance pas ship : le Déployeur met en ligne juste après toi.
+  return `[QG AyLabs] Le Standardiste t’a transmis une demande d’Aymeric. Tu es ${opts.name}, le Tech lead. Tu mènes le chantier dans ~/Git/${opts.repo} (tu y es), sur ${opts.branch ? `la branche ${opts.branch} (une copie de travail à toi : un autre Tech lead est sur main en même temps ; le moteur fusionnera ta branche dans main quand tu auras fini)` : 'main'}, avec ton équipe si la tâche le mérite.
+Fais la modification, vérifie-la, commite tes fichiers sur ${opts.branch ? 'ta branche (ne change pas de branche)' : 'main'}. Ne pousse pas et ne lance pas ship : le Déployeur met en ligne juste après toi.
 Termine par ton compte rendu, court (1 500 caractères au plus) : d'abord ce qu'Aymeric doit faire ou trancher (questions numérotées),
 s'il y en a ; puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits ou la doc.
 N'écris pas « sans pousser » ni « pas en ligne » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
@@ -181,14 +186,17 @@ export interface DevDeps {
   /** une étape pour le QG (labo, « Demander ») */
   step: (agent: string, text: string) => Promise<void>;
   log: (msg: string) => void;
+  /** un sous-agent du Tech lead se met au travail (labo : un personnage de plus) ; `done` quand il a fini */
+  crew?: (c: { type: string; what: string }) => { done(): void };
 }
 
 /** `said` : tout ce que le Développeur a écrit pendant le travail (ses lignes TACHE_ peuvent être dans un message d'avant). */
 export interface DevResult { text: string; commits: string[]; shipped: 'ok' | 'ko' | 'non'; cost?: number | null; said?: string }
 
 /** Le travail lui-même : Claude Code seul dans le dépôt, puis ship si un commit est sorti. */
-export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string; suite?: boolean }): Promise<DevResult> {
-  const cwd = path.join(GIT, o.repo);
+/** `cwd` + `branch` : une copie du Tech lead dans un worktree (branche temporaire) ; `noShip` : le moteur fusionne et met en ligne ensuite. */
+export async function develop(d: DevDeps, o: { name: string; repo: string; text: string; history?: Turn[]; model: string; suite?: boolean; cwd?: string; branch?: string; noShip?: boolean }): Promise<DevResult> {
+  const cwd = o.cwd ?? path.join(GIT, o.repo);
   const start = await git(cwd, 'rev-parse', 'HEAD');
   const busy = SHARED_REPOS.has(o.repo) ? await busyFiles(cwd) : [];
   const stamp = `dev-${o.repo}-${Date.now()}`;
@@ -205,7 +213,7 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
       cwd, env: { ...process.env, ...IDENTITY, QG_DEV_REPO: cwd, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-developpeur' },
     });
     let buf = '', result = '', err = '';
-    const crew = new Map<string, { type: string; what: string }>(); // les sous-agents au travail, par appel Agent
+    const crew = new Map<string, { type: string; what: string; seat?: { done(): void } }>(); // les sous-agents au travail, par appel Agent
     const timer = setTimeout(() => child.kill('SIGTERM'), CODE_MS);
     child.stdout.on('data', (c: Buffer) => {
       buf += c;
@@ -220,12 +228,12 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
             // le Tech lead crée un développeur ou un testeur (outil Agent), puis il rend son travail (tool_result)
             if (part.type === 'tool_use' && part.name === 'Agent' && part.id && !ev.parent_tool_use_id) {
               const type = String(part.input?.subagent_type ?? 'aide'), what = String(part.input?.description ?? '').slice(0, 80);
-              crew.set(part.id, { type, what });
+              crew.set(part.id, { type, what, seat: d.crew?.({ type, what }) });
               const who = type === 'testeur' ? 'un testeur' : type === 'developpeur' ? 'un développeur' : `un agent ${type}`;
               void d.step('developpeur', `confie à ${who} : ${what} (équipe : ${crewLabel([...crew.values()].map((c) => c.type))})`);
             }
             if (part.type === 'tool_result' && part.tool_use_id && crew.has(part.tool_use_id)) {
-              const c = crew.get(part.tool_use_id)!; crew.delete(part.tool_use_id);
+              const c = crew.get(part.tool_use_id)!; crew.delete(part.tool_use_id); c.seat?.done();
               const left = crewLabel([...crew.values()].map((x) => x.type));
               void d.step('developpeur', `${c.type === 'testeur' ? 'le testeur' : c.type === 'developpeur' ? 'un développeur' : c.type} a fini : ${c.what}${left ? ` (encore au travail : ${left})` : ''}`);
             }
@@ -244,6 +252,7 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
     child.stdin.end(devPrompt({ ...o, busy }));
     child.on('close', (status) => {
       clearTimeout(timer);
+      for (const c of crew.values()) c.seat?.done();
       fs.rmSync(settingsFile, { force: true });
       resolve(result ? { ok: true, text: result.trim() } : { ok: false, text: `Claude Code s’est arrêté (code ${status}) ${tail(err, 2)}`.trim() });
     });
@@ -256,7 +265,8 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
     d.log(`développeur ${o.repo} : aucun commit`);
     return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost, said };
   }
-  await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}`);
+  await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}${o.branch ? ` (branche ${o.branch})` : ''}`);
+  if (o.noShip) return { text: code.text, commits, shipped: 'non', cost, said };
   if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) {
     return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost, said };
   }

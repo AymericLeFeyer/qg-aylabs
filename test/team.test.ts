@@ -203,3 +203,18 @@ test('Telegram : sans résumeur, les liens et les titres partent, on garde les p
   assert.ok(!briefLocal('voir https://qg.lefeyer.fr/demander').includes('http'));
   assert.equal(briefLocal('1\n2\n3\n4\n5\n6\n7\n8').split('\n').length, 7);
 });
+
+test('Secrétaire : un fil attend Aymeric si son dernier message vient de l’extérieur ; un signalement par nouveau message', async () => {
+  const { waitingOn, toAlert, alertText } = await import('../moteur/mails.ts');
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  const t = (outLast: boolean) => ({ id: 'a', subject: 'Contrat', lastDate: '', brandName: 'Kaspersky', messages: [
+    { date: '2026-12-10T10:00:00Z', outgoing: true }, { date: '2026-12-16T10:00:00Z', outgoing: outLast, from: { name: 'Alex' }, snippet: 'Alors ?' }] });
+  const w = waitingOn(t(false), now)!;
+  assert.equal(w.jours, 3); assert.equal(w.de, 'Alex');
+  assert.equal(waitingOn(t(true), now), null);
+  assert.equal(waitingOn({ ...t(false), archived: true }, now), null);
+  assert.equal(toAlert([w], {}).length, 1);
+  assert.equal(toAlert([w], { a: w.dernier }).length, 0);
+  assert.equal(toAlert([{ ...w, jours: 1 }], {}).length, 0);
+  assert.match(alertText([w]), /Alex \(Kaspersky\) attend ta réponse depuis 3 jours/);
+});
