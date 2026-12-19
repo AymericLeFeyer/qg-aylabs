@@ -63,7 +63,24 @@ Puis redémarrer le moteur (seulement quand aucun travail n'est « en cours » d
 Le port 8006 doit être joignable depuis le Mac (d'autres ports du homelab ne le sont pas toujours : vérifier avec
 `curl -k https://192.168.68.100:8006/api2/json/version`, qui doit répondre 401 ; vérifié le 19/12 : les trois nœuds répondent).
 
-## 3. Ce que le Mécano peut faire sur Proxmox (proposition, à valider par Aymeric)
+## 3. Ce que le Mécano peut faire sur Proxmox
+
+### Décidé par Aymeric (19/12)
+« Analyser les logs, détecter le problème, et réparer à ma demande : accès complet, mais seulement quand j'accepte. »
+Le circuit retenu :
+1. **Diagnostic** : le Mécano lit (Proxmox, stacks, logs) et écrit ce qu'il a trouvé dans une tâche du projet
+   **Homelab** de Projets : le problème, la cause probable, la réparation proposée (les commandes exactes), et une
+   **analyse de risques** (ce qui peut casser, ce qui est perdu, comment revenir en arrière, snapshot pris avant).
+   La tâche passe « à vérifier ».
+2. **Accord** : Aymeric répond **GO** en commentaire de la tâche. Rien ne se fait sans ce GO, ni sur une tâche qu'il
+   n'a pas écrite lui-même.
+3. **Réparation** : le Mécano fait exactement ce qui était proposé (snapshot d'abord), commente le résultat, la tâche
+   passe « à valider ».
+
+À brancher : le token « mecano » en écriture (ci-dessous, à créer par Aymeric), la ronde qui lit les GO dans Projets, et
+les actions Proxmox du moteur. En attendant, le Mécano lit et dit quoi faire.
+
+### Proposition d'avant (niveaux)
 
 **Aujourd'hui : rien.** Il lit (état, snapshots, tâches en échec) et dit précisément quoi faire ; Aymeric le fait. Ses
 consignes (`agents/mecano/CLAUDE.md`) le disent, et son token est en lecture seule : Proxmox lui-même refuserait.
