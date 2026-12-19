@@ -100,3 +100,16 @@ alors « pas encore branché ».
    ```
 
    Puis redémarrer le moteur quand aucun travail n'est en cours (`launchctl kickstart -k gui/$(id -u)/fr.aylabs.qg-moteur`).
+
+### Fait le 19/12 (après-midi)
+- **Aynalytics** (commit 2d6310c, CI verte, images publiées) : `READ_TOKEN` en Bearer, accepté seulement en GET/HEAD sur
+  `/api/stats/*` et `/api/sites` ; tout le reste (écritures, suppressions, autres pages) reste refusé. Tests ajoutés.
+- **Mac** : `AYNALYTICS_URL=https://aynalytics.aycorp.dev` et un `AYNALYTICS_READ_TOKEN` aléatoire (64 caractères)
+  ajoutés au `.env` du QG ; les deux lignes Pangolin sont là, vides.
+
+### Ce qui reste à Aymeric
+1. **VPS** : copier la valeur sur le Mac (`grep AYNALYTICS_READ_TOKEN ~/Git/qg-aylabs/.env | cut -d= -f2 | pbcopy`),
+   la coller dans le `.env` d'Aynalytics du VPS sous le nom `READ_TOKEN=`, puis `docker compose pull && docker compose up -d`.
+2. **Pangolin** : le jeton d'accès de la ressource `aynalytics.aycorp.dev` (voir plus haut), ses deux valeurs dans
+   `AYNALYTICS_PANGOLIN_TOKEN_ID` et `AYNALYTICS_PANGOLIN_TOKEN` du `.env` du Mac.
+3. Le moteur relit le `.env` à son prochain redémarrage (fait au calme, quand aucun agent ne travaille).
