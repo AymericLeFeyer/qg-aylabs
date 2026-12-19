@@ -9,6 +9,7 @@ import { PORT, HOST, PUBLIC_URL, DATA_DIR, NO_PROBES, HOSTS } from './config.ts'
 import { startProbes } from './probes.ts';
 import './routes.ts';
 import './video.ts';
+import './chiffres.ts';
 import { moteurRoute } from './asks.ts';
 import { attach, authorized, settle } from './moteur.ts';
 

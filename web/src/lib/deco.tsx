@@ -46,7 +46,7 @@ function QBlock({ x, y, z }: { x: number; y: number; z: number }) {
 
 export function loisirs(): Item[] {
   const items: Item[] = [];
-  // affiches : un champignon, une balle rouge et blanche, un clap de cinéma, une manette
+  // affiches : un champignon, une balle rouge et blanche, un clap de cinéma, une manette (au mur seulement)
   items.push(...poster(0.6, 2.9, 0.9, 0.95, '#fde68a', (
     <g transform="translate(11 13)">
       <path d="M-9 2 Q-9 -10 0 -10 Q9 -10 9 2 Z" fill="#dc2626" /><circle cx="-4" cy="-4" r="2.4" fill="#fff" /><circle cx="4" cy="-5" r="2" fill="#fff" />
@@ -82,16 +82,6 @@ export function loisirs(): Item[] {
   // un tuyau vert, et le bloc « ? » au-dessus
   items.push({ key: k('tuyau'), depth: at(6.5, 4.9), node: <g>{boxFaces({ x: 6.2, y: 4.6, w: 0.6, d: 0.6, h: 0.75, color: '#16a34a' })}{boxFaces({ x: 6.12, y: 4.52, w: 0.76, d: 0.76, h: 0.22, z: 0.75, color: '#22c55e', top: '#4ade80' })}<polygon points={flat(6.25, 4.65, 0.5, 0.5, 0.975)} style={{ fill: '#14532d' }} /></g> });
   items.push({ key: k('bloc'), depth: at(6.6, 5.0) + 0.2, node: <QBlock x={6.22} y={4.62} z={1.55} /> });
-  // un pouf en forme de balle rouge et blanche
-  const [bx, by] = P(2.7, 7.6, 0.4);
-  items.push({ key: k('balle'), depth: at(2.7, 7.6), node: (
-    <g>
-      <ellipse cx={bx} cy={by + 10} rx="13" ry="5" fill="#000" opacity="0.15" />
-      <circle cx={bx} cy={by} r="11" fill="#fff" stroke="#111" strokeWidth="1.5" />
-      <path d={`M${bx - 11} ${by} A11 11 0 0 1 ${bx + 11} ${by} Z`} fill="#ef4444" stroke="#111" strokeWidth="1.5" />
-      <circle cx={bx} cy={by} r="3.5" fill="#fff" stroke="#111" strokeWidth="1.5" />
-    </g>
-  ) });
   return items;
 }
 
@@ -133,23 +123,48 @@ export function maison(): Item[] {
 
 // ─── Projets : la feuille de route, à côté du tableau des tâches ───
 
+export interface Chiffres { projets: { nom: string; aFaire: number; enCours: number; aValider: number }[] | null; vues: { total: number; evolution: number | null; semaines: number[]; abonnes: number | null } | null }
+const useChiffres = () => useQuery({ queryKey: ['labo-chiffres'], queryFn: () => api<Chiffres>('/api/labo/chiffres'), staleTime: 10 * 60_000, refetchInterval: 10 * 60_000 });
+const court = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Le tableau de la feuille de route : les projets qui ont le plus de tâches ouvertes (appli Projets), où elles en sont. */
+function Roadmap({ w, h }: { w: number; h: number }) {
+  const rows = useChiffres().data?.projets ?? [];
+  const max = Math.max(1, ...rows.map((r) => r.aFaire + r.enCours + r.aValider));
+  const bar = w - 33;
+  return (
+    <g>
+      <rect width={w} height={h} rx="1.5" fill="#0f172a" />
+      <text x="3" y="7" fontSize="5" fontWeight="800" style={{ fill: '#e2e8f0', ...FONT }}>FEUILLE DE ROUTE</text>
+      {rows.length ? rows.map((r, i) => {
+        const y = 12.5 + i * 9, n = r.aFaire + r.enCours + r.aValider, k = bar / max;
+        return (
+          <g key={r.nom}>
+            <text x="3" y={y + 3.4} fontSize="3.6" fontWeight="700" style={{ fill: '#cbd5e1', ...FONT }}>{court(r.nom, 11)}</text>
+            <rect x="28" y={y} width={bar} height="4" rx="1" fill="#1e293b" />
+            <rect x="28" y={y} width={r.aValider * k} height="4" fill="#34d399" />
+            <rect x={28 + r.aValider * k} y={y} width={r.enCours * k} height="4" fill="#fbbf24" />
+            <rect x={28 + (r.aValider + r.enCours) * k} y={y} width={r.aFaire * k} height="4" fill="#64748b" />
+            <text x={28 + n * k + 1.5} y={y + 3.4} fontSize="3.4" fontWeight="700" style={{ fill: '#94a3b8', ...FONT }}>{n}</text>
+          </g>
+        );
+      }) : <text x="3" y="18" fontSize="3.6" style={{ fill: '#64748b', ...FONT }}>Projets ne répond pas</text>}
+      <text x="3" y={h - 3} fontSize="3.1" fontWeight="700" style={FONT}>
+        <tspan style={{ fill: '#34d399' }}>■ à valider</tspan><tspan dx="3" style={{ fill: '#fbbf24' }}>■ en cours</tspan><tspan dx="3" style={{ fill: '#94a3b8' }}>■ à faire</tspan>
+      </text>
+    </g>
+  );
+}
+
 export function projets(): Item[] {
-  const x = 16.7, y = 18.3;
-  const step = (i: number, z: number) => P(x + 0.125, y + 0.35 + i * 0.6, z);
-  const line = [0, 1, 2, 3].map((i) => step(i, 1.15));
+  const x = 16.7, y = 18.2, w = 0.12, d = 2.6, h = 2.05, z = 0.35;
   return [{
     key: k('feuille-de-route'), depth: x + y + 0.3,
     node: (
       <g>
-        {boxFaces({ x, y, w: 0.12, d: 2.4, h: 1.5, z: 0.4, color: '#1e293b', top: '#334155' })}
-        {boxFaces({ x: x + 0.02, y: y + 0.2, w: 0.06, d: 0.06, h: 0.4, color: '#64748b' })}{boxFaces({ x: x + 0.02, y: y + 2.14, w: 0.06, d: 0.06, h: 0.4, color: '#64748b' })}
-        <text x={step(0, 1.7)[0]} y={step(0, 1.7)[1]} fontSize="6.5" fontWeight="800" transform={`rotate(-26 ${step(0, 1.7)[0]} ${step(0, 1.7)[1]})`} style={{ fill: '#e2e8f0', ...FONT }}>FEUILLE DE ROUTE</text>
-        <polyline points={pts(line)} fill="none" stroke="#94a3b8" strokeWidth="2" />
-        {line.map(([u, v], i) => <circle key={i} cx={u} cy={v} r="3.2" fill={i < 2 ? '#34d399' : i === 2 ? '#fbbf24' : '#475569'} stroke="#0f172a" strokeWidth="1" />)}
-        {/* le drapeau de la prochaine sortie */}
-        <path d={`M${line[3]![0]} ${line[3]![1] - 3} l0 -14 l9 4 l-9 4`} fill="#f43f5e" stroke="#f43f5e" strokeWidth="1" />
-        {/* la courbe qui monte : ce qui est livré */}
-        <polyline points={pts([step(0, 0.65), step(1, 0.75), step(2, 0.72), step(3, 0.95)])} fill="none" stroke="#38bdf8" strokeWidth="1.6" />
+        {boxFaces({ x: x + 0.02, y: y + 0.25, w: 0.06, d: 0.06, h: z, color: '#64748b' })}{boxFaces({ x: x + 0.02, y: y + d - 0.3, w: 0.06, d: 0.06, h: z, color: '#64748b' })}
+        {boxFaces({ x, y, w, d, h, z, color: '#1e293b', top: '#334155' })}
+        <g transform={wallXMatrix(x + w + 0.001, y + d - 0.06, z + h - 0.06)}><Roadmap w={(d - 0.12) * T} h={(h - 0.12) * T} /></g>
       </g>
     ),
   }];
@@ -179,33 +194,60 @@ function Abacus({ x, y }: { x: number; y: number }) {
   );
 }
 
+/** La bourse : les vues des 30 derniers jours, leur évolution, et la courbe semaine par semaine. */
+function Bourse({ w, h }: { w: number; h: number }) {
+  const v = useChiffres().data?.vues;
+  const s = v?.semaines.length ? v.semaines : [];
+  const max = Math.max(1, ...s), up = (v?.evolution ?? 0) >= 0;
+  const line = s.map((n, i) => `${(4 + (i * (w - 8)) / Math.max(1, s.length - 1)).toFixed(1)},${(h - 3 - (n / max) * (h - 13)).toFixed(1)}`).join(' ');
+  return (
+    <g>
+      <rect width={w} height={h} rx="1.5" fill="#020617" />
+      <text x="3" y="5.5" fontSize="3.6" fontWeight="800" style={{ fill: '#94a3b8', ...FONT }}>VUES 30 J</text>
+      <text x={w - 3} y="5.5" textAnchor="end" fontSize="4.2" fontWeight="900" style={{ fill: up ? '#4ade80' : '#f87171', ...FONT }}>
+        {v ? `${Math.round(v.total / 1000)} k ${v.evolution === null ? '' : `${up ? '▲' : '▼'} ${Math.abs(Math.round(v.evolution * 100))} %`}` : '…'}
+      </text>
+      {s.length > 1 && <polyline points={line} fill="none" stroke={up ? '#22c55e' : '#ef4444'} strokeWidth="1.4" strokeLinejoin="round" />}
+    </g>
+  );
+}
+
 export function business(): Item[] {
   const items: Item[] = [];
   items.push({ key: k('boulier'), depth: at(24.6, 13.2) + 0.5, node: <Abacus x={24.5} y={12.5} /> });
-  // le coffre-fort, sa roue
-  const [sx, sy] = P(24.75, 17.5, 0.5);
-  items.push({ key: k('coffre'), depth: at(24.9, 17.0), node: (
-    <g>{boxFaces({ x: 24.4, y: 16.6, w: 0.9, d: 0.9, h: 1.0, color: '#475569', top: '#64748b' })}
-      <circle cx={sx} cy={sy} r="5" fill="#cbd5e1" stroke="#1e293b" strokeWidth="1.2" /><path d={`M${sx - 5} ${sy} L${sx + 5} ${sy} M${sx} ${sy - 5} L${sx} ${sy + 5}`} stroke="#1e293b" strokeWidth="1" /></g>
-  ) });
+  // le coffre-fort, dans le coin du trésor : une porte avec sa poignée et sa roue, sur la face qu'on voit
+  {
+    const x = 24.15, y = 19.55, s = 0.9, hh = 1.05;
+    items.push({ key: k('coffre'), depth: at(x + s / 2, y + s / 2) + 0.4, node: (
+      <g>
+        {boxFaces({ x, y, w: s, d: s, h: 0.08, color: '#1e293b' })}
+        {boxFaces({ x, y, w: s, d: s, h: hh - 0.08, z: 0.08, color: '#4b5563', top: '#6b7280' })}
+        <polygon points={faceY(y + s, x + 0.1, x + s - 0.1, 0.18, hh - 0.1)} style={{ fill: '#374151', stroke: '#1f2937', strokeWidth: 1 }} />
+        <g transform={wallMatrix(x + s / 2, y + s, 0.62)}>
+          <circle r="5.2" fill="#d1d5db" stroke="#111827" strokeWidth="1" />
+          {[0, 45, 90, 135].map((a) => <line key={a} x1={-4.5 * Math.cos((a * Math.PI) / 180)} y1={-4.5 * Math.sin((a * Math.PI) / 180)} x2={4.5 * Math.cos((a * Math.PI) / 180)} y2={4.5 * Math.sin((a * Math.PI) / 180)} stroke="#111827" strokeWidth="0.8" />)}
+          <circle r="1.4" fill="#111827" />
+        </g>
+        <g transform={wallMatrix(x + s - 0.2, y + s, 0.7)}><rect x="-1" y="0" width="2" height="7" rx="1" fill="#fbbf24" /></g>
+      </g>
+    ) });
+  }
   // des lingots, et un sac d'écus
   items.push({ key: k('lingots'), depth: at(23.6, 20.8), node: (
     <g>{[[23.1, 20.5, 0], [23.6, 20.5, 0], [23.35, 20.5, 0.18]].map(([u, v, z], i) => <g key={i}>{boxFaces({ x: u!, y: v!, w: 0.42, d: 0.6, h: 0.18, z, color: '#d4a017', top: '#fde047' })}</g>)}</g>
   ) });
-  const [gx, gy] = P(24.6, 20.6, 0.35);
-  items.push({ key: k('sac'), depth: at(24.6, 20.6), node: (
+  const [gx, gy] = P(22.55, 20.75, 0.35);
+  items.push({ key: k('sac'), depth: at(22.55, 20.75), node: (
     <g><path d={`M${gx - 9} ${gy + 9} Q${gx - 12} ${gy - 4} ${gx - 4} ${gy - 8} L${gx + 4} ${gy - 8} Q${gx + 12} ${gy - 4} ${gx + 9} ${gy + 9} Z`} fill="#a16207" /><path d={`M${gx - 5} ${gy - 8} l5 -5 l5 5`} fill="none" stroke="#713f12" strokeWidth="2" />
       <text x={gx} y={gy + 5} textAnchor="middle" fontSize="10" fontWeight="900" style={{ fill: '#fde047', ...FONT }}>€</text></g>
   ) });
-  // le tableau de la bourse : une courbe qui monte, toujours
-  const x = 17.65, y = 19.6;
-  const curve = [0, 1, 2, 3, 4, 5].map((i) => P(x + 0.125, y + 0.15 + i * 0.3, 0.9 + [0, 0.15, 0.08, 0.3, 0.25, 0.55][i]!));
+  // le tableau de la bourse : les vraies vues de la chaîne sur 30 jours (Creator Studio), et leur courbe par semaine
+  const x = 17.65, y = 13.6, d = 2.2, h = 1.2, z = 0.55;
   items.push({ key: k('bourse'), depth: x + y + 0.3, node: (
     <g>
-      {boxFaces({ x, y, w: 0.12, d: 1.8, h: 1.0, z: 0.6, color: '#0f172a', top: '#1e293b' })}
-      {boxFaces({ x: x + 0.02, y: y + 0.85, w: 0.06, d: 0.06, h: 0.6, color: '#64748b' })}
-      <polyline points={pts(curve)} fill="none" stroke="#22c55e" strokeWidth="2" />
-      <text x={P(x + 0.125, y + 0.2, 1.45)[0]} y={P(x + 0.125, y + 0.2, 1.45)[1]} fontSize="6" fontWeight="800" transform={`rotate(-26 ${P(x + 0.125, y + 0.2, 1.45)[0]} ${P(x + 0.125, y + 0.2, 1.45)[1]})`} style={{ fill: '#4ade80', ...FONT }}>AYLABS ▲ +42 %</text>
+      {boxFaces({ x: x + 0.02, y: y + 0.2, w: 0.06, d: 0.06, h: z, color: '#64748b' })}{boxFaces({ x: x + 0.02, y: y + d - 0.26, w: 0.06, d: 0.06, h: z, color: '#64748b' })}
+      {boxFaces({ x, y, w: 0.12, d, h, z, color: '#0f172a', top: '#1e293b' })}
+      <g transform={wallXMatrix(x + 0.121, y + d - 0.05, z + h - 0.05)}><Bourse w={(d - 0.1) * T} h={(h - 0.1) * T} /></g>
     </g>
   ) });
   return items;
@@ -286,15 +328,15 @@ export function reunion(): Item[] {
         <polyline points="70,34 78,28 86,30 94,22 102,18" fill="none" stroke="#38bdf8" strokeWidth="2" />
         <circle cx="102" cy="18" r="2.5" fill="#38bdf8" />
       </g>
-      {/* l'horloge, et la photo de l'employé du mois */}
+      {/* l'horloge, et la photo du grand chef suprême */}
       <g transform={wallMatrix(43.7, 0, 2.6)}><Clock /></g>
       <defs><clipPath id="deco-photo"><rect width="26" height="26" rx="2" /></clipPath>
         <radialGradient id="deco-halo"><stop offset="0" stopColor="#fde68a" stopOpacity="0.55" /><stop offset="1" stopColor="#fde68a" stopOpacity="0" /></radialGradient></defs>
       <g transform={wallMatrix(35.2, 0, 2.75)}>
         <rect x="-4" y="-4" width="34" height="46" rx="2" fill="#b45309" /><rect x="-2" y="-2" width="30" height="42" fill="#fef3c7" />
         <image href="/aymeric.jpg" width="26" height="26" clipPath="url(#deco-photo)" preserveAspectRatio="xMidYMid slice" />
-        <text x="13" y="32" textAnchor="middle" fontSize="4.6" fontWeight="900" style={{ fill: '#78350f', ...FONT }}>EMPLOYÉ</text>
-        <text x="13" y="37" textAnchor="middle" fontSize="4.6" fontWeight="900" style={{ fill: '#78350f', ...FONT }}>DU MOIS</text>
+        <text x="13" y="32" textAnchor="middle" fontSize="3.9" fontWeight="900" style={{ fill: '#78350f', ...FONT }}>GRAND CHEF</text>
+        <text x="13" y="37" textAnchor="middle" fontSize="4.4" fontWeight="900" style={{ fill: '#b45309', ...FONT }}>SUPRÊME</text>
       </g>
       {/* les affiches de la salle vidéo et de l'accueil */}
       <g transform={wallMatrix(7.6, 0, 2.55)}>

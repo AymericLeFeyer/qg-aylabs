@@ -213,3 +213,6 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   registre `salaires-sessions.jsonl` des réponses du moteur via `think({ agent })`, sessions de l'app = Aymeric), compte
   tokens et prix API par jour → POST /api/moteur/salaires toutes les 15 min. `server/salaires.ts` : part de chacun ×
   forfait (FORFAIT_EUROS, 100 €/mois). Les anciennes réponses non notées (`_moteur`) se répartissent selon la table usage.
+- Décor à vraies données (19/12) : `/api/labo/chiffres` (server/chiffres.ts, cache 10 min) → feuille de route (3 projets
+  les plus chargés de Projets : à valider / en cours / à faire) et bourse (vues 30 j de Creator Studio, évolution, courbe
+  par semaine). Les textes sur un panneau se posent avec `wallXMatrix` / `wallMatrix`, jamais un `rotate`.
