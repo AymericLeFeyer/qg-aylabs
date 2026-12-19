@@ -117,6 +117,10 @@ const deskPlace = (id: string, d: Pt, zone: string): Place => {
   const seat = { x: d.x + 0.6, y: d.y - 0.55 }, exit = { x: d.x - 0.45, y: d.y - 0.55 };
   return { id, seat, cx: exit.x, path: [exit, seat], posture: 'sit', zone, floor: 0 };
 };
+/** Le Journaliste : c'est lui qui tient la réunion des chefs, chaque matin. */
+const JOURNALISTE_ID = 'journaliste';
+/** Toujours en service, donc toujours à leur poste : Ayko (la voix de la maison) et le studio son qui l'écoute et le fait parler. */
+const ALWAYS_ON = new Set(['ayko', 'transcripteur', 'interprete']);
 const post = (id: string, sx: number, sy: number, ex: number, ey: number, zone: string, flip?: boolean): Place =>
   ({ id, seat: { x: sx, y: sy }, cx: ex, path: [{ x: ex, y: ey }, { x: sx, y: sy }], posture: 'sit', zone, flip, floor: 0 });
 /** Un coin (de pause, de jeu, de réunion) : on y va par `via` (depuis l'allée), puis on s'y pose. */
@@ -454,6 +458,8 @@ interface Ent { key: string; agent: Agent; copy: number }
  * `place` : où il est (ou va) ; `home` : son coin de pause quand il ne travaille pas ; `busy` : il travaille ;
  * `floor` : l'étage où on le voit ; `climbing` / `arrived` : il prend l'escalier, il vient d'arriver à l'étage. */
 interface Runtime {
+  /** à la réunion des chefs (le brief du Journaliste) */
+  meeting?: boolean;
   pos: Pt; from: Pt; t0: number; t1: number; posture: Posture; mood: Mood; steps: Step[]; started: boolean; stepEnd?: number;
   with?: string; hostUntil?: number; flip: boolean; place?: string; home?: string; busy: boolean; born?: number; leaving?: number;
   floor: Floor; climbing?: number; arrived?: number;
@@ -506,13 +512,14 @@ const pick = <T,>(list: T[]): T | undefined => list[Math.floor(Math.random() * l
  * détente, bibliothèque, salon, jeux, terrasse) : on le voit prendre l'escalier. Avec `vie`, ceux qui sont en pause bougent : changent de coin, jouent au ping-pong ou au babyfoot,
  * vont au café, discutent. Une copie en plus (2 Animateurs) apparaît à côté de l'agent et file à son propre bureau.
  */
-function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, loaded: boolean) {
+function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, loaded: boolean, meeting: Set<string> = new Set()) {
   const key = agents.map((a) => a.id).join(',');
   const awake = (a: Agent) => exists(a.state);
   const rt = useRef<Record<string, Runtime>>({});
   const ents = useRef<Map<string, Ent>>(new Map());
   const taken = useRef<Map<string, string>>(new Map()); // place → personnage
   const want = useRef(demand); want.current = demand;
+  const meet = useRef(meeting); meet.current = meeting;
   const ready = useRef(loaded); ready.current = loaded;
   const first = useRef(true);
   const [, render] = useState(0);
@@ -543,7 +550,7 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
     return desks.find((p) => p.zone === s && free(p)) ?? desks.find(free);
   };
   /** Le Standardiste et les chefs ont un poste fixe au rez-de-chaussée : ils y sont toujours, qu'ils travaillent ou pas. */
-  const fixedPlace = (a: Agent): Place | undefined => (a.kind === 'standard' ? PLACES.standard : a.kind === 'chef' ? PLACES[a.id] : undefined);
+  const fixedPlace = (a: Agent): Place | undefined => (a.kind === 'standard' ? PLACES.standard : a.kind === 'chef' || ALWAYS_ON.has(a.id) ? PLACES[a.id] : undefined);
   /** Va à une place (en marchant ou en courant), puis s'y installe. */
   const goTo = (k: string, to: Place, speed: number, then: Step[] = []) => {
     const r = rt.current[k]!;
@@ -579,6 +586,30 @@ function useLab(agents: Agent[], vie: boolean, demand: Map<string, number>, load
         if (!awake(a)) continue;
         const n = want.current.get(a.id) ?? 0;
         const r = rt.current[a.id]!;
+        // la réunion des chefs : le Journaliste et les chefs se retrouvent autour de la table, puis chacun repart
+        if (meet.current.has(a.id)) {
+          if (!r.meeting) {
+            const seats = PLACE_LIST.filter((p) => p.zone === 'reunion' && free(p));
+            const seat = a.id === JOURNALISTE_ID ? seats.find((p) => p.id === 'reunion-0-a') ?? seats[0] : seats[seats.length - 1];
+            if (seat) {
+              if (!fixedPlace(a)) { release(r.place, a.id); release(r.home, a.id); r.home = undefined; r.busy = true; }
+              claim(seat.id, a.id); r.meeting = true;
+              if (instant) sit(a.id, seat); else goTo(a.id, seat, a.id === JOURNALISTE_ID ? RUN : WALK);
+              log(a.id === JOURNALISTE_ID ? `${a.name} réunit les chefs pour son brief du matin` : `${a.name} rejoint la réunion des chefs`);
+            }
+          }
+          continue;
+        }
+        if (r.meeting) {
+          r.meeting = false; release(r.place, a.id);
+          const fixed = fixedPlace(a);
+          if (fixed) { if (instant) sit(a.id, fixed); else goTo(a.id, fixed, WALK); }
+          else {
+            r.busy = false;
+            const home = n > 0 ? undefined : freeHome(false, Math.floor(Math.random() * 97));
+            if (home) { claim(home.id, a.id); r.home = home.id; if (instant) sit(a.id, home); else goTo(a.id, home, BACK); }
+          }
+        }
         if (fixedPlace(a)) r.busy = n > 0; // déjà à son poste : seules ses copies bougent
         else if (n > 0 && !r.busy) {
           const desk = freeDesk(a, 1, a.id);
@@ -832,7 +863,12 @@ function Scene({ agents, team }: { agents: Agent[]; team: Team }) {
     for (const id of working) if (id && !m.has(id)) m.set(id, 1);
     return m;
   }, [busyNow, working]);
-  const { rt, ents, taken, events, deliver, note } = useLab(agents, vie, demand, loaded);
+  // le brief du matin : tant que le Journaliste tient sa réunion, tous les chefs sont autour de la table avec lui
+  const meeting = useMemo(() => {
+    const on = busyNow.some((w) => w.agent === JOURNALISTE_ID && w.step === 'réunion des chefs');
+    return new Set(on ? [JOURNALISTE_ID, ...agents.filter((a) => a.kind === 'chef').map((a) => a.id)] : []);
+  }, [busyNow, agents]);
+  const { rt, ents, taken, events, deliver, note } = useLab(agents, vie, demand, loaded, meeting);
   const doing = (id: string) => busyNow.find((w) => w.agent === id);
   const now = Date.now();
   const furniture = useMemo(() => [decor0(), decor1()] as const, []);

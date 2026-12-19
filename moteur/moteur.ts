@@ -575,13 +575,22 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
     let interviews: Interview[] = [];
     const doDaily = o.daily ?? !o.theme;
     if (doDaily) {
-      // 1. les interviews : il passe à chaque bureau, l'agent répond sans rien faire
-      const who = AGENTS.filter((a) => a.reply && a.running && !PAS_INTERVIEW.has(a.id));
-      actif.step(`interroge ${who.length} agents`);
+      // 1. la réunion des chefs : chaque chef raconte la journée d'hier de son équipe (ses agents, leurs échanges) ;
+      //    les agents sans chef répondent eux-mêmes. Personne ne fait rien, même si sa réponse contient un bloc d'action.
+      const chefs = AGENTS.filter((a) => a.kind === 'chef' && a.reply);
+      const led = new Set(chefs.map((c) => c.team));
+      const who = [...chefs, ...AGENTS.filter((a) => a.kind !== 'chef' && a.reply && a.running && !PAS_INTERVIEW.has(a.id) && (!a.team || !led.has(a.team)))];
+      actif.step('réunion des chefs');
       interviews = (await pool(who, 3, async (a) => {
-        const b = track({ agent: a.id, text: 'interview du Journaliste', step: 'répond au Journaliste' });
+        const b = track({ agent: a.id, text: 'réunion des chefs', step: 'raconte sa journée au Journaliste' });
         try {
-          const r = await reply({ agent: a.id, name: a.name, role: a.role, text: interviewAsk(yesterday), dry: true });
+          let text = interviewAsk(yesterday);
+          if (a.kind === 'chef') {
+            const team = AGENTS.filter((x) => x.team === a.team && x.id !== a.id), ids = new Set([a.id, ...team.map((x) => x.id)]);
+            const mine = asks.filter((k) => [k.chosen ?? k.agent, ...(k.also ?? [])].some((id) => id && ids.has(id)));
+            text += `\n\nC'est la réunion des chefs du matin : tu parles pour toute ton équipe (${team.map((x) => x.name).join(', ')}), pas seulement pour toi. Résume ce qu'elle a fait hier, ce qui coince et ce qui vient.\n\n## Les échanges de ton équipe hier\n${exchangesBetween(mine, names, yesterday, yesterday, 400)}`;
+          }
+          const r = await reply({ agent: a.id, name: a.name, role: a.role, text, dry: true });
           return { agent: a.id, name: a.name, text: r.text.slice(0, 2500), cost: r.cost ?? 0 };
         } catch (e) { log(`interview de ${a.name} : ${(e as Error).message}`); return null; } finally { b.done(); }
       })).filter((x): x is Interview & { cost: number } => !!x);
