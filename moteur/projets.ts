@@ -103,13 +103,23 @@ export function parseProjetActions(raw: string, projects: Set<string>, items: Ma
 }
 
 async function projets<T>(method: string, p: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${PROJETS_URL}${p}`, {
-    method, signal: AbortSignal.timeout(20_000),
-    headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok || /^\s*<!doctype html/i.test(text)) throw new Error(`Projets ${res.status}${res.ok ? ' (page de connexion ?)' : ''}`);
-  return JSON.parse(text) as T;
+  // Projets peut redémarrer (le Développeur vient de le mettre en ligne) : on réessaie pendant ~1 min avant d'abandonner
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`${PROJETS_URL}${p}`, {
+        method, signal: AbortSignal.timeout(20_000),
+        headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch (e) {
+      if (attempt < 5) { await new Promise((r) => setTimeout(r, 3_000 * (attempt + 1))); continue; }
+      throw new Error(`Projets injoignable : ${(e as Error).message}`);
+    }
+    if (res.status >= 502 && res.status <= 504 && attempt < 5) { await new Promise((r) => setTimeout(r, 3_000 * (attempt + 1))); continue; }
+    const text = await res.text();
+    if (!res.ok || /^\s*<!doctype html/i.test(text)) throw new Error(`Projets ${res.status}${res.ok ? ' (page de connexion ?)' : ''}`);
+    return JSON.parse(text) as T;
+  }
 }
 export const listProjets = () => projets<ProjetProject[]>('GET', '/api/projects');
 export const listItems = (q = 'status=open') => projets<ProjetItem[]>('GET', `/api/items?${q}`);
@@ -226,7 +236,7 @@ Une tâche qui touche une autre appli que ce dépôt, un accès ou un service ex
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
 Ne t'arrête pas parce que certaines sont déjà faites : signale-les, puis fais les autres.
 À la toute fin de ton compte rendu, une ligne pour CHAQUE tâche ci-dessus, sans en oublier, exactement sous l'une de ces formes :
-TACHE_FAITE: <id>
+TACHE_FAITE: <id> | <ce que tu as fait pour elle et son commit, en une ou deux phrases>
 TACHE_A_VERIFIER: <id> | <ce qui reste et tes questions pour Aymeric, en une ou deux phrases>
 TACHE_DEJA_FAITE: <id> | <hash du commit déjà sur main qui la fait>
 TACHE_PAS_FAITE: <id> | <pourquoi tu ne l'as pas faite cette fois, en une phrase>
@@ -234,14 +244,14 @@ TACHE_PAS_FAITE: <id> | <pourquoi tu ne l'as pas faite cette fois, en une phrase
 TACHE_DEJA_FAITE avec ce commit (elle passe à valider sans nouveau commit). TACHE_PAS_FAITE : elle repasse à faire.`;
 }
 
-export interface Report { done: string[]; check: { id: string; text: string }[]; already: { id: string; commit: string }[]; skipped: { id: string; text: string }[] }
+export interface Report { done: string[]; notes: Record<string, string>; check: { id: string; text: string }[]; already: { id: string; commit: string }[]; skipped: { id: string; text: string }[] }
 /** Ce que le Développeur dit avoir fait, parmi les tâches qu'on lui a données. */
 export function readReport(report: string, given: Set<string>): Report {
-  const out: Report = { done: [], check: [], already: [], skipped: [] };
+  const out: Report = { done: [], notes: {}, check: [], already: [], skipped: [] };
   const clean = (s: string) => s.trim().replace(/^\[|\]$/g, '');
-  for (const m of report.matchAll(/^\s*TACHE_FAITE\s*:\s*(.+)$/gim)) {
+  for (const m of report.matchAll(/^\s*TACHE_FAITE\s*:\s*([^|\n]+)(?:\|\s*(.+))?$/gim)) {
     const id = clean(m[1]!);
-    if (given.has(id) && !out.done.includes(id)) out.done.push(id);
+    if (given.has(id) && !out.done.includes(id)) { out.done.push(id); if (m[2]?.trim()) out.notes[id] = m[2].trim().slice(0, 2000); }
   }
   for (const m of report.matchAll(/^\s*TACHE_A_VERIFIER\s*:\s*([^|\n]+)\|\s*(.+)$/gim)) {
     const id = clean(m[1]!), text = m[2]!.trim();
@@ -263,21 +273,39 @@ export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER
 
 const patch = (id: string, body: unknown) => projets<ProjetItem>('PATCH', `/api/items/${encodeURIComponent(id)}`, body);
 /** Le Développeur les prend : « en cours ». */
-export async function startTasks(ids: string[]): Promise<void> {
-  for (const id of ids) await patch(id, { status: 'en_cours' }).catch(() => {});
+const comment = (id: string, author: string, text: string, status?: ProjetItem['status']) =>
+  projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(id)}/comments`, { author, text: text.slice(0, 20_000), ...(status ? { status } : {}) });
+/** Le Développeur les prend : « en cours », avec un commentaire qui dit quelle demande il traite. Rend les échecs. */
+export async function startTasks(ids: string[], author = 'Développeur', ask = ''): Promise<string[]> {
+  const failed: string[] = [];
+  for (const id of ids) {
+    await comment(id, author, `Je m'y mets${ask ? ` (demande : « ${ask.replace(/\s+/g, ' ').slice(0, 200)} »)` : ''}.`, 'en_cours')
+      .catch(() => patch(id, { status: 'en_cours' })).catch(() => failed.push(id));
+  }
+  return failed;
 }
 /** Le résultat : finies → « à valider » (Aymeric regarde, puis confirme), bloquées → « à vérifier » avec ses questions, pas touchées → « à faire ». */
-export async function settleTasks(r: Report, taken: string[], author: string): Promise<{ done: string[]; check: string[]; left: string[] }> {
-  const done: string[] = [], check: string[] = [], left: string[] = [];
-  for (const id of r.done) await patch(id, { status: 'a_valider' }).then((i) => done.push(i.title), () => {});
+/**
+ * Chaque tâche reçoit un commentaire qui dit ce qui a été fait (et le commit, la mise en ligne), pour qu'Aymeric vérifie.
+ * `extra` : la ligne commune ajoutée à chaque tâche finie (commits, Déployeur). Rien n'échoue en silence : `failed` liste
+ * les tâches que Projets n'a pas pu mettre à jour.
+ */
+export async function settleTasks(r: Report, taken: string[], author: string, extra = ''): Promise<{ done: string[]; check: string[]; left: string[]; failed: string[] }> {
+  const done: string[] = [], check: string[] = [], left: string[] = [], failed: string[] = [];
+  const tail = extra ? `\n\n${extra}` : '';
+  for (const id of r.done) {
+    const old = r.already.find((a) => a.id === id);
+    const text = r.notes[id] ? `Fait : ${r.notes[id]}` : old ? `Déjà faite par le commit ${old.commit}, vérifié sur main.` : 'Fait.';
+    await comment(id, author, `${text}${old ? '' : tail}\n\nÀ toi de regarder, puis de la passer en fait.`, 'a_valider').then((i) => done.push(i.title), () => failed.push(id));
+  }
   for (const c of r.check) {
-    await projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(c.id)}/comments`, { author, text: c.text, status: 'a_verifier' }).then((i) => check.push(i.title), () => {});
+    await comment(c.id, author, c.text, 'a_verifier').then((i) => check.push(i.title), () => failed.push(c.id));
   }
   // pas faites : à faire, avec la raison donnée, ou « sans compte rendu » s'il n'en a rien dit
   for (const id of taken) {
     if (r.done.includes(id) || r.check.some((c) => c.id === id)) continue;
     const why = r.skipped.find((x) => x.id === id)?.text ?? 'sans compte rendu du Développeur';
-    await patch(id, { status: 'a_faire' }).then((i) => left.push(`${i.title} (${why})`), () => {});
+    await comment(id, author, `Pas faite cette fois : ${why}.`, 'a_faire').then((i) => left.push(`${i.title} (${why})`), () => failed.push(id));
   }
-  return { done, check, left };
+  return { done, check, left, failed };
 }

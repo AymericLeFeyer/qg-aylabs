@@ -691,7 +691,8 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   void (async () => {
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
     if (backlog) {
-      await startTasks(backlog.tasks.map((t) => t.id));
+      const notStarted = await startTasks(backlog.tasks.map((t) => t.id), String(name), String(text));
+      if (notStarted.length) await step('chef-projet', `Projets injoignable : ${notStarted.length} tâche(s) pas passée(s) en cours`);
       await step('chef-projet', `donne au Développeur ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
     }
     const out = await develop({ claude: claudeBin(), hook: path.join(ROOT, 'moteur/guards/dev-guard.py'), cache: CACHE, step, log },
@@ -705,11 +706,16 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       if (!out.commits.length) report.done = [];
       // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
       for (const a of report.already) if (await commitExists(path.join(GIT, repo), a.commit) && !report.done.includes(a.id)) report.done.push(a.id);
-      const { done: ticked, check, left } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name));
+      const shippedLine = out.commits.length ? `Commits : ${out.commits.map((c) => c.split(' ')[0]).join(', ')} · ${out.shipped === 'ok' ? 'mis en ligne (pipeline verte, Dockhand)' : out.shipped === 'ko' ? 'mise en ligne ratée' : 'pas mis en ligne'}.` : '';
+      const { done: ticked, check, left, failed } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name), shippedLine);
       out.text = stripReport(out.text);
       if (ticked.length) out.text += `\n\nÀ valider dans Projets (regarde, puis passe-les en fait) : ${ticked.join(' · ')}.`;
       if (check.length) out.text += `\n\nÀ vérifier dans Projets (ses questions t’y attendent) : ${check.join(' · ')}.`;
       if (left.length) out.text += `\n\nPas faites, elles repassent à faire : ${left.join(' · ')}.`;
+      if (failed.length) {
+        out.text += `\n\n⚠️ Projets n’a pas pu être mis à jour pour ${failed.length} tâche(s) : elles restent « en cours », à passer à la main.`;
+        await step('chef-projet', `Projets injoignable : ${failed.length} tâche(s) pas mise(s) à jour`);
+      }
       if (ticked.length || check.length) await step('chef-projet', [ticked.length && `${ticked.length} à valider`, check.length && `${check.length} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
     }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';
