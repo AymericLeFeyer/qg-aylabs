@@ -701,11 +701,11 @@ ${tasksBrief(backlog)}` : String(text), history, model: MODELS[agent.llm] ?? 'cl
       if (!out.commits.length) report.done = [];
       // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
       for (const a of report.already) if (await commitExists(path.join(GIT, repo), a.commit) && !report.done.includes(a.id)) report.done.push(a.id);
-      const { done: ticked, check } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name));
+      const { done: ticked, check, left } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name));
       out.text = stripReport(out.text);
       if (ticked.length) out.text += `\n\nÀ valider dans Projets (regarde, puis passe-les en fait) : ${ticked.join(' · ')}.`;
       if (check.length) out.text += `\n\nÀ vérifier dans Projets (ses questions t’y attendent) : ${check.join(' · ')}.`;
-      if (!ticked.length && !check.length) out.text += '\n\nRien de coché dans Projets : les tâches repassent à faire.';
+      if (left.length) out.text += `\n\nPas faites, elles repassent à faire : ${left.join(' · ')}.`;
       if (ticked.length || check.length) await step('chef-projet', [ticked.length && `${ticked.length} à valider`, check.length && `${check.length} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
     }
     const done = out.shipped === 'ok' ? 'terminé, en ligne' : out.commits.length ? 'terminé, pas mis en ligne' : 'terminé, rien de changé';

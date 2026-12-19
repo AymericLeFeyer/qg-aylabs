@@ -224,18 +224,20 @@ ${lines.join('\n') || '(aucune)'}
 ${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : `C'est le chantier du projet « ${p.project.name} » : toutes ses stories ouvertes, story après story, une tâche à la fois, avec un commit par tâche (si la demande ne vise qu’un thème, seulement les tâches de ce thème).`}
 Une tâche qui touche une autre appli que ce dépôt, un accès ou un service extérieur : fais ce qui est possible ici, puis mets-la à vérifier avec tes questions.
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
-À la toute fin de ton compte rendu, une ligne par tâche prise, exactement sous l'une de ces formes :
+Ne t'arrête pas parce que certaines sont déjà faites : signale-les, puis fais les autres.
+À la toute fin de ton compte rendu, une ligne pour CHAQUE tâche ci-dessus, sans en oublier, exactement sous l'une de ces formes :
 TACHE_FAITE: <id>
 TACHE_A_VERIFIER: <id> | <ce qui reste et tes questions pour Aymeric, en une ou deux phrases>
 TACHE_DEJA_FAITE: <id> | <hash du commit déjà sur main qui la fait>
+TACHE_PAS_FAITE: <id> | <pourquoi tu ne l'as pas faite cette fois, en une phrase>
 (id = celui entre crochets ci-dessus). Une tâche déjà faite par un commit précédent : vérifie-le dans le code, puis la ligne
-TACHE_DEJA_FAITE avec ce commit (elle passe à valider sans nouveau commit). Une tâche que tu n'as pas touchée : pas de ligne.`;
+TACHE_DEJA_FAITE avec ce commit (elle passe à valider sans nouveau commit). TACHE_PAS_FAITE : elle repasse à faire.`;
 }
 
-export interface Report { done: string[]; check: { id: string; text: string }[]; already: { id: string; commit: string }[] }
+export interface Report { done: string[]; check: { id: string; text: string }[]; already: { id: string; commit: string }[]; skipped: { id: string; text: string }[] }
 /** Ce que le Développeur dit avoir fait, parmi les tâches qu'on lui a données. */
 export function readReport(report: string, given: Set<string>): Report {
-  const out: Report = { done: [], check: [], already: [] };
+  const out: Report = { done: [], check: [], already: [], skipped: [] };
   const clean = (s: string) => s.trim().replace(/^\[|\]$/g, '');
   for (const m of report.matchAll(/^\s*TACHE_FAITE\s*:\s*(.+)$/gim)) {
     const id = clean(m[1]!);
@@ -250,10 +252,14 @@ export function readReport(report: string, given: Set<string>): Report {
     const id = clean(m[1]!);
     if (given.has(id) && !taken(id)) out.already.push({ id, commit: m[2]!.toLowerCase() });
   }
+  for (const m of report.matchAll(/^\s*TACHE_PAS_FAITE\s*:\s*([^|\n]+)\|\s*(.+)$/gim)) {
+    const id = clean(m[1]!), text = m[2]!.trim();
+    if (given.has(id) && text && !taken(id) && !out.skipped.some((x) => x.id === id)) out.skipped.push({ id, text: text.slice(0, 300) });
+  }
   return out;
 }
 /** Le compte rendu, sans ces lignes. */
-export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER|DEJA_FAITE)\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+export const stripReport = (s: string) => s.replace(/^\s*TACHE_(FAITE|A_VERIFIER|DEJA_FAITE|PAS_FAITE)\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 
 const patch = (id: string, body: unknown) => projets<ProjetItem>('PATCH', `/api/items/${encodeURIComponent(id)}`, body);
 /** Le Développeur les prend : « en cours ». */
@@ -261,12 +267,17 @@ export async function startTasks(ids: string[]): Promise<void> {
   for (const id of ids) await patch(id, { status: 'en_cours' }).catch(() => {});
 }
 /** Le résultat : finies → « à valider » (Aymeric regarde, puis confirme), bloquées → « à vérifier » avec ses questions, pas touchées → « à faire ». */
-export async function settleTasks(r: Report, taken: string[], author: string): Promise<{ done: string[]; check: string[] }> {
-  const done: string[] = [], check: string[] = [];
+export async function settleTasks(r: Report, taken: string[], author: string): Promise<{ done: string[]; check: string[]; left: string[] }> {
+  const done: string[] = [], check: string[] = [], left: string[] = [];
   for (const id of r.done) await patch(id, { status: 'a_valider' }).then((i) => done.push(i.title), () => {});
   for (const c of r.check) {
     await projets<ProjetItem>('POST', `/api/items/${encodeURIComponent(c.id)}/comments`, { author, text: c.text, status: 'a_verifier' }).then((i) => check.push(i.title), () => {});
   }
-  for (const id of taken) if (!r.done.includes(id) && !r.check.some((c) => c.id === id)) await patch(id, { status: 'a_faire' }).catch(() => {});
-  return { done, check };
+  // pas faites : à faire, avec la raison donnée, ou « sans compte rendu » s'il n'en a rien dit
+  for (const id of taken) {
+    if (r.done.includes(id) || r.check.some((c) => c.id === id)) continue;
+    const why = r.skipped.find((x) => x.id === id)?.text ?? 'sans compte rendu du Développeur';
+    await patch(id, { status: 'a_faire' }).then((i) => left.push(`${i.title} (${why})`), () => {});
+  }
+  return { done, check, left };
 }
