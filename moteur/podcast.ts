@@ -394,6 +394,8 @@ export interface PodcastDeps {
   work: string;
   log: (m: string) => void;
   step?: (m: string) => void;
+  /** un autre agent prend une étape (l'Interprète les voix, l'Animateur le montage) : il travaille dans le labo, rendre la fonction de fin */
+  phase?: (agent: string, step: string) => () => void;
 }
 
 export async function makePodcast(e: { date: string; title: string; summary: string; body: string; interviews: { agent: string; name: string; text: string; summary?: string }[] },
@@ -419,7 +421,8 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const parsed = parseScriptFull(out.text, new Set(table.map((c) => c.agent)), new Set(feedback.map((f) => f.id)));
   const script = parsed.segments;
   // 2. les voix
-  d.step?.('enregistre les voix');
+  d.step?.('l’Interprète enregistre les voix');
+  const finVoix = d.phase?.('interprete', 'enregistre les voix du daily (Piper)');
   const health = await fetch(`${PIPER_URL}/health`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
   if (!health?.ok) throw new Error(`la voix (Piper, ${PIPER_URL}) ne répond pas : la relancer dans Mac admin`);
   const voices = loadVoices(table.map((c) => c.agent), parsed.voices);
@@ -434,6 +437,7 @@ export async function makePodcast(e: { date: string; title: string; summary: str
     spokenAll.push({ agent: s.agent, lines, seconds, seg: s });
   }
   // 3. 5 minutes au plus : les dernières prises de parole sautent (le plus important est dit en premier)
+  finVoix?.();
   const { kept, dropped } = fitToDuration(spokenAll, MAX_SECONDS, INTRO_S + OUTRO_S + 0.4);
   if (dropped.length) d.log(`podcast : ${dropped.length} prise(s) de parole coupée(s) pour tenir en 5 min`);
   const { audio, turns, voiced } = assemble(kept);
@@ -443,7 +447,9 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   // les images du décor du labo (la photo du grand chef, le logo), servies à la racine comme dans le QG
   for (const f of ['aymeric.jpg', 'aylabs-logo.svg']) { const src = path.join(d.repo, 'web', 'public', f); if (fs.existsSync(src)) fs.copyFileSync(src, path.join(d.work, 'public', f)); }
   const totalFrames = Math.ceil((capped.length / RATE) * FPS);
-  const cast = table.filter((c) => kept.some((t) => t.agent === c.agent));
+  // à la table aussi, sans parler : l'Interprète (il a fait les voix) et l'Animateur (il monte la vidéo)
+  const crew = ['interprete', 'animations'].map((id) => byId.get(id)).filter((c): c is CastInfo => !!c);
+  const cast = [...table.filter((c) => kept.some((t) => t.agent === c.agent)), ...crew.filter((c) => !table.some((t) => t.agent === c.agent))];
   const props = { date: e.date, dateLabel, title: e.title, audio: 'podcast.wav', fps: FPS, totalFrames, envelope: envelope(capped, voiced),
     cast: cast.map(({ agent, name, role, color, look }) => ({ agent, name, role, color, ...(look ? { look } : {}) })),
     jour,
@@ -453,12 +459,14 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const propsFile = path.join(d.work, 'props.json');
   fs.writeFileSync(propsFile, JSON.stringify(props));
   // 4. la vidéo
-  d.step?.('monte la vidéo');
+  d.step?.('l’Animateur monte la vidéo');
+  const finMontage = d.phase?.('animations', 'monte la vidéo du daily (Remotion)');
   const dir = path.join(d.repo, 'podcast');
   if (!fs.existsSync(path.join(dir, 'node_modules', '.bin', 'remotion'))) await run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: dir, timeout: 10 * 60_000 });
   const mp4 = path.join(d.work, 'podcast.mp4');
   await run(path.join(dir, 'node_modules', '.bin', 'remotion'), ['render', 'src/index.ts', 'Podcast', mp4, `--props=${propsFile}`, `--public-dir=${path.join(d.work, 'public')}`,
     '--codec=h264', '--crf=24', '--audio-codec=aac', '--log=error'], { cwd: dir, timeout: 30 * 60_000, maxBuffer: 20 * 1024 * 1024 });
+  finMontage?.();
   // 5. dans News (qui remplace l'ancienne), puis on ne garde rien sur le Mac
   d.step?.('envoie la vidéo dans News');
   const seconds = Math.round((capped.length / RATE) * 10) / 10;

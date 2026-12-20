@@ -87,6 +87,7 @@ export const TOOLS: Tool[] = [
   { id: 'mac-admin', name: 'Mac admin', what: 'services natifs du Mac (launchd)', where: 'mac', probe: { host: 'mac', port: 8090 }, repo: 'mac-admin', mcp: 'non' },
   { id: 'ollama', name: 'Ollama', what: 'modèles IA locaux', where: 'mac', probe: { host: 'mac', port: 11434 }, mcp: 'non' },
   { id: 'whisper', name: 'Whisper', what: 'transcription locale (whisper.cpp, API au format OpenAI)', where: 'mac', probe: { host: 'mac', port: 8000 }, mcp: 'non' },
+  { id: 'piper', name: 'Piper', what: 'synthèse vocale locale (voix françaises, une par agent)', where: 'mac', probe: { host: 'mac', port: 8010 }, mcp: 'non' },
   { id: 'ayko', name: 'Ayko Core', what: 'assistant vocal : réveil, transcription, synthèse, Ollama + MCP', where: 'ailleurs', repo: 'ayko', mcp: 'non' },
   { id: 'searxng', name: 'SearXNG', what: 'recherche web sans pistage', where: 'mac', probe: { host: 'mac', port: 8888 }, mcp: 'non' },
   { id: 'davinci', name: 'DaVinci Resolve', what: 'montage des vidéos (API Python)', where: 'mac', mcp: 'non' },
@@ -119,8 +120,8 @@ export const LLMS: Llm[] = [
     strength: 'Génère les images : les miniatures des vidéos.', note: 'Seul OpenAI génère des images : la tâche Miniatures ne peut pas passer chez Anthropic.' },
   { id: 'whisper', name: 'Whisper large-v3-turbo', short: 'Whisper', vendor: 'OpenAI (libre)', where: 'local', runs: 'Mac mini (whisper.cpp, puce graphique)', color: '#38bdf8', model: 'large-v3-turbo',
     strength: 'Transforme la voix en texte, sans rien envoyer hors de la maison.' },
-  { id: 'voix', name: 'Synthèse vocale', short: 'Voix', vendor: 'à choisir', where: 'local', runs: 'Mac mini', color: '#f472b6', model: 'à choisir',
-    strength: 'Transforme le texte en voix.', note: 'Pas encore installée : Piper ou Kokoro tournent bien en local sur le Mac.' },
+  { id: 'voix', name: 'Piper (synthèse vocale)', short: 'Piper', vendor: 'Piper (libre)', where: 'local', runs: 'Mac mini (service fr.aylabs.piper, port 8010)', color: '#f472b6', model: 'voix françaises siwis, tom, upmc, gilles',
+    strength: 'Transforme le texte en voix, sur le Mac, rien ne sort de la maison.', note: 'Une voix par agent (voix.json) ; sert au podcast du daily.' },
   { id: 'local', name: 'IA locale', short: 'Local', vendor: 'Ollama', where: 'local', runs: 'Mac mini (Ollama), rien ne sort de la maison', color: '#7bd88f', model: 'à choisir',
     strength: 'Gratuite et privée : les données restent à la maison.', note: 'Aucun modèle installé dans Ollama sur le Mac pour l’instant.' },
 ];
@@ -179,8 +180,8 @@ export const AGENTS: AgentDef[] = [
       { tool: 'remotion', access: 'ecriture', via: 'fichiers' },
       { tool: 'nas', access: 'lecture', via: 'fichiers' },
     ],
-    memory: REMOTION, today: 'Montage Studio, après le dérush validé : propose les animations, tu coches, il les fabrique en preset Tech.', running: 'session',
-    with: ['montage'],
+    memory: REMOTION, today: 'Montage Studio, après le dérush validé : propose les animations, tu coches, il les fabrique en preset Tech. Chaque matin, il monte aussi la vidéo du daily (Remotion) et assiste à la réunion sans parler.', running: 'session',
+    with: ['montage', 'journaliste', 'interprete'],
   },
   {
     id: 'chef-video', name: 'Chef vidéo', role: 'Mène chaque vidéo au bout', kind: 'chef', team: 'video', color: '#f0782f',
@@ -418,10 +419,13 @@ export const AGENTS: AgentDef[] = [
     id: 'interprete', name: 'Interprète', role: 'Le texte en voix', kind: 'agent', team: 'infra', color: '#f472b6',
     look: { hat: { kind: 'beret', color: '#be185d' }, shirt: { color: '#1f2937', motif: 'coeur', motifColor: '#f472b6' }, neck: { kind: 'noeud-pap', color: '#f472b6' }, shoes: '#be185d' },
     llm: 'voix', internet: false,
-    mission: 'Donne une voix à Ayko et aux agents : lit les réponses à voix haute.',
-    grants: [{ tool: 'ayko', access: 'ecriture', via: 'a-faire', note: 'emplacement « tts » d’Ayko, encore factice' }],
-    today: 'À faire : choisir et installer une voix locale, puis la brancher dans Ayko.',
-    with: ['ayko'],
+    mission: 'Donne une voix aux agents : chaque matin, il enregistre le daily (une voix Piper par agent, phrase par phrase) avant que l’Animateur le monte ; demain, il lira aussi les réponses d’Ayko.',
+    grants: [
+      { tool: 'piper', access: 'ecriture', via: 'api', note: 'service Piper du Mac (port 8010), géré par Mac admin' },
+      { tool: 'ayko', access: 'ecriture', via: 'a-faire', note: 'emplacement « tts » d’Ayko, encore factice' },
+    ],
+    today: 'Piper tourne sur le Mac (port 8010) : il enregistre les voix du daily, et il est assis à la réunion.', running: 'autonome',
+    with: ['journaliste', 'animations', 'ayko'],
   },
 
   // ─── Rôles proposés : à brancher plus tard (ils dorment dans le labo) ───

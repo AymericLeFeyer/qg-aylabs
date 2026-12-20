@@ -63,7 +63,7 @@ export function Acces() {
                 <td className="sticky left-0 z-10 bg-panel px-3 py-1.5">
                   <Link to={`/agents/${a.id}`} className="flex items-center gap-2 whitespace-nowrap">
                     <Avatar agent={a} size={24} />
-                    <span className="font-medium text-text">{a.name}</span>
+                    <span className="flex flex-col leading-tight"><span className="font-medium text-text">{a.name}</span>{a.name !== a.defaultName && <span className="text-[11px] text-faint">{a.defaultName}</span>}</span>
                     <span className="text-xs text-faint">{a.role}</span>
                   </Link>
                 </td>

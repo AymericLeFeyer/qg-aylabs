@@ -739,6 +739,7 @@ async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' 
   podcastBusy = true;
   const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
   const actif = track({ agent: JOURNALISTE, text: 'podcast du daily', step: 'prépare le podcast' });
+  const phases: { done(): void }[] = [];
   const log = (m: string) => console.log(`${new Date().toISOString()} Journaliste (podcast) : ${m}`);
   try {
     if (!ed) {
@@ -752,6 +753,8 @@ async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' 
     const team: CastInfo[] = agents.map((a) => ({ agent: a.id, name: a.name, role: a.role, color: a.color, look: a.look }));
     const r = await makePodcast(ed, team, frDate(ed.date, true), frDate(ed.date, false), {
       repo: ROOT, work: path.join(CACHE, 'podcast'), log, step: (m) => actif.step(m),
+      // l'Interprète (les voix) et l'Animateur (le montage) travaillent eux aussi, sous leur nom, dans le labo
+      phase: (agent, step) => { const t = track({ agent, text: 'podcast du daily', step }); phases.push(t); return () => t.done(); },
       feedback: () => news<Feedback[]>('GET', '/api/agent/podcast/feedback'),
       jour: () => podcastJour(ed!.date),
       // les vidéos de la veille de la nuit : analysées dans les 24 h avant le podcast
@@ -779,7 +782,7 @@ async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' 
     log((e as Error).message);
     if (telegram) void telegram.notify(`Le podcast du daily n’a pas pu sortir : ${(e as Error).message}`, JOURNALISTE);
     throw e;
-  } finally { actif.done(); podcastBusy = false; }
+  } finally { actif.done(); for (const t of phases) t.done(); podcastBusy = false; }
 }
 
 /** Le dossier du jour, selon son type. */

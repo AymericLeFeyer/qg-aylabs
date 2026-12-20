@@ -756,6 +756,10 @@ function Bot({ agent, r, at, onOpen, onHover, working, doing, copies = 0, copy =
         <rect width={tagW} height="15" rx="7.5" style={{ fill: agent.color }} opacity={r.mood === 'sleep' ? 0.6 : 1} />
         <Icon x={5} y={2.5} width={10} height={10} color="#0b1220" strokeWidth={2.6} />
         <text x="19" y="11" fontSize="9.5" fontWeight="700" style={{ fill: '#0b1220', fontFamily: 'var(--font-body)' }}>{label}</text>
+        {/* renommé : son nom d'origine en petit, juste au-dessus */}
+        {!crew && agent.name !== agent.defaultName && (
+          <text x={tagW / 2} y="-2.5" textAnchor="middle" fontSize="7.5" fontWeight="600" stroke="rgba(11,18,32,0.75)" strokeWidth="2.4" paintOrder="stroke" style={{ fill: '#e8f6ff', fontFamily: 'var(--font-body)' }}>{agent.defaultName}</text>
+        )}
         {/* un équipier du Tech lead : DEV ou TEST, comme le « ×2 » des copies */}
         {badge && (
           <g transform={`translate(${tagW - 6} -7)`}>
@@ -818,6 +822,7 @@ function BotTip({ agent, el, doing, crew }: { agent: Agent; el: Element; doing?:
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full" style={{ background: agent.color }}><Icon size={15} color="#0b1220" strokeWidth={2.4} /></span>
         <div className="min-w-0 flex-1">
           <div className="overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold text-text">{crew ? crewName(crew) : agent.name}</div>
+          {!crew && agent.name !== agent.defaultName && <div className="overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-faint">{agent.defaultName}</div>}
           <div className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted">{crew ? `Équipe de ${agent.name}` : agent.role}</div>
         </div>
         <StateChip state={agent.state} />
@@ -949,7 +954,7 @@ function LabAnswer({ ask, agent, byId, working, onGo }: { ask: Ask; agent?: Agen
           <div key={x.agent} className="flex items-start gap-2.5">
             <Avatar agent={a} size={30} />
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold" style={{ color: a.color }}>{a.name}</div>
+              <div className="text-xs font-semibold" style={{ color: a.color }}>{a.name}{a.name !== a.defaultName && <span className="ml-1.5 font-normal text-faint">{a.defaultName}</span>}</div>
               <p className="whitespace-pre-line text-sm leading-relaxed text-text">{plain(x.text)}</p>
             </div>
           </div>
@@ -966,7 +971,7 @@ function LabAnswer({ ask, agent, byId, working, onGo }: { ask: Ask; agent?: Agen
           <div className="flex items-start gap-2.5">
             <Avatar agent={agent} size={30} />
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold" style={{ color: agent.color }}>{agent.name}</div>
+              <div className="text-xs font-semibold" style={{ color: agent.color }}>{agent.name}{agent.name !== agent.defaultName && <span className="ml-1.5 font-normal text-faint">{agent.defaultName}</span>}</div>
               {working ? <p className="flex items-center gap-1.5 text-sm text-muted"><Loader2 size={13} className="animate-spin" /> Il s’en occupe…</p>
                 : ask.answer ? <><p className="whitespace-pre-line text-sm leading-relaxed text-text">{plain(ask.answer)}</p>{ask.steps?.length ? <div className="mt-2 border-t border-line pt-2"><Steps ask={ask} byId={byId} /></div> : null}</>
                 : ask.status === 'launched' ? <p className="text-sm text-muted">Session lancée : reprends-la dans l’appli Claude.</p>

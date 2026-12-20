@@ -106,6 +106,7 @@ function Sheet({ agent, team }: { agent: Agent; team: Team }) {
         <div className="min-w-0 flex-1">
           <div className="label !text-hud/80">{agent.role}</div>
           <h1 className="truncate text-2xl font-semibold text-text md:text-3xl">{agent.name}</h1>
+          {agent.name !== agent.defaultName && <div className="truncate text-sm text-faint">{agent.defaultName}</div>}
           {agent.phrase && <p className="mt-1 text-sm italic text-muted">« {agent.phrase} »</p>}
         </div>
         <div className="flex items-center gap-2">

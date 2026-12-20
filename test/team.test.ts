@@ -66,7 +66,7 @@ test('checkTeam repère un outil inconnu et une boucle', () => {
 test('état : ce qui tourne l’emporte, sinon un branchement à faire rend l’agent « à outiller »', () => {
   const base = AGENTS.find((a) => a.id === 'archiviste')!;
   assert.equal(stateOf(base), 'autonome');
-  assert.equal(stateOf(AGENTS.find((a) => a.id === 'interprete')!), 'a-outiller');
+  assert.equal(stateOf(AGENTS.find((a) => a.id === 'interprete')!), 'autonome');
   const { running: _r, ...proposed } = base;
   assert.equal(stateOf(proposed), 'a-brancher');
   assert.equal(stateOf({ ...proposed, grants: [{ tool: 'mealie', access: 'ecriture', via: 'a-faire' }] }), 'a-outiller');
