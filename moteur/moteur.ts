@@ -752,6 +752,10 @@ async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' 
       repo: ROOT, work: path.join(CACHE, 'podcast'), log, step: (m) => actif.step(m),
       feedback: () => news<Feedback[]>('GET', '/api/agent/podcast/feedback'),
       jour: () => podcastJour(ed!.date),
+      // les vidéos de la veille de la nuit : analysées dans les 24 h avant le podcast
+      videos: async () => (await news<VideoPlan>('GET', '/api/agent/videos/plan')).recent
+        .filter((v) => v.analyzedAt && Date.now() - Date.parse(v.analyzedAt) < 24 * 3_600_000)
+        .map((v) => ({ title: v.title, channel: v.channel, summary: v.summary ?? '', takeaways: v.takeaways, views: v.stats?.views ?? null, subscribers: v.stats?.subscribers ?? null })),
       write: (system, prompt) => runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system, prompt }, 10 * 60_000),
       upload: async (file, meta) => {
         const token = process.env.NEWS_TOKEN || '';

@@ -145,8 +145,10 @@ export interface CastInfo { agent: string; name: string; role: string; color: st
 export const PODCAST_SYSTEM = `Tu es le Journaliste du QG AyLabs, l'équipe d'agents IA d'Aymeric. Tu animes le DAILY en podcast vidéo : une réunion debout où chaque chef donne son récap à tour de rôle, comme dans une équipe. Le texte sera lu par une voix de synthèse, mot pour mot.
 Tu écris le script à partir de l'édition du jour de News et des interviews des chefs.
 Déroulé :
+Tu es le CHEF du daily : tu le mènes et tu coordonnes, tu passes la parole, tu relances, tu fais les liens entre les équipes. Glisse quelques touches d'humour (une ou deux petites blagues légères, jamais aux dépens de l'info).
 1. Toi (agent "journaliste") : bonjour Aymeric, la date, puis L'ESSENTIEL tout de suite (les 2 ou 3 points vraiment importants, le plus important d'abord). 40 à 70 mots.
 2. Le point du jour, juste après (seulement ce qui existe dans « Le point du jour », rien d'inventé) : une prise de parole "rubrique": "meteo" par celui qui a la météo (15 à 35 mots, ce qu'il faut prévoir : parapluie, manteau), une "rubrique": "taches" par celui qui a la journée (les rendez-vous et les tâches du jour, 20 à 50 mots, sans tout lire si la liste est longue), une "rubrique": "anniversaires" s'il y en a dans les 7 jours (10 à 30 mots, celui d'aujourd'hui en premier). Pas de rubrique sans données.
+2 bis. Si « Les vidéos regardées cette nuit » n'est pas vide : toi, un récap de ta veille vidéo (20 à 60 mots) : combien de vidéos, la plus marquante et pourquoi elle marche, la leçon pour AyLabs. Rien d'inventé.
 3. Les chefs, un par prise de parole, du plus important au moins important : chacun parle à la première personne pour son équipe (« de mon côté », « le Sysadmin a vu… »), 35 à 90 mots, des faits, des chiffres, ce qu'Aymeric doit décider. Un chef sans rien d'important ne parle pas : tu le résumes d'une phrase dans ta conclusion. Tu peux passer la parole par une relance très courte (ta prise de parole, 12 mots au plus), sans en abuser.
 4. Toi pour conclure : ce qu'il faut surveiller ou décider aujourd'hui, en 15 à 35 mots, puis « À demain ».
 Au total 650 mots au plus (moins de 5 minutes). Le plus important est toujours dit en premier : la fin peut être coupée.
@@ -164,9 +166,11 @@ UNIQUEMENT un bloc \`\`\`podcast contenant un JSON valide :
 - "voices" : seulement si un retour demande de changer la voix d'un agent (sinon {}), avec un id de la liste des voix.
 - "unhandled" : vide si tu as tout appliqué.`;
 
+export interface NightVideo { title: string; channel: string; summary: string; takeaways: string[]; views?: number | null; subscribers?: number | null }
+
 export interface Feedback { id: string; text: string; t: number | null; podcastDate: string | null; appliedIn: string | null }
 
-export function podcastPrompt(e: { date: string; title: string; summary: string; body: string; interviews: { agent: string; name: string; text: string; summary?: string }[] }, cast: CastInfo[], dateLong: string, feedback: Feedback[] = [], voices: Record<string, string> = {}, jour?: Jour, hosts?: Record<Rubrique, string>): string {
+export function podcastPrompt(e: { date: string; title: string; summary: string; body: string; interviews: { agent: string; name: string; text: string; summary?: string }[] }, cast: CastInfo[], dateLong: string, feedback: Feedback[] = [], voices: Record<string, string> = {}, jour?: Jour, hosts?: Record<Rubrique, string>, videos: NightVideo[] = []): string {
   const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
   return `Le daily du ${dateLong} (${e.date}).
 
@@ -183,6 +187,9 @@ ${cast.map((c) => `- ${c.agent} : ${c.name}, ${c.role}`).join('\n')}
 ## Le point du jour
 ${jour ? jourText(jour) : 'Rien.'}
 ${hosts ? `Qui le présente : météo = ${hosts.meteo}, journée (rendez-vous et tâches) = ${hosts.taches}, anniversaires = ${hosts.anniversaires}.` : ''}
+
+## Les vidéos regardées cette nuit (ta veille vidéo)
+${videos.map((v) => `- « ${v.title} » (${v.channel}${v.views != null ? `, ${v.views} vues` : ''}${v.subscribers != null ? `, ${v.subscribers} abonnés` : ''}) : ${v.summary}${v.takeaways.length ? ` Leçons : ${v.takeaways.slice(0, 2).join(' / ')}` : ''}`).join('\n') || 'Aucune.'}
 
 ## L'édition du jour : ${e.title}
 ${e.summary}
@@ -381,6 +388,8 @@ export interface PodcastDeps {
   feedback?: () => Promise<Feedback[]>;
   /** le point du jour : météo, rendez-vous et tâches, anniversaires (rien si les sources ne répondent pas) */
   jour?: () => Promise<Jour>;
+  /** les vidéos analysées pendant la nuit (vide si News ne répond pas) */
+  videos?: () => Promise<NightVideo[]>;
   repo: string;
   work: string;
   log: (m: string) => void;
@@ -405,7 +414,8 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const feedback = d.feedback ? await d.feedback().catch((err: Error) => { d.log(`retours illisibles : ${err.message}`); return []; }) : [];
   let current: Record<string, string> = {};
   try { current = JSON.parse(fs.readFileSync(VOICES_FILE, 'utf8')) as Record<string, string>; } catch { /* première fois */ }
-  const out = await d.write(PODCAST_SYSTEM, podcastPrompt(e, table, dateLong, feedback, current, jour, hosts));
+  const videos = d.videos ? await d.videos().catch((err: Error) => { d.log(`vidéos de la nuit illisibles : ${err.message}`); return []; }) : [];
+  const out = await d.write(PODCAST_SYSTEM, podcastPrompt(e, table, dateLong, feedback, current, jour, hosts, videos));
   const parsed = parseScriptFull(out.text, new Set(table.map((c) => c.agent)), new Set(feedback.map((f) => f.id)));
   const script = parsed.segments;
   // 2. les voix

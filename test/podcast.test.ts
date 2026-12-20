@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RATE, FPS, VOICES, assemble, assignVoices, cleanForSpeech, envelope, fitToDuration, jourFrom, jourText, parseMeteo, parseScript, parseScriptFull, placeCards, sentences, toWav } from '../moteur/podcast.ts';
+import { RATE, FPS, VOICES, assemble, assignVoices, cleanForSpeech, envelope, fitToDuration, jourFrom, jourText, parseMeteo, podcastPrompt, PODCAST_SYSTEM, parseScript, parseScriptFull, placeCards, sentences, toWav } from '../moteur/podcast.ts';
 
 test('podcast : une voix par agent, retenue d’une édition à l’autre', () => {
   const first = assignVoices(['chef-tech', 'journaliste', 'chef-projet'], {});
@@ -106,4 +106,13 @@ test('le script garde titres, encarts et rubriques', () => {
   assert.equal(segments[0]!.title, 'Bonjour !');
   assert.equal(segments[1]!.rubrique, 'meteo');
   assert.deepEqual(segments[2]!.cards, [{ quand: 'casse', big: '3 nuits', label: 'en échec', tone: 'alert' }]);
+});
+
+test('podcastPrompt : les vidéos de la nuit pour le récap du Journaliste', () => {
+  const e = { date: '2026-12-21', title: 'T', summary: 'S', body: 'B', interviews: [] };
+  const cast = [{ agent: 'journaliste', name: 'Journaliste', role: 'journaliste', color: '#fff' }];
+  const p = podcastPrompt(e, cast, 'lundi 21 décembre', [], {}, undefined, undefined, [{ title: 'Ma maison HA', channel: 'SmartHome', summary: 'Un tour.', takeaways: ['Accroche forte'], views: 120000, subscribers: 30000 }]);
+  assert.match(p, /« Ma maison HA » \(SmartHome, 120000 vues, 30000 abonnés\) : Un tour\. Leçons : Accroche forte/);
+  assert.match(podcastPrompt(e, cast, 'lundi'), /cette nuit \(ta veille vidéo\)\nAucune\./);
+  assert.match(PODCAST_SYSTEM, /CHEF du daily/);
 });

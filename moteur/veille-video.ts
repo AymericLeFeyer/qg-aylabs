@@ -18,7 +18,7 @@ export interface VideoPlan {
   exclusions: Exclusion[];
   requests: Requested[];
   seen: string[];
-  recent: { youtubeId: string; title: string; channel: string; format: string; topic: string; takeaways: string[]; idea: string }[];
+  recent: { youtubeId: string; title: string; channel: string; format: string; topic: string; takeaways: string[]; idea: string; summary?: string; stats?: { views?: number | null; subscribers?: number | null }; analyzedAt?: string | null }[];
   run: { status: string; startedAt: string | null };
   runRequested: boolean;
 }
