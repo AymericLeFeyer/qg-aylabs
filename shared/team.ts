@@ -609,9 +609,9 @@ export const AGENTS: AgentDef[] = [
     id: 'journaliste', name: 'Journaliste', role: 'La newsletter du QG', kind: 'agent', team: 'business', color: '#f5b14c',
     look: { hat: { kind: 'chapeau', color: '#3f2a14' }, glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#f4f6fb', motif: 'eclair', motifColor: '#f5b14c' }, neck: { kind: 'noeud-pap', color: '#b91c1c' }, shoes: '#3f2a14' },
     llm: 'claude-opus', internet: true,
-    mission: 'Chaque matin, il passe voir chaque agent (sa journée d’hier, ses chiffres, ce qui mérite d’être relevé), relit tes échanges et les commits de la veille, fait un peu de veille, et publie dans News un récap bref. Selon le jour (réglages de News), il ajoute un dossier : bilan de la semaine, rapport approfondi du Coach, veille impression 3D, homelab ou domotique, grand bilan de la maison.',
+    mission: 'Chaque matin, il passe voir chaque agent (sa journée d’hier, ses chiffres, ce qui mérite d’être relevé), relit tes échanges et les commits de la veille, fait un peu de veille, et publie dans News un récap bref. Selon le jour (réglages de News), il ajoute un dossier : bilan de la semaine, rapport approfondi du Coach, veille impression 3D, homelab ou domotique, grand bilan de la maison. La nuit, il regarde quelques vidéos YouTube récentes sur les thèmes AyLabs et publie dans l’onglet « Vidéos » de News ce qui les fait marcher.',
     grants: [
-      { tool: 'news', access: 'ecriture', via: 'api', note: 'publie les éditions (/api/agent/*, jeton NEWS_TOKEN) ; lit les réglages (quel sujet quel jour)' },
+      { tool: 'news', access: 'ecriture', via: 'api', note: 'publie les éditions et les analyses de vidéos (/api/agent/*, jeton NEWS_TOKEN) ; lit les réglages (quel sujet quel jour) et le plan de la veille vidéo (vidéos demandées, exclusions)' },
       { tool: 'qg-aylabs', access: 'lecture', via: 'api', note: 'les échanges de la veille et de la semaine' },
       { tool: 'home-assistant', access: 'lecture', via: 'mcp', note: 'grand bilan de la maison : outils ha-mcp de lecture seulement (les autres refusés)' },
     ],
@@ -622,6 +622,7 @@ export const AGENTS: AgentDef[] = [
     schedules: [
       { label: 'Édition du matin', when: 'chaque jour à l’heure réglée dans News (7 h par défaut) : réunion des chefs (chacun fait d’abord le tour de son équipe), récap de la veille, petite veille ; un mot sur Telegram avec le lien' },
       { label: 'Dossier du jour', when: 'le jour choisi dans les réglages de News : semaine (lundi), Coach (mardi), impression 3D (mercredi), homelab (jeudi), domotique (vendredi), maison (dimanche)' },
+      { label: 'Veille vidéo', when: 'chaque nuit à l’heure réglée dans News (minuit par défaut) : 3 vidéos YouTube récentes sur les thèmes AyLabs, lues dans un navigateur (stats publiques, commentaires, transcription ; sans clé API ni image), plafond de coût par nuit ; aussi « Lancer la veille maintenant » et les vidéos collées dans l’onglet, dans les 5 min' },
     ],
     today: 'Publie l’édition du matin dans News et le dossier du jour ; répond sur Telegram et dans « Demander » sur ce qu’il a publié.',
     with: ['coach', 'mecano', 'analyste', 'ameliorateur'],

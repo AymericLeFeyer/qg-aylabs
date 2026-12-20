@@ -26,7 +26,8 @@ import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
-import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, commitsSince, daysBefore, deepAsk, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
+import { VEILLE_SYSTEM, budgetVideos, costEach, decide, mcpConfig, readJournal, runNote, runVeille, veilleArgs, veillePrompt, type Trigger, type VideoPlan } from './veille-video.ts';
+import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, news, commitsSince, daysBefore, deepAsk, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import { TEAMS, TEAM_LABEL, type Ask, type Turn } from '../shared/types.ts';
@@ -628,6 +629,7 @@ if (process.env.AMELIORATEUR_RONDE !== 'off') {
 let journalBusy = false;
 async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Promise<string> {
   if (journalBusy) throw new Error('le Journaliste est déjà en train d’écrire');
+  if (veilleBusy) throw new Error('le Journaliste regarde ses vidéos de la nuit : réessaie quand il a fini');
   journalBusy = true;
   const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
   const actif = track({ agent: JOURNALISTE, text: 'édition du jour', step: 'prépare l’édition' });
@@ -746,7 +748,8 @@ if (process.env.JOURNALISTE !== 'off') {
     const [day, time] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
     if (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day) return;
     void newsSettings().then((s) => { if (/^\d{2}:\d{2}$/.test(s.hour)) hour = s.hour; }).catch(() => {}).finally(() => {
-      if (time!.slice(0, 5) < hour || journalBusy || (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day)) return;
+      // jamais pendant la veille vidéo : l'édition attend qu'elle finisse (le drapeau n'est pas encore posé)
+      if (time!.slice(0, 5) < hour || journalBusy || veilleBusy || (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day)) return;
       fs.writeFileSync(flag, day!);
       void writeNews().catch((e: Error) => {
         console.log(`${new Date().toISOString()} Journaliste : ${e.message}`);
@@ -754,6 +757,70 @@ if (process.env.JOURNALISTE !== 'off') {
       });
     });
   }, 60_000).unref();
+}
+// --- La veille vidéo du Journaliste (moteur/veille-video.ts, onglet « Vidéos » de News) ---
+// Toutes les 5 min, le plan de News : veille demandée, veille de la nuit due (drapeau journaliste-videos.txt), vidéos
+// collées par Aymeric. Une veille à la fois, jamais pendant l'édition du matin. VEILLE_VIDEO=off pour la couper.
+let veilleBusy = false;
+let lastRequestFail = 0;
+async function veilleVideo(trigger: Trigger, plan: VideoPlan): Promise<void> {
+  veilleBusy = true;
+  const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
+  const log = (m: string) => console.log(`${new Date().toISOString()} Journaliste (vidéos) : ${m}`);
+  const label = trigger === 'night' ? 'veille vidéo de la nuit' : trigger === 'manual' ? 'veille vidéo demandée' : 'vidéos à analyser';
+  const actif = track({ agent: JOURNALISTE, text: label, step: 'regarde des vidéos YouTube' });
+  const journalFile = path.join(CACHE, 'veille-videos.jsonl');
+  const mcpFile = path.join(CACHE, 'mcp-veille-videos.json');
+  const runPost = (status: 'running' | 'done' | 'failed', extra: { count?: number; cost?: number; note?: string } = {}) =>
+    news('POST', '/api/agent/videos/run', { status, trigger, ...extra }).catch((e: Error) => log(`état de la veille non noté : ${e.message}`));
+  try {
+    // le journal de la veille précédente est remplacé (une veille à la fois)
+    fs.mkdirSync(CACHE, { recursive: true });
+    fs.writeFileSync(journalFile, '');
+    await runPost('running', { note: plan.requests.length ? `${plan.requests.length} vidéo(s) demandée(s) d’abord` : '' });
+    const max = budgetVideos(plan, trigger);
+    fs.writeFileSync(mcpFile, JSON.stringify(mcpConfig({ node: process.execPath, script: path.join(ROOT, 'moteur/veille-mcp.ts'), newsUrl: NEWS_URL, token: process.env.NEWS_TOKEN || '', journal: journalFile, max })), { mode: 0o600 });
+    const args = veilleArgs({ model: MODELS[me.llm] ?? 'claude-opus-5-5', system: VEILLE_SYSTEM, mcpFile, maxCost: plan.settings.maxCost });
+    log(`${label} : ${max} vidéo(s) au plus, plafond ${plan.settings.maxCost} $`);
+    const r = await runVeille(claudeBin(), CACHE, args, veillePrompt(plan, trigger, today().iso), 60 * 60_000);
+    noteSession(CACHE, r.sessionId, JOURNALISTE);
+    const published = readJournal(journalFile);
+    const done = published.filter((p) => p.status === 'done'), failed = published.length - done.length;
+    // le coût de la session, réparti entre les vidéos analysées (republiées avec leur part)
+    const each = costEach(r.cost, done.length);
+    if (each) for (const p of done) await news('POST', '/api/agent/videos', { ...p.body, cost: each }).catch((e: Error) => log(`coût de ${p.youtubeId} non noté : ${e.message}`));
+    const note = runNote({ count: done.length, failed, text: r.text, error: r.error });
+    if (trigger === 'request' && (r.error || plan.requests.some((q) => !published.some((p) => p.youtubeId === q.youtubeId)))) lastRequestFail = Date.now();
+    await runPost(r.error && !done.length ? 'failed' : 'done', { count: done.length, cost: Math.round((r.cost ?? 0) * 10_000) / 10_000, note });
+    log(`${done.length} vidéo(s) analysée(s), ${failed} illisible(s), ${r.cost?.toFixed(2) ?? '?'} $${r.error ? ` · ${r.error}` : ''}`);
+    if (telegram && (done.length || r.error)) {
+      await telegram.notify(`${r.error && !done.length ? `La veille vidéo n’a pas abouti : ${r.error}` : `🎬 ${done.length} vidéo${done.length > 1 ? 's' : ''} analysée${done.length > 1 ? 's' : ''}. ${r.text || note}`}\n\n${NEWS_URL}/videos`, JOURNALISTE);
+    }
+  } catch (e) {
+    if (trigger === 'request') lastRequestFail = Date.now();
+    log((e as Error).message);
+    await runPost('failed', { note: (e as Error).message.slice(0, 1000) });
+  } finally { actif.done(); veilleBusy = false; }
+}
+
+if (process.env.VEILLE_VIDEO !== 'off' && process.env.JOURNALISTE !== 'off') {
+  const flag = path.join(CACHE, 'journaliste-videos.txt');
+  let reading = false;
+  setInterval(() => {
+    if (veilleBusy || journalBusy || reading) return;
+    reading = true;
+    void news<VideoPlan>('GET', '/api/agent/videos/plan').then((plan) => {
+      const [day, time] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+      const nightDone = fs.existsSync(flag) ? fs.readFileSync(flag, 'utf8').trim() : null;
+      const trigger = decide(plan, { day: day!, time: time!, nightDone, busy: veilleBusy || journalBusy, lastRequestFail });
+      if (!trigger) return;
+      // la nuit est notée dès le départ : une veille ratée ne repart pas toutes les 5 min
+      if (trigger === 'night') { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(flag, day!); }
+      void veilleVideo(trigger, plan);
+    }).catch((e: Error) => {
+      if (!/NEWS_TOKEN manquant/.test(e.message)) console.log(`${new Date().toISOString()} Journaliste (vidéos) : plan illisible : ${e.message}`);
+    }).finally(() => { reading = false; });
+  }, 5 * 60_000).unref();
 }
 // La ronde du Sysadmin (ex-Veilleur et Mécano réunis) : quand un souci apparaît, il tente la réparation lui-même
 // (redémarrage ou redéploiement d'une stack ; les garde-fous de `vet` tiennent : stacks vitales interdites, 15 min entre

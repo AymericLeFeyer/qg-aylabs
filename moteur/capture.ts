@@ -111,7 +111,7 @@ function playwrightIn(dir: string): { req: NodeJS.Require; version: string; revi
 }
 
 /** Le premier Playwright qui lance chromium : dépôt courant d'abord, puis les dépôts connus. */
-async function launch(): Promise<{ browser: PwBrowser; from: string }> {
+export async function launch(): Promise<{ browser: PwBrowser; from: string }> {
   const tried: string[] = [];
   const cache = browsersDir();
   for (const dir of [...new Set([process.cwd(), ...KNOWN])]) {
