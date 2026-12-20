@@ -7,6 +7,7 @@ import * as F from '@/lib/furniture';
 import * as Dt from '@/lib/detente';
 import * as Deco from '@/lib/deco';
 import type { Posture } from '@/components/CharacterArt';
+import { assets } from './assets';
 
 // ─── le monde ───
 // Deux étages dans le même repère (W × D) : le rez-de-chaussée, où l'on travaille (une salle par domaine), et le
@@ -404,7 +405,7 @@ export const Shell = memo(function Shell({ floor }: { floor: Floor }) {
         <>
           {/* logo AyLabs */}
           <rect transform={wallMatrix(29.1, -0.3, 2.65)} width={4 * T} height={1.55 * T} rx="6" fill="#ffffff" opacity="0.92" />
-          <image href="/aylabs-logo.svg" transform={wallMatrix(29.35, -0.3, 2.45)} width={3.5 * T} height={1.32 * T} preserveAspectRatio="xMidYMid meet" />
+          <image href={assets.url('aylabs-logo.svg')} transform={wallMatrix(29.35, -0.3, 2.45)} width={3.5 * T} height={1.32 * T} preserveAspectRatio="xMidYMid meet" />
           {/* les cadres de la maison (le reste du décor mural est dans lib/deco) */}
           {[12, 14.5].map((y, i) => <g key={y}>{boxFaces({ x: -0.32, y, w: 0.04, d: 1.6, h: 1.1, z: 1.3, color: i ? '#f4a261' : '#38bdf8', top: '#fff' })}</g>)}
         </>

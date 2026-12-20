@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import { C, P, S, T, boxFaces, faceX, faceY, flat, pts, wallMatrix, type Item } from './iso';
+import { assets } from './assets';
 
 let n = 0;
 const k = (name: string) => `deco-${name}-${n++}`;
@@ -334,7 +335,7 @@ export function reunion(): Item[] {
         <radialGradient id="deco-halo"><stop offset="0" stopColor="#fde68a" stopOpacity="0.55" /><stop offset="1" stopColor="#fde68a" stopOpacity="0" /></radialGradient></defs>
       <g transform={wallMatrix(35.2, 0, 2.75)}>
         <rect x="-4" y="-4" width="34" height="46" rx="2" fill="#b45309" /><rect x="-2" y="-2" width="30" height="42" fill="#fef3c7" />
-        <image href="/aymeric.jpg" width="26" height="26" clipPath="url(#deco-photo)" preserveAspectRatio="xMidYMid slice" />
+        <image href={assets.url('aymeric.jpg')} width="26" height="26" clipPath="url(#deco-photo)" preserveAspectRatio="xMidYMid slice" />
         <text x="13" y="32" textAnchor="middle" fontSize="3.9" fontWeight="900" style={{ fill: '#78350f', ...FONT }}>GRAND CHEF</text>
         <text x="13" y="37" textAnchor="middle" fontSize="4.4" fontWeight="900" style={{ fill: '#b45309', ...FONT }}>SUPRÊME</text>
       </g>

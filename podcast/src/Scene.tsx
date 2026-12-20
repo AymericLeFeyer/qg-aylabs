@@ -8,6 +8,7 @@ import { CharacterArt } from '../../web/src/components/CharacterArt';
 import { PLACES, Shell, decor0 } from '../../web/src/lib/laboCarte';
 import { P, type Item, type Pt } from '../../web/src/lib/iso';
 import type { CastMember } from './types';
+import { assets } from '../../web/src/lib/assets';
 
 /** Le décor ne va rien chercher sur le réseau (les écrans du labo restent sur leurs valeurs par défaut). */
 const queries = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
@@ -51,18 +52,13 @@ function Seated({ m, i, pose, frame }: { m: CastMember; i: number; pose: Pose; f
   );
 }
 
-/** Les images du décor (photo du grand chef, logo) sont servies à la racine dans le QG : ici, dans le dossier public. */
+/** Les images du décor (photo du grand chef, logo) : servies par Remotion, chargées avant la première image. */
+assets.url = (file) => staticFile(file);
+const DECOR_IMAGES = ['aymeric.jpg', 'aylabs-logo.svg'];
 function useDecorImages() {
   const [handle] = useState(() => delayRender('images du décor'));
   useEffect(() => {
-    const imgs = [...document.querySelectorAll<SVGImageElement>('svg image')];
-    const loads = imgs.map((el) => {
-      const href = el.getAttribute('href') ?? '';
-      if (!href.startsWith('/') || href.startsWith('/public')) return Promise.resolve();
-      const url = staticFile(href.slice(1));
-      el.setAttribute('href', url);
-      return new Promise<void>((ok) => { const im = new Image(); im.onload = () => ok(); im.onerror = () => ok(); im.src = url; });
-    });
+    const loads = DECOR_IMAGES.map((f) => new Promise<void>((ok) => { const im = new Image(); im.onload = () => ok(); im.onerror = () => ok(); im.src = staticFile(f); }));
     void Promise.all(loads).then(() => continueRender(handle));
   }, [handle]);
 }
