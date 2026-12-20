@@ -141,3 +141,54 @@ test('Sysadmin : « tu peux redémarrer minix oui » vaut GO ; une question, un 
     assert.ok(!isExplicitOrder(t), t);
   assert.match(INTERVENTION_RULES, /vaut GO : le moteur la note comme GO et la lance tout de suite/);
 });
+
+// ── Sysadmin : attendre la fin d'une sauvegarde (vzdump) puis reprendre le plan seul ──
+import { WAIT_EVERY, WAIT_MAX, describe as describeIntervention, goNow, machinesOf, parseAttente, runningBackups, waitDue, waitStep } from '../moteur/intervention.ts';
+
+test('Sysadmin : une sauvegarde en cours fait attendre, sa fin fait reprendre, 3 h d’attente font abandonner', () => {
+  const since = Date.UTC(2026, 11, 19, 22, 0);
+  assert.equal(waitStep({ since }, since + 60_000, null), 'reprendre');
+  assert.equal(waitStep({ since }, since + 2 * 3600_000, 'vzdump de 106 sur optiplex depuis 23:00'), 'attendre');
+  assert.equal(waitStep({ since }, since + WAIT_MAX, 'vzdump de 106 sur optiplex depuis 23:00'), 'abandonner');
+  // fini au-delà de 3 h : on reprend quand même
+  assert.equal(waitStep({ since }, since + WAIT_MAX + 60_000, null), 'reprendre');
+  const w = { since, checked: since, what: 'x' };
+  assert.ok(!waitDue(w, since + WAIT_EVERY - 1));
+  assert.ok(waitDue(w, since + WAIT_EVERY));
+  assert.ok(!waitDue({ ...w, ready: true }, since + WAIT_EVERY));
+});
+
+test('Sysadmin : la ligne ATTENTE_SAUVEGARDE du compte rendu est lue et retirée ; la phrase du 19/12 aussi', () => {
+  const r = parseAttente('RÉSUMÉ : arrêté à l’étape 1.\n---\nUn vzdump tourne.\nATTENTE_SAUVEGARDE: vzdump du LXC 106 sur optiplex depuis 23:00');
+  assert.equal(r.what, 'vzdump du LXC 106 sur optiplex depuis 23:00');
+  assert.ok(!r.text.includes('ATTENTE_SAUVEGARDE'));
+  assert.equal(parseAttente('**ATTENTE_SAUVEGARDE: vzdump de 106**').what, 'vzdump de 106');
+  assert.equal(parseAttente('Fait. Le vzdump en cours n’a pas été touché, pas besoin de relancer.').what, null, 'sans la ligne, pas de pause');
+  for (const t of ['RÉSUMÉ : minix à jour, aucune sauvegarde en cours.\n---\n26 paquets.', 'Fait. La sauvegarde de 23:00 s’est bien terminée.'])
+    assert.equal(parseAttente(t).what, null, t);
+});
+
+test('Sysadmin : seuls les vzdump qui tournent comptent, sur les machines visées par la tâche', () => {
+  const start = Date.UTC(2026, 11, 19, 22, 0) / 1000; // 23:00 à Paris
+  assert.equal(runningBackups([
+    { upid: 'UPID:a', type: 'vzdump', id: '106', node: 'optiplex', starttime: start },
+    { upid: 'UPID:b', type: 'vzdump', id: '105', node: 'optiplex', starttime: start - 86400, endtime: start - 80000, status: 'OK' },
+    { upid: 'UPID:c', type: 'qmstart', id: '101', node: 'optiplex', starttime: start },
+  ], 'optiplex'), 'vzdump de 106 sur optiplex depuis 23:00');
+  assert.equal(runningBackups([{ upid: 'UPID:b', type: 'vzdump', node: 'minix', starttime: start, endtime: start + 60, status: 'OK' }], 'minix'), null);
+  const i = { titre: 'Mettre à jour minix', machines: ['minix'], probleme: '', plan: ["ssh root@192.168.68.102 'apt-get update'"], risques: 'r', retour: '' };
+  assert.deepEqual(machinesOf(describeIntervention(i, 'mets à jour minix')), ['minix']);
+  // la parenthèse sur l'optiplex ne compte pas comme machine
+  assert.deepEqual(machinesOf(describeIntervention({ ...i, machines: ['minix'], plan: ['pct snapshot 125 avant'] }, 'x')), ['minix']);
+  assert.deepEqual(machinesOf(describeIntervention({ ...i, machines: [], plan: ['echo'] }, 'x')), ['beelink', 'optiplex', 'minix']);
+  assert.match(INTERVENTION_RULES, /vzdump en cours/);
+});
+
+test('Sysadmin : une intervention abandonnée après 3 h ne repart pas seule, un nouveau GO la relance', () => {
+  const i = { titre: 'Mettre à jour minix', machines: ['minix'], probleme: '', plan: ['echo'], risques: 'r', retour: '' };
+  const base = { id: 't', projectId: 'p', parentId: null, kind: 'tache' as const, title: 'x', description: describeIntervention(i, 'x'), status: 'a_verifier' as const, dueDate: null };
+  const go = { author: 'Aymeric', text: 'GO' }, ab = { author: 'Sysadmin', text: 'Abandonné : la sauvegarde est toujours en cours après 3 h.' };
+  assert.ok(goNow({ ...base, comments: [go] } as never));
+  assert.ok(!goNow({ ...base, comments: [go, ab] } as never));
+  assert.ok(goNow({ ...base, comments: [go, ab, go] } as never));
+});

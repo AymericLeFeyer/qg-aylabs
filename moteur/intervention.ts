@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { PROJETS_URL, type ProjetItem, type ProjetProject } from './projets.ts';
+import { proxmoxConfig, proxmoxGet, type PveNodeTask } from './proxmox.ts';
 
 export const NODES: Record<string, string> = { beelink: '192.168.68.100', optiplex: '192.168.68.101', minix: '192.168.68.102' };
 const MARK = '— Intervention préparée par le Sysadmin (réponds GO en commentaire pour qu’il la fasse).';
@@ -50,6 +51,9 @@ action sur une VM/LXC, tu prépares l'intervention et tu termines ta réponse pa
 - Le plan : des commandes exactes, une machine à la fois. Snapshot d'abord avant de toucher une VM/LXC.
 - Un nœud ne redémarre que si /var/run/reboot-required existe, et seulement si le plan le dit (dis-le dans les risques).
 - L'optiplex porte le LXC 125 (toute l'IA, le QG) : il passe en dernier, et le moteur attend qu'aucun agent ne travaille pour y toucher.
+- Regarde toujours les vzdump en cours sur les machines visées (dernières tâches vzdump ci-dessus, statut « en cours ») :
+  s'il y en a un, dis-le dans "probleme" et "risques" (« vzdump du LXC 106 en cours sur optiplex depuis 23:00 »). Le
+  moteur attend seul sa fin avant de lancer le plan (il revérifie toutes les 10 min, 3 h au plus), avec le même GO.
 - Dans ta réponse : d'abord le diagnostic (ce que tu as lu, la cause), puis ce que tu proposes en deux lignes, et qu'il
   n'a plus qu'à répondre GO. Pas de bloc intervention pour une simple lecture, ni si rien n'est à modifier.`;
 
@@ -156,6 +160,114 @@ export interface RunDeps {
   track: (a: { agent: string; text: string; step: string }) => { step: (s: string) => void; done: () => void };
   notify: (text: string) => Promise<unknown>;
   log: (msg: string) => void;
+  /** une sauvegarde (vzdump) en cours sur ces machines : sa description, ou null ; `backupRunning` par défaut */
+  backupRunning?: (machines: string[]) => Promise<string | null>;
+}
+
+// ─── attendre la fin d'une sauvegarde (vzdump) avant de lancer, ou de reprendre, une intervention ───
+// Le 19/12, une intervention avec GO s'est arrêtée à l'étape 1 sur un vzdump du LXC 106 : Aymeric a dû y revenir.
+// Maintenant le moteur attend seul, revérifie toutes les 10 min, reprend le plan avec le même GO, abandonne après 3 h.
+
+export const WAIT_EVERY = 10 * 60_000;
+export const WAIT_MAX = 3 * 60 * 60_000;
+/** Une intervention en attente : depuis quand, la dernière vérification, ce qui tourne ; `report` : le compte rendu
+ *  où Claude s'est arrêté (reprise) ; `ready` : la sauvegarde est finie, à lancer à la prochaine ronde. */
+export interface Attente { since: number; checked: number; what: string; report?: string; ready?: boolean }
+export type Attentes = Record<string, Attente>;
+
+/** Que faire d'une intervention en attente, maintenant : `current` = la sauvegarde qui tourne encore, ou null. */
+export function waitStep(w: Pick<Attente, 'since'>, now: number, current: string | null): 'reprendre' | 'attendre' | 'abandonner' {
+  if (!current) return 'reprendre';
+  return now - w.since >= WAIT_MAX ? 'abandonner' : 'attendre';
+}
+/** L'heure de revérifier (toutes les 10 min). */
+export const waitDue = (w: Attente, now: number) => !w.ready && now - w.checked >= WAIT_EVERY;
+
+/** La ligne `ATTENTE_SAUVEGARDE: <ce qui tourne>` d'un compte rendu (retirée du texte). Seulement elle : une phrase qui
+ *  parle d'une sauvegarde en cours peut être dans un compte rendu réussi (« le vzdump en cours n'a pas été touché »). */
+export function parseAttente(raw: string): { text: string; what: string | null } {
+  const m = /^[ \t>*_`]*ATTENTE_SAUVEGARDE\s*:\s*(.+?)[*_`\s]*$/im.exec(raw);
+  if (m) return { text: raw.replace(m[0], '').trim(), what: m[1]!.trim().slice(0, 300) || 'une sauvegarde' };
+  return { text: raw.trim(), what: null };
+}
+
+const hhmm = (s: number) => new Date(s * 1000).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
+/** Les vzdump qui tournent parmi les tâches d'un nœud (`status` et `endtime` manquent tant qu'elles tournent). */
+export function runningBackups(tasks: PveNodeTask[], node: string): string | null {
+  const l = tasks.filter((t) => t.type === 'vzdump' && !t.endtime && (!t.status || /^running$/i.test(t.status)))
+    .map((t) => `vzdump ${t.id ? `de ${t.id}` : 'du job'} sur ${t.node || node} depuis ${hhmm(t.starttime)}`);
+  return l.length ? l.join(', ') : null;
+}
+
+/** Les nœuds visés par une tâche d'intervention : sa ligne « Machines : » et les adresses du plan ; tous si rien. */
+export function machinesOf(description: string): string[] {
+  // sans la parenthèse sur l'optiplex que `describe` ajoute
+  const line = (/^Machines : (.*)$/m.exec(description)?.[1] ?? '').split(' (')[0]!;
+  const found = Object.entries(NODES).filter(([n, ip]) => new RegExp(`\\b${n}\\b`, 'i').test(line) || description.includes(ip)).map(([n]) => n);
+  return found.length ? found : Object.keys(NODES);
+}
+
+const sshVzdump = (node: string) => new Promise<string | null>((resolve) => execFile('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', `root@${NODES[node]}`,
+  "pgrep -af '[v]zdump' | head -3"], { timeout: 20_000 }, (e, out) => {
+  // pgrep sort en 1 s'il n'y a rien ; un nœud injoignable ne bloque pas (le plan s'arrêtera de lui-même)
+  const l = e ? '' : out.trim();
+  resolve(l ? `vzdump en cours sur ${node} (${clip(l.split('\n')[0]!, 120)})` : null);
+}));
+
+/** Lecture seule : l'API Proxmox (tâches actives de chaque nœud), sinon SSH (`pgrep vzdump`). */
+export async function backupRunning(machines: string[]): Promise<string | null> {
+  const nodes = machines.filter((m) => m in NODES);
+  let cfg: ReturnType<typeof proxmoxConfig> = null;
+  try { cfg = proxmoxConfig(); } catch { cfg = null; }
+  const found = await Promise.all((nodes.length ? nodes : Object.keys(NODES)).map(async (n) => {
+    if (cfg) {
+      try { return runningBackups(await proxmoxGet<PveNodeTask[]>(cfg, `/nodes/${encodeURIComponent(n)}/tasks?typefilter=vzdump&source=active`), n); } catch { /* SSH */ }
+    }
+    return sshVzdump(n);
+  }));
+  const l = found.filter((x): x is string => !!x);
+  return l.length ? l.join(' ; ') : null;
+}
+
+const attFile = (d: RunDeps) => path.join(d.cache, 'interventions-attente.json');
+function loadAttentes(d: RunDeps): Attentes {
+  try { return JSON.parse(fs.readFileSync(attFile(d), 'utf8')) as Attentes; } catch { return {}; }
+}
+function saveAttentes(d: RunDeps, a: Attentes): void {
+  try { fs.mkdirSync(d.cache, { recursive: true }); fs.writeFileSync(attFile(d), JSON.stringify(a, null, 2)); } catch (e) { d.log(`interventions : attente non gardée (${(e as Error).message})`); }
+}
+
+/** Met l'intervention en attente : état gardé, commentaire dans la tâche, un mot sur Telegram. */
+async function attendre(d: RunDeps, att: Attentes, item: ProjetItem, what: string, report?: string): Promise<void> {
+  const now = Date.now();
+  att[item.id] = { since: now, checked: now, what, ...(report ? { report: report.slice(0, 6000) } : {}) };
+  saveAttentes(d, att);
+  d.log(`intervention ${item.title} : en attente (${what})`);
+  await comment(item.id, `En attente de la fin de la sauvegarde en cours (${what}) ; je revérifie toutes les 10 min, 3 h au plus, puis je reprends le plan avec ton GO.`).catch(() => {});
+  await d.notify(`⏸️ ${item.title}\n\nUne sauvegarde tourne (${clip(what, 300)}) : j’attends qu’elle finisse et je reprends seul.\n\nLe détail : ${taskUrl(item)}`).catch(() => {});
+}
+
+/** Revérifie les interventions en attente dont c'est l'heure : reprise à la prochaine ronde, attente, ou abandon après 3 h. */
+async function checkAttentes(d: RunDeps, open: ProjetItem[], att: Attentes): Promise<void> {
+  const check = d.backupRunning ?? backupRunning;
+  for (const [id, w] of Object.entries(att)) {
+    const item = open.find((i) => i.id === id);
+    if (!item) { delete att[id]; continue; } // tâche fermée entre-temps
+    const now = Date.now();
+    if (!waitDue(w, now)) continue;
+    const current = await check(machinesOf(item.description)).catch(() => null);
+    const step = waitStep(w, now, current);
+    if (step === 'attendre') { w.checked = now; w.what = current!; continue; }
+    if (step === 'reprendre') {
+      w.ready = true;
+      await comment(id, `La sauvegarde est finie (${w.what}) : je reprends le plan avec ton GO.`).catch(() => {});
+      continue;
+    }
+    delete att[id];
+    await comment(id, `Abandonné : la sauvegarde est toujours en cours après 3 h (${current}). Rien n’a été lancé de plus ; redis GO quand elle sera finie.`, 'a_verifier').catch(() => {});
+    await d.notify(`⚠️ ${item.title}\n\nLa sauvegarde tourne toujours après 3 h (${clip(current!, 300)}) : j’abandonne, rien n’a été lancé de plus. Redis GO quand elle sera finie.\n\nLe détail : ${taskUrl(item)}`).catch(() => {});
+  }
+  saveAttentes(d, att);
 }
 
 const isGo = (c: { author: string; text: string }) => /aymeric/i.test(c.author) && /^\s*go\b/i.test(c.text);
@@ -169,8 +281,8 @@ export function goNow(item: ProjetItem): boolean {
   if (lastGo === undefined) return false;
   // une intervention faite ne se refait pas : un GO après son compte rendu vaut pour ses suites (suiteNow)
   if (cs.some((c) => c.author === AUTHOR && /^Fait\./.test(c.text))) return false;
-  // déjà commencée après ce GO : on ne relance pas
-  return !cs.slice(lastGo + 1).some((c) => c.author === AUTHOR && /^GO reçu/.test(c.text));
+  // déjà commencée, ou abandonnée (sauvegarde trop longue), après ce GO : on ne relance pas
+  return !cs.slice(lastGo + 1).some((c) => c.author === AUTHOR && /^(GO reçu|Abandonné)/.test(c.text));
 }
 
 /** Une intervention faite, et Aymeric répond GO à son compte rendu (« GO pour 1 et 2 ») : le Sysadmin prépare les suites. */
@@ -249,7 +361,14 @@ export async function rondeGo(d: RunDeps): Promise<void> {
   let items: ProjetItem[];
   let open: ProjetItem[];
   try { open = await projets<ProjetItem[]>('GET', '/api/items?status=open'); } catch (e) { d.log(`interventions : ${(e as Error).message}`); return; }
-  items = open.filter(goNow);
+  const att = loadAttentes(d);
+  // en attente d'une sauvegarde : revérifiée toutes les 10 min
+  if (Object.values(att).some((w) => waitDue(w, Date.now())) || Object.keys(att).some((id) => !open.some((i) => i.id === id))) {
+    running = true;
+    try { await checkAttentes(d, open, att); } finally { running = false; }
+  }
+  // une intervention en attente ne part que quand sa sauvegarde est finie (`ready`), avec le même GO
+  items = open.filter((i) => (att[i.id] ? !!att[i.id]!.ready : goNow(i)));
   const item = items[0];
   if (!item) {
     // un GO sur le compte rendu d'une intervention faite : le Sysadmin prépare les suites qu'il proposait
@@ -275,10 +394,18 @@ export async function rondeGo(d: RunDeps): Promise<void> {
       return;
     }
   }
+  // une sauvegarde tourne sur les machines visées : on attend sa fin au lieu de partir
+  const reprise = att[item.id];
+  if (!reprise) {
+    running = true;
+    let current: string | null = null;
+    try { current = await (d.backupRunning ?? backupRunning)(machinesOf(item.description)).catch(() => null); } finally { running = false; }
+    if (current) { await attendre(d, att, item, current); return; }
+  } else { delete att[item.id]; saveAttentes(d, att); }
   running = true; waited.delete(item.id);
-  const actif = d.track({ agent: 'mecano', text: item.title, step: 'fait l’intervention validée par Aymeric' });
+  const actif = d.track({ agent: 'mecano', text: item.title, step: reprise ? 'reprend l’intervention après la sauvegarde' : 'fait l’intervention validée par Aymeric' });
   try {
-    await comment(item.id, 'GO reçu, je m’y mets.', 'en_cours');
+    await comment(item.id, reprise ? 'GO reçu (le même), je reprends.' : 'GO reçu, je m’y mets.', 'en_cours');
     d.log(`intervention : ${item.title}`);
     const persona = fs.readFileSync(path.join(d.root, 'agents/mecano/CLAUDE.md'), 'utf8');
     const prompt = `Aymeric a répondu GO à cette intervention que tu as préparée. Fais exactement ce plan, dans cet ordre, rien de plus.
@@ -290,12 +417,25 @@ RÉSUMÉ : 3 lignes au plus, lues sur un téléphone (le résultat, ce qui a cha
 ---
 Le détail : ce qui a été fait, ce qui a changé (paquets, noyau, redémarrage), l'état de la machine maintenant, et s'il reste
 quelque chose à faire (des suites numérotées, qu'il pourra valider d'un GO).
-
+Si tu t'arrêtes parce qu'une sauvegarde (vzdump) tourne sur la machine, ne force rien : termine ton compte rendu par une
+ligne seule « ATTENTE_SAUVEGARDE: <ce qui tourne, sur quelle machine, depuis quand> ». Le moteur attend sa fin et te relance sur ce plan.
+${reprise?.report ? `
+Reprise : tu t'étais arrêté parce qu'une sauvegarde tournait (${reprise.what}). Elle est finie. Vérifie où en est la machine
+et reprends le plan là où il s'est arrêté, sans refaire ce qui est déjà fait. Ton compte rendu d'alors :
+${reprise.report.slice(0, 4000)}
+` : ''}
 # ${item.title}
 ${item.description.replace(MARK, '').trim()}${(() => { const go = [...(item.comments ?? [])].reverse().find(isGo); const extra = go?.text.replace(/^\s*(GO\b[^:]*:?)/i, '').trim(); return extra ? `\n\nCe qu'Aymeric a ajouté avec son GO : « ${extra} »` : ''; })()}`;
     const r = await runClaude(d, prompt, persona);
-    const text = (r.text || 'Pas de compte rendu.').slice(0, 15_000);
+    const pause = parseAttente((r.text || 'Pas de compte rendu.').slice(0, 15_000));
+    const text = pause.text;
     const { resume, detail } = splitReport(text);
+    // arrêté sur une sauvegarde en cours : pas « Fait. » (ni suites), on attend sa fin puis on reprend seul
+    if (pause.what) {
+      await comment(item.id, `Interrompu : une sauvegarde tourne.\n\n**Résumé** : ${resume}\n\n${detail}`, 'a_verifier');
+      await attendre(d, att, item, pause.what, text);
+      return;
+    }
     await comment(item.id, `${r.ok ? 'Fait.' : 'Pas terminé.'}\n\n**Résumé** : ${resume}\n\n${detail}`, r.ok ? 'a_valider' : 'a_verifier');
     // Telegram : le résumé seulement, le détail reste dans la tâche
     await d.notify(`${r.ok ? '✅' : '⚠️'} ${item.title}\n\n${clip(resume, 900)}\n\nLe détail : ${taskUrl(item)}`).catch(() => {});
