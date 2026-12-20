@@ -1,80 +1,41 @@
-// Le daily du QG en vidéo : les chefs sont assis autour de la table, celui qui parle se lève dans sa couleur, sa bouche
-// suit le volume de sa voix ; sous-titres de la phrase en cours, barre de progression colorée par prise de parole.
-// Tout est calculé à partir de l'image (frame) : aucune animation CSS (Remotion ne les rend pas).
-import type { CSSProperties } from 'react';
-import { AbsoluteFill, Audio, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { CharacterArt } from '../../web/src/components/CharacterArt';
-import type { CastMember, PodcastProps, Turn } from './types';
+// Le daily du QG en vidéo, tourné dans la salle de réunion du labo : plan large sur l'équipe autour de la table, puis
+// la caméra va en gros plan sur chacun à son tour. Pendant qu'il parle : son nom, le titre de ce qu'il dit (mot par
+// mot), ses infos importantes écrites à l'écran au moment où il en parle, la météo, les tâches ou les anniversaires
+// quand c'est sa rubrique, et les sous-titres karaoké. Tout est calculé à partir de l'image (frame).
+import { AbsoluteFill, Audio, Easing, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { ROOM_CENTER, Scene, focusOf, type Pose } from './Scene';
+import { RubriqueView } from './Rubriques';
+import { AnimatedTitle, FONT, HUD, InfoCard, Karaoke, LowerThird } from './Texts';
+import type { PodcastProps, Turn } from './types';
 import './chr.css';
 
-const HUD = '#5fd4ff';
-const INK = '#0b1220';
-const FONT = 'Inter, "SF Pro Display", system-ui, -apple-system, sans-serif';
-const W = 1280;
-const TABLE_Y = 452;
+const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+const ease = Easing.inOut(Easing.cubic);
+interface Cam { cx: number; cy: number; w: number }
+const WIDE: Cam = { cx: ROOM_CENTER[0], cy: ROOM_CENTER[1], w: 540 };
+const CLOSE_W = 250;
+/** Gros plan : lui à gauche du cadre, la place à droite pour les textes. */
+const close = (i: number): Cam => { const [x, y] = focusOf(i); return { cx: x + 0.2 * CLOSE_W, cy: y + 2, w: CLOSE_W }; };
+const mix = (a: Cam, b: Cam, t: number): Cam => ({ cx: a.cx + (b.cx - a.cx) * t, cy: a.cy + (b.cy - a.cy) * t, w: a.w + (b.w - a.w) * t });
 
-type Vars = CSSProperties & Record<`--${string}`, string | number>;
-
-/** 0 → 1 quand l'agent prend la parole, 1 → 0 quand le suivant la prend (ressort). */
-function activation(agent: string, turns: Turn[], frame: number, fps: number, total: number): number {
-  let best = 0;
-  turns.forEach((t, i) => {
-    if (t.agent !== agent) return;
-    const end = turns[i + 1]?.from ?? total + 30;
-    const up = spring({ frame: frame - t.from, fps, config: { damping: 15, mass: 0.6 } });
-    const down = spring({ frame: frame - end, fps, config: { damping: 18, mass: 0.6 } });
-    best = Math.max(best, up * (1 - down));
-  });
-  return best;
-}
-
-/** La prise de parole en cours (ou la dernière, entre deux phrases). */
-function currentTurn(turns: Turn[], frame: number): Turn | null {
-  let cur: Turn | null = null;
-  for (const t of turns) if (t.from <= frame) cur = t;
-  return cur;
-}
-
-function Seat({ m, i, n, a, talking, env, frame, fps }: { m: CastMember; i: number; n: number; a: number; talking: boolean; env: number; frame: number; fps: number }) {
-  const slot = Math.min(200, 1040 / n);
-  const x = W / 2 + (i - (n - 1) / 2) * slot;
-  const size = Math.min(175, slot * 0.95) * (1 + 0.32 * a);
-  const breathe = Math.sin((2 * Math.PI * frame) / (fps * 3.2) + i * 1.7) * 0.018 * (1 - a * 0.5);
-  const period = 95 + ((i * 37) % 70);
-  const blink = (frame + i * 53) % period < 3 ? 0.12 : 1;
-  const swing = talking ? (5 + 14 * env) * Math.sin(frame * 0.33 + i) : 0;
-  const vars: Vars = {
-    '--bx': 1 + breathe, '--by': 1 - breathe, '--blink': blink,
-    '--mouth': talking ? 0.2 + 1.5 * env : 1, '--hop': `${talking ? -3 * env : 0}px`,
-    '--arml': `${-swing}deg`, '--armr': `${swing * 0.8}deg`,
-    '--glow': 0.65 + 0.35 * Math.sin(frame / 9 + i),
-  };
-  const lift = 34 * a;
-  return (
-    <div style={{ position: 'absolute', left: x - size / 2, top: TABLE_Y - size * 1.1 * 0.83 - lift, width: size, height: size * 1.1, zIndex: a > 0.05 ? 5 : 1 }}>
-      {/* le projecteur sur celui qui parle */}
-      <div style={{ position: 'absolute', inset: '-45%', borderRadius: '50%', background: `radial-gradient(circle, ${m.color}55 0%, ${m.color}00 62%)`, opacity: a }} />
-      <svg viewBox="0 0 100 110" width={size} height={size * 1.1} style={{ position: 'relative', overflow: 'visible', opacity: 0.7 + 0.3 * Math.max(a, 0.2) }}>
-        <g style={vars}>
-          <CharacterArt color={m.color} look={m.look} mood={talking ? 'talk' : 'idle'} posture="sit" uid={`p${i}`} />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
-function Plate({ m, i, n, a }: { m: CastMember; i: number; n: number; a: number }) {
-  const slot = Math.min(200, 1040 / n);
-  const x = W / 2 + (i - (n - 1) / 2) * slot;
-  return (
-    <div style={{
-      position: 'absolute', left: x - slot / 2 + 6, width: slot - 12, top: TABLE_Y + 16, textAlign: 'center', zIndex: 6,
-      fontFamily: FONT, fontSize: 15, fontWeight: 700, letterSpacing: 0.3, padding: '5px 4px', borderRadius: 8,
-      color: a > 0.5 ? INK : '#cbd5e1', background: a > 0.5 ? m.color : 'rgba(15,23,42,0.85)',
-      border: `1px solid ${a > 0.5 ? m.color : 'rgba(148,163,184,0.25)'}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-      transform: `scale(${1 + 0.08 * a})`,
-    }}>{m.name}</div>
-  );
+const MOVE = 22;
+function camera(frame: number, turns: Turn[], seat: (agent: string) => number, last: number): Cam {
+  if (!turns.length) return WIDE;
+  if (frame < turns[0]!.from) return { ...WIDE, w: interpolate(frame, [0, turns[0]!.from], [600, WIDE.w], clamp) };
+  if (frame >= last + 4) return mix(close(seat(turns.at(-1)!.agent)), WIDE, interpolate(frame, [last + 4, last + 34], [0, 1], { ...clamp, easing: ease }));
+  let k = 0;
+  for (let i = 0; i < turns.length; i++) if (turns[i]!.from <= frame) k = i;
+  const t = turns[k]!;
+  const prevCam = k === 0 ? WIDE : close(seat(turns[k - 1]!.agent));
+  const here = close(seat(t.agent));
+  // pendant sa prise de parole, la caméra s'approche lentement
+  const push = interpolate(frame, [t.from, Math.max(t.from + 1, t.to)], [0, 1], clamp);
+  const target = { ...here, w: here.w * (1 - 0.06 * push) };
+  const m = interpolate(frame - t.from, [0, MOVE], [0, 1], { ...clamp, easing: ease });
+  if (m >= 1 || (k > 0 && turns[k - 1]!.agent === t.agent)) return target;
+  const cam = mix(prevCam, target, m);
+  // un léger recul au milieu du trajet, pour qu'on comprenne où on va
+  return { ...cam, w: cam.w * (1 + 0.35 * Math.sin(Math.PI * m) * (k === 0 ? 0 : 1)) };
 }
 
 export function Podcast(p: PodcastProps) {
@@ -82,74 +43,92 @@ export function Podcast(p: PodcastProps) {
   const { fps } = useVideoConfig();
   const total = p.totalFrames;
   const env = p.envelope[frame] ?? 0;
-  const turn = currentTurn(p.turns, frame);
+  const seatIdx = new Map(p.cast.map((c, i) => [c.agent, i]));
+  const seat = (a: string) => seatIdx.get(a) ?? 0;
   const first = p.turns[0]?.from ?? 60;
   const last = p.turns.at(-1)?.to ?? total;
-  const speaker = turn ? p.cast.find((c) => c.agent === turn.agent) : undefined;
+  let k = -1;
+  for (let i = 0; i < p.turns.length; i++) if (p.turns[i]!.from <= frame) k = i;
+  const turn = k >= 0 && frame < last + 4 ? p.turns[k]! : null;
+  const speaker = turn ? p.cast[seat(turn.agent)] : undefined;
   const line = turn ? ([...turn.lines].reverse().find((l) => l.from <= frame) ?? turn.lines[0]) : undefined;
-  const lineIn = line ? interpolate(frame - line.from, [0, 6], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }) : 0;
-  const intro = interpolate(frame, [0, 10, first - 12, first], [0, 1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const outro = interpolate(frame, [last + 5, last + 20], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const talking = !!turn && frame < turn.to && !!line && frame < line.to + 2;
+  const cam = camera(frame, p.turns, seat, last);
+  const poses: Pose[] = p.cast.map((c) => {
+    const on = turn?.agent === c.agent;
+    const lit = on ? spring({ frame: frame - turn!.from, fps, config: { damping: 18 } }) : 0;
+    const dim = turn && !on && frame < last + 4 ? interpolate(frame - turn.from, [MOVE - 10, MOVE], [0, 1], clamp) : 0;
+    return { talking: on && talking, env: on && talking ? env : 0, lit, dim };
+  });
+  // le texte de droite entre après l'arrivée de la caméra et sort juste avant le changement d'orateur
+  const panelIn = turn ? interpolate(frame - turn.from, [MOVE - 6, MOVE + 6], [0, 1], clamp) * interpolate(frame, [turn.to + 6, turn.to + 14], [1, 0], clamp) : 0;
+  const titleFrom = turn ? turn.from + MOVE - 4 : 0;
+  const intro = interpolate(frame, [0, 8, first - 10, first + 2], [0, 1, 1, 0], clamp);
+  const outro = interpolate(frame, [last + 18, last + 34], [0, 1], clamp);
   const live = Math.floor(frame / (fps * 0.8)) % 2 === 0;
 
   return (
-    <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 35%, #15213a 0%, ${INK} 60%, #05080f 100%)`, fontFamily: FONT, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ background: 'linear-gradient(180deg, #0f1b33 0%, #0b1220 100%)', fontFamily: FONT, overflow: 'hidden' }}>
       <Audio src={staticFile(p.audio)} />
+      <Scene cast={p.cast} poses={poses} frame={frame} cam={cam} />
 
-      {/* la grille du QG */}
-      <AbsoluteFill style={{ backgroundImage: 'linear-gradient(rgba(95,212,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(95,212,255,0.05) 1px, transparent 1px)', backgroundSize: '40px 40px', maskImage: 'radial-gradient(ellipse at 50% 40%, black 30%, transparent 80%)' }} />
+      {/* lisibilité : un voile à droite (les textes) et en bas (les sous-titres) */}
+      <AbsoluteFill style={{ background: 'linear-gradient(90deg, rgba(5,8,15,0) 38%, rgba(5,8,15,0.72) 62%, rgba(5,8,15,0.82) 100%)', opacity: panelIn }} />
+      <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(5,8,15,0.55) 0%, rgba(5,8,15,0) 14%, rgba(5,8,15,0) 72%, rgba(5,8,15,0.85) 100%)' }} />
 
       {/* l'en-tête */}
-      <div style={{ position: 'absolute', top: 28, left: 40, right: 40, display: 'flex', alignItems: 'center', gap: 14 }}>
-        <span style={{ color: INK, background: HUD, fontWeight: 800, fontSize: 15, letterSpacing: 2, padding: '5px 10px', borderRadius: 6 }}>LE DAILY DU QG</span>
-        <span style={{ color: '#e2e8f0', fontSize: 20, fontWeight: 600 }}>{p.dateLabel}</span>
-        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, color: '#fca5a5', fontSize: 14, fontWeight: 700, letterSpacing: 2 }}>
-          <span style={{ width: 10, height: 10, borderRadius: 5, background: '#ef4444', opacity: live ? 1 : 0.35, boxShadow: '0 0 10px #ef4444' }} />EN DIRECT DU QG
+      <div style={{ position: 'absolute', top: 24, left: 36, right: 36, display: 'flex', alignItems: 'center', gap: 14 }}>
+        <span style={{ color: '#0b1220', background: HUD, fontWeight: 800, fontSize: 15, letterSpacing: 2, padding: '5px 10px', borderRadius: 6 }}>LE DAILY DU QG</span>
+        <span style={{ color: '#e2e8f0', fontSize: 19, fontWeight: 600, textShadow: '0 2px 6px rgba(0,0,0,0.6)' }}>{p.dateLabel}</span>
+        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, color: '#fecaca', fontSize: 14, fontWeight: 700, letterSpacing: 2, textShadow: '0 2px 6px rgba(0,0,0,0.6)' }}>
+          <span style={{ width: 10, height: 10, borderRadius: 5, background: '#ef4444', opacity: live ? 1 : 0.35, boxShadow: '0 0 10px #ef4444' }} />SALLE DE RÉUNION · EN DIRECT
         </span>
       </div>
 
-      {/* la table et ceux qui y sont assis */}
-      {p.cast.map((m, i) => {
-        const a = activation(m.agent, p.turns, frame, fps, total);
-        const talking = turn?.agent === m.agent && frame < turn.to;
-        return <Seat key={m.agent} m={m} i={i} n={p.cast.length} a={a} talking={talking} env={talking ? env : 0} frame={frame} fps={fps} />;
-      })}
-      <div style={{ position: 'absolute', left: 90, right: 90, top: TABLE_Y, height: 64, zIndex: 4, borderRadius: '18px 18px 30px 30px', background: 'linear-gradient(180deg, #24324d 0%, #141d30 100%)', boxShadow: '0 18px 40px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.08)' }} />
-      {p.cast.map((m, i) => <Plate key={m.agent} m={m} i={i} n={p.cast.length} a={activation(m.agent, p.turns, frame, fps, total)} />)}
+      {/* celui qui parle : son nom */}
+      {turn && speaker && panelIn > 0 && <LowerThird m={speaker} from={turn.from + MOVE - 8} frame={frame} fps={fps} />}
 
-      {/* le sous-titre : qui parle, et sa phrase */}
-      {speaker && line && frame < last + 5 && (
-        <div style={{ position: 'absolute', left: 120, right: 120, top: 548, minHeight: 104, zIndex: 8, display: 'flex', gap: 16, padding: '14px 20px', borderRadius: 14, background: 'rgba(8,13,25,0.86)', border: '1px solid rgba(148,163,184,0.18)', boxShadow: '0 10px 30px rgba(0,0,0,0.45)' }}>
-          <div style={{ width: 5, borderRadius: 3, background: speaker.color }} />
-          <div style={{ flex: 1 }}>
-            <div style={{ color: speaker.color, fontSize: 15, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase' }}>{speaker.name}<span style={{ color: '#64748b', fontWeight: 600, letterSpacing: 0.5, textTransform: 'none' }}> · {speaker.role}</span></div>
-            <div style={{ color: '#f1f5f9', fontSize: line.text.length > 150 ? 22 : line.text.length > 100 ? 24 : 27, lineHeight: 1.3, fontWeight: 500, marginTop: 4, opacity: lineIn, transform: `translateY(${(1 - lineIn) * 6}px)` }}>{line.text}</div>
+      {/* à droite : le titre, puis ses infos importantes, ou la rubrique (météo, tâches, anniversaires) */}
+      {turn && speaker && panelIn > 0 && (
+        <div style={{ position: 'absolute', left: 700, right: 44, top: 92, display: 'flex', flexDirection: 'column', gap: 14, opacity: panelIn, transform: `translateY(${(1 - panelIn) * 14}px)` }}>
+          <div style={{ alignSelf: 'flex-start', color: speaker.color, fontSize: 14, fontWeight: 800, letterSpacing: 2, textTransform: 'uppercase', borderBottom: `2px solid ${speaker.color}`, paddingBottom: 3 }}>
+            {turn.rubrique === 'meteo' ? 'La météo' : turn.rubrique === 'taches' ? 'Ta journée' : turn.rubrique === 'anniversaires' ? 'Les anniversaires' : speaker.role}
+          </div>
+          {turn.title && <AnimatedTitle key={`t${k}`} text={turn.title} from={titleFrom} frame={frame} fps={fps} size={turn.title.length > 40 ? 36 : 44} />}
+          {turn.rubrique && <RubriqueView kind={turn.rubrique} jour={p.jour} from={titleFrom} frame={frame} fps={fps} />}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {turn.cards.slice(0, turn.rubrique ? 2 : 4).map((c, i) => <InfoCard key={i} card={{ ...c, from: Math.max(c.from, titleFrom + 6) }} frame={frame} fps={fps} color={speaker.color} />)}
           </div>
         </div>
       )}
 
-      {/* la progression : une couleur par prise de parole */}
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 6, background: 'rgba(148,163,184,0.12)' }}>
-        {p.turns.map((t, i) => {
-          const c = p.cast.find((x) => x.agent === t.agent)?.color ?? HUD;
-          return <div key={i} style={{ position: 'absolute', left: `${(t.from / total) * 100}%`, width: `${((t.to - t.from) / total) * 100}%`, top: 0, bottom: 0, background: c, opacity: frame >= t.from ? 0.95 : 0.3 }} />;
-        })}
+      {/* les sous-titres */}
+      {speaker && line && talking && (
+        <div style={{ position: 'absolute', left: 90, right: 90, bottom: 34 }}>
+          <Karaoke line={line} frame={frame} color={speaker.color} />
+        </div>
+      )}
+
+      {/* la progression : une couleur par orateur */}
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 6, background: 'rgba(148,163,184,0.14)' }}>
+        {p.turns.map((t, i) => (
+          <div key={i} style={{ position: 'absolute', left: `${(t.from / total) * 100}%`, width: `${((t.to - t.from) / total) * 100}%`, top: 0, bottom: 0, background: p.cast[seat(t.agent)]?.color ?? HUD, opacity: frame >= t.from ? 0.95 : 0.3 }} />
+        ))}
         <div style={{ position: 'absolute', left: `${(frame / total) * 100}%`, top: -4, width: 3, height: 14, background: '#fff', borderRadius: 2 }} />
       </div>
 
-      {/* le générique d'ouverture */}
+      {/* le générique : plan large, le titre mot par mot */}
       {intro > 0 && (
-        <AbsoluteFill style={{ zIndex: 20, background: `rgba(5,8,15,${0.82 * intro})`, alignItems: 'center', justifyContent: 'center', opacity: intro }}>
-          <div style={{ color: HUD, fontSize: 22, fontWeight: 800, letterSpacing: 6 }}>LE DAILY DU QG</div>
-          <div style={{ color: '#fff', fontSize: 62, fontWeight: 800, marginTop: 10, transform: `scale(${0.94 + 0.06 * intro})` }}>{p.dateLabel}</div>
-          <div style={{ color: '#94a3b8', fontSize: 24, marginTop: 18, maxWidth: 1000, textAlign: 'center', lineHeight: 1.35 }}>{p.title}</div>
+        <AbsoluteFill style={{ background: `rgba(5,8,15,${0.55 * intro})`, alignItems: 'center', justifyContent: 'center', opacity: intro }}>
+          <div style={{ color: HUD, fontSize: 22, fontWeight: 800, letterSpacing: 6, marginBottom: 10 }}>LE DAILY DU QG</div>
+          <AnimatedTitle text={p.dateLabel} from={6} frame={frame} fps={fps} size={66} />
+          <div style={{ color: '#e2e8f0', fontSize: 24, marginTop: 18, maxWidth: 980, textAlign: 'center', lineHeight: 1.35, opacity: interpolate(frame, [20, 34], [0, 1], clamp), textShadow: '0 2px 8px rgba(0,0,0,0.7)' }}>{p.title}</div>
         </AbsoluteFill>
       )}
-      {/* la fin */}
       {outro > 0 && (
-        <AbsoluteFill style={{ zIndex: 20, background: `rgba(5,8,15,${0.85 * outro})`, alignItems: 'center', justifyContent: 'center', opacity: outro }}>
-          <div style={{ color: '#fff', fontSize: 56, fontWeight: 800 }}>À demain !</div>
-          <div style={{ color: HUD, fontSize: 20, fontWeight: 700, letterSpacing: 4, marginTop: 12 }}>NEWS · LA GAZETTE DU QG</div>
+        <AbsoluteFill style={{ background: `rgba(5,8,15,${0.6 * outro})`, alignItems: 'center', justifyContent: 'center', opacity: outro }}>
+          <AnimatedTitle text="À demain !" from={last + 20} frame={frame} fps={fps} size={64} />
+          <div style={{ color: HUD, fontSize: 20, fontWeight: 700, letterSpacing: 4, marginTop: 14 }}>NEWS · LA GAZETTE DU QG</div>
         </AbsoluteFill>
       )}
     </AbsoluteFill>

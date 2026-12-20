@@ -8,8 +8,9 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "types": [],
     "baseUrl": ".",
-    "paths": { "@shared/*": ["../shared/*"] }
+    "paths": { "@shared/*": ["../shared/*"], "@/*": ["../web/src/*"], "react": ["./node_modules/@types/react"] }
   },
-  "include": ["src", "../web/src/components/CharacterArt.tsx"]
+  "include": ["src"]
 }

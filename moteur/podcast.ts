@@ -76,30 +76,97 @@ export function loadVoices(agents: string[], changes: Record<string, string> = {
 }
 
 // --- Le script ---
-export interface Segment { agent: string; text: string }
+/** Une info importante à écrire à l'écran : `quand` = les mots du texte où elle apparaît (l'encart surgit à cette phrase). */
+export interface CardIn { quand: string; big: string; label: string; tone?: 'alert' | 'ok' | 'info' }
+export type Rubrique = 'meteo' | 'taches' | 'anniversaires';
+export interface Segment { agent: string; text: string; title?: string; cards?: CardIn[]; rubrique?: Rubrique }
+
+/** Le point du jour, montré à l'écran pendant les rubriques (les vraies données, pas celles que Claude répète). */
+export interface Meteo { condition: string; temp?: number; min?: number; max?: number; rain?: number; summary?: string }
+export interface Jour {
+  meteo?: Meteo | null;
+  taches: { title: string; time?: string; overdue?: boolean }[];
+  agenda: { time: string; title: string }[];
+  anniversaires: { name: string; when: string; age?: number }[];
+}
+
+const hm = (m: number | null | undefined) => (m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+/**
+ * Le point du jour à partir du planning de Creator Studio (rendez-vous et tâches Todo du jour, non faites) et des
+ * contacts de People (anniversaires dans les 7 jours, contacts masqués exclus).
+ */
+export function jourFrom(board: unknown, contacts: unknown, date: string, meteo: Meteo | null = null): Jour {
+  const b = (board ?? {}) as { days?: { date: string; events?: { summary?: string; start?: number; allDay?: boolean }[]; tasks?: { title?: string; done?: boolean; overdue?: boolean; placement?: { startTime?: string } }[] }[] };
+  const day = (b.days ?? []).find((d) => d.date === date) ?? b.days?.[0];
+  const agenda = (day?.events ?? []).filter((e) => e.summary).map((e) => ({ time: e.allDay ? 'journée' : hm(e.start), title: String(e.summary).slice(0, 80) })).slice(0, 4);
+  const taches = (day?.tasks ?? []).filter((t) => t.title && !t.done)
+    .map((t) => ({ title: String(t.title).slice(0, 80), ...(t.placement?.startTime ? { time: t.placement.startTime } : {}), ...(t.overdue ? { overdue: true } : {}) })).slice(0, 7);
+  const list = Array.isArray(contacts) ? contacts as { name?: string; nickname?: string | null; hidden?: boolean; next_birthday?: { days: number; turning?: number | null } | null }[] : [];
+  const anniversaires = list.filter((c) => c.name && !c.hidden && c.next_birthday && c.next_birthday.days >= 0 && c.next_birthday.days <= 7)
+    .sort((x, y) => x.next_birthday!.days - y.next_birthday!.days)
+    .map((c) => {
+      const d = c.next_birthday!.days;
+      return { name: c.nickname || String(c.name), when: d === 0 ? 'aujourd’hui' : d === 1 ? 'demain' : `dans ${d} j`, ...(c.next_birthday!.turning ? { age: c.next_birthday!.turning } : {}) };
+    }).slice(0, 5);
+  return { meteo, taches, agenda, anniversaires };
+}
+
+/** Le point du jour, en texte pour le script. */
+export function jourText(j: Jour): string {
+  const m = j.meteo;
+  return [
+    `Météo : ${m ? [m.condition, m.temp != null ? `${m.temp} degrés maintenant` : '', m.min != null ? `minimum ${m.min}` : '', m.max != null ? `maximum ${m.max}` : '', m.rain != null ? `pluie ${m.rain} pour cent` : '', m.summary ?? ''].filter(Boolean).join(', ') : 'inconnue (ne pas en parler)'}`,
+    `Rendez-vous du jour : ${j.agenda.map((a) => `${a.time} ${a.title}`).join(' ; ') || 'aucun'}`,
+    `Tâches du jour à faire : ${j.taches.map((t) => `${t.title}${t.time ? ` (à ${t.time})` : ''}${t.overdue ? ' (en retard)' : ''}`).join(' ; ') || 'aucune'}`,
+    `Anniversaires des 7 prochains jours : ${j.anniversaires.map((a) => `${a.name} ${a.when}${a.age ? `, ${a.age} ans` : ''}`).join(' ; ') || 'aucun'}`,
+  ].join('\n');
+}
+
+/** La météo du jour, lue dans Home Assistant (ha-mcp, lecture seule) par un petit appel à Claude. */
+export const METEO_SYSTEM = `Tu lis la météo du jour à la maison dans Home Assistant, avec les outils Home Assistant en lecture seule (cherche les entités weather.*, et les capteurs de prévision du jour s'il y en a : températures minimum et maximum, probabilité de pluie).
+Rends UNIQUEMENT un bloc \`\`\`meteo contenant un JSON : {"condition": "<état HA, par exemple cloudy, rainy, sunny, partlycloudy>", "temp": <température actuelle en degrés, nombre>, "min": <nombre ou null>, "max": <nombre ou null>, "rain": <probabilité de pluie en pour cent ou null>, "summary": "<une phrase courte en français sur la journée>"}.
+N'invente rien : un champ que tu ne trouves pas vaut null. Si tu ne trouves aucune météo : {"condition": null}.`;
+
+export function parseMeteo(raw: string): Meteo | null {
+  const m = /```meteo\s*([\s\S]*?)```/i.exec(raw) ?? /(\{[\s\S]*\})/.exec(raw);
+  if (!m) return null;
+  try {
+    const o = JSON.parse(m[1]!) as Record<string, unknown>;
+    if (typeof o.condition !== 'string' || !o.condition) return null;
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : undefined);
+    const out: Meteo = { condition: o.condition.slice(0, 40) };
+    for (const k of ['temp', 'min', 'max', 'rain'] as const) { const v = num(o[k]); if (v != null) out[k] = v; }
+    if (typeof o.summary === 'string' && o.summary.trim()) out.summary = o.summary.trim().slice(0, 120);
+    return out;
+  } catch { return null; }
+}
 export interface CastInfo { agent: string; name: string; role: string; color: string; look?: unknown }
 
 export const PODCAST_SYSTEM = `Tu es le Journaliste du QG AyLabs, l'équipe d'agents IA d'Aymeric. Tu animes le DAILY en podcast vidéo : une réunion debout où chaque chef donne son récap à tour de rôle, comme dans une équipe. Le texte sera lu par une voix de synthèse, mot pour mot.
 Tu écris le script à partir de l'édition du jour de News et des interviews des chefs.
 Déroulé :
 1. Toi (agent "journaliste") : bonjour Aymeric, la date, puis L'ESSENTIEL tout de suite (les 2 ou 3 points vraiment importants, le plus important d'abord). 40 à 70 mots.
-2. Les chefs, un par prise de parole, du plus important au moins important : chacun parle à la première personne pour son équipe (« de mon côté », « le Sysadmin a vu… »), 35 à 90 mots, des faits, des chiffres, ce qu'Aymeric doit décider. Un chef sans rien d'important ne parle pas : tu le résumes d'une phrase dans ta conclusion. Tu peux passer la parole par une relance très courte (ta prise de parole, 12 mots au plus), sans en abuser.
-3. Toi pour conclure : ce qu'il faut surveiller ou décider aujourd'hui, en 15 à 35 mots, puis « À demain ».
+2. Le point du jour, juste après (seulement ce qui existe dans « Le point du jour », rien d'inventé) : une prise de parole "rubrique": "meteo" par celui qui a la météo (15 à 35 mots, ce qu'il faut prévoir : parapluie, manteau), une "rubrique": "taches" par celui qui a la journée (les rendez-vous et les tâches du jour, 20 à 50 mots, sans tout lire si la liste est longue), une "rubrique": "anniversaires" s'il y en a dans les 7 jours (10 à 30 mots, celui d'aujourd'hui en premier). Pas de rubrique sans données.
+3. Les chefs, un par prise de parole, du plus important au moins important : chacun parle à la première personne pour son équipe (« de mon côté », « le Sysadmin a vu… »), 35 à 90 mots, des faits, des chiffres, ce qu'Aymeric doit décider. Un chef sans rien d'important ne parle pas : tu le résumes d'une phrase dans ta conclusion. Tu peux passer la parole par une relance très courte (ta prise de parole, 12 mots au plus), sans en abuser.
+4. Toi pour conclure : ce qu'il faut surveiller ou décider aujourd'hui, en 15 à 35 mots, puis « À demain ».
 Au total 650 mots au plus (moins de 5 minutes). Le plus important est toujours dit en premier : la fin peut être coupée.
 Écris pour l'oral : phrases courtes, pas de markdown, pas d'emoji, pas de parenthèses, pas d'abréviations (« par exemple », pas « ex. »), pas d'adresses web ni d'identifiants techniques illisibles, « pour cent » plutôt que « % », les heures en toutes lettres (« vingt-trois heures »). Tutoiement d'Aymeric, ton vivant mais sobre. N'invente rien : seulement ce qui est dans la matière.
 Les retours d'Aymeric sur les podcasts précédents (s'il y en a) passent avant ces consignes : applique-les.
 ## Ce que tu rends
 UNIQUEMENT un bloc \`\`\`podcast contenant un JSON valide :
-{"segments": [{"agent": "journaliste", "text": "…"}, {"agent": "<id d'un chef>", "text": "…"}],
+{"segments": [{"agent": "journaliste", "title": "…", "text": "…", "cards": []}, {"agent": "<id>", "rubrique": "meteo", "title": "…", "text": "…"}, {"agent": "<id d'un chef>", "title": "…", "text": "…", "cards": [{"quand": "…", "big": "…", "label": "…", "tone": "alert"}]}],
  "applied": ["<id des retours que tu as appliqués>"],
  "voices": {"<id d'agent>": "<id de voix>"},
  "unhandled": ["<retour que tu ne peux pas appliquer seul (animation, image, technique), en une phrase>"]}
+- "title" : le titre écrit à l'écran pendant la prise de parole, 2 à 6 mots, percutant (« Les sauvegardes échouent », « Gris et frais »).
+- "cards" : les infos importantes ÉCRITES à l'écran pendant qu'il parle, 1 à 3 par chef (0 pour les relances et les rubriques) : "big" = un chiffre ou un mot très court (« 92 % », « 3 nuits », « 14 h », « Urgent »), "label" = 3 à 8 mots qui l'expliquent, "quand" = 2 à 5 mots recopiés tels quels de son texte, là où il en parle (l'encart apparaît à ce moment), "tone" = "alert" (problème, à décider), "ok" (bonne nouvelle) ou "info". Ici les chiffres s'écrivent en chiffres et avec « % ».
+- "rubrique" : seulement sur les prises de parole du point du jour.
 - "voices" : seulement si un retour demande de changer la voix d'un agent (sinon {}), avec un id de la liste des voix.
 - "unhandled" : vide si tu as tout appliqué.`;
 
 export interface Feedback { id: string; text: string; t: number | null; podcastDate: string | null; appliedIn: string | null }
 
-export function podcastPrompt(e: { date: string; title: string; summary: string; body: string; interviews: { agent: string; name: string; text: string; summary?: string }[] }, cast: CastInfo[], dateLong: string, feedback: Feedback[] = [], voices: Record<string, string> = {}): string {
+export function podcastPrompt(e: { date: string; title: string; summary: string; body: string; interviews: { agent: string; name: string; text: string; summary?: string }[] }, cast: CastInfo[], dateLong: string, feedback: Feedback[] = [], voices: Record<string, string> = {}, jour?: Jour, hosts?: Record<Rubrique, string>): string {
   const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
   return `Le daily du ${dateLong} (${e.date}).
 
@@ -112,6 +179,10 @@ Actuellement : ${cast.map((c) => `${c.name} = ${voices[c.agent] ?? 'pas encore'}
 
 ## Qui est à la table (id : nom, rôle)
 ${cast.map((c) => `- ${c.agent} : ${c.name}, ${c.role}`).join('\n')}
+
+## Le point du jour
+${jour ? jourText(jour) : 'Rien.'}
+${hosts ? `Qui le présente : météo = ${hosts.meteo}, journée (rendez-vous et tâches) = ${hosts.taches}, anniversaires = ${hosts.anniversaires}.` : ''}
 
 ## L'édition du jour : ${e.title}
 ${e.summary}
@@ -132,7 +203,18 @@ export function parseScriptFull(raw: string, allowed: Set<string>, feedbackIds: 
   const o = JSON.parse(src) as { segments?: unknown };
   const segs = (Array.isArray(o.segments) ? o.segments : []).map((s) => s as Record<string, unknown>)
     .filter((s) => s && typeof s.agent === 'string' && allowed.has(s.agent) && typeof s.text === 'string')
-    .map((s) => ({ agent: s.agent as string, text: cleanForSpeech(s.text as string) }))
+    .map((s): Segment => {
+      const seg: Segment = { agent: s.agent as string, text: cleanForSpeech(s.text as string) };
+      if (typeof s.title === 'string' && s.title.trim()) seg.title = s.title.trim().slice(0, 60);
+      if (s.rubrique === 'meteo' || s.rubrique === 'taches' || s.rubrique === 'anniversaires') seg.rubrique = s.rubrique;
+      const cards = (Array.isArray(s.cards) ? s.cards : []).map((c) => c as Record<string, unknown>)
+        .filter((c) => c && typeof c.big === 'string' && c.big.trim() && typeof c.label === 'string' && c.label.trim())
+        .map((c): CardIn => ({ quand: typeof c.quand === 'string' ? c.quand : '', big: (c.big as string).trim().slice(0, 16), label: (c.label as string).trim().slice(0, 70),
+          ...(c.tone === 'alert' || c.tone === 'ok' || c.tone === 'info' ? { tone: c.tone } : {}) }))
+        .slice(0, 4);
+      if (cards.length) seg.cards = cards;
+      return seg;
+    })
     .filter((s) => s.text.length > 1);
   if (!segs.length) throw new Error('script du podcast vide');
   const x = o as { applied?: unknown; voices?: unknown; unhandled?: unknown };
@@ -213,6 +295,16 @@ export interface Line { text: string; from: number; to: number }
 export interface TurnOut { agent: string; from: number; to: number; lines: Line[] }
 interface Spoken { agent: string; lines: { text: string; audio: Float32Array }[] }
 
+/** Le moment où chaque encart surgit : la phrase qui contient ses mots `quand` (sinon le début de la prise de parole). */
+export function placeCards(cards: CardIn[], lines: Line[], from: number): { from: number; big: string; label: string; tone?: CardIn['tone'] }[] {
+  const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9%]+/g, ' ').trim();
+  return cards.map((c) => {
+    const q = norm(c.quand);
+    const line = q ? lines.find((l) => norm(l.text).includes(q)) ?? lines.find((l) => q.split(' ').filter((w) => w.length > 3).some((w) => norm(l.text).includes(w))) : undefined;
+    return { from: line?.from ?? from, big: c.big, label: c.label, ...(c.tone ? { tone: c.tone } : {}) };
+  });
+}
+
 /**
  * Garde l'ordre (le plus important d'abord) et retire les dernières prises de parole des chefs tant que ça dépasse
  * `max` secondes ; la conclusion du Journaliste reste. Rend aussi ce qui a sauté.
@@ -287,6 +379,8 @@ export interface PodcastDeps {
   upload: (file: string, meta: Record<string, unknown>) => Promise<void>;
   /** les retours d'Aymeric à relire (vide si News ne répond pas) */
   feedback?: () => Promise<Feedback[]>;
+  /** le point du jour : météo, rendez-vous et tâches, anniversaires (rien si les sources ne répondent pas) */
+  jour?: () => Promise<Jour>;
   repo: string;
   work: string;
   log: (m: string) => void;
@@ -298,13 +392,20 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const byId = new Map(team.map((c) => [c.agent, c]));
   const journaliste = byId.get('journaliste') ?? { agent: 'journaliste', name: 'Journaliste', role: 'journaliste', color: '#f5b14c' };
   const chefs = e.interviews.map((i) => byId.get(i.agent) ?? { agent: i.agent, name: i.name, role: 'chef', color: '#5fd4ff' });
-  const table = [{ ...journaliste, role: 'animateur du daily' }, ...chefs];
-  // 1. le script
+  // 1. le point du jour, et qui le présente : la Domotique la météo, l'Intendant la journée et les anniversaires (sinon le Journaliste)
+  d.step?.('prépare le point du jour');
+  const jour: Jour = d.jour ? await d.jour().catch((err: Error) => { d.log(`point du jour illisible : ${err.message}`); return { meteo: null, taches: [], agenda: [], anniversaires: [] }; })
+    : { meteo: null, taches: [], agenda: [], anniversaires: [] };
+  const host = (id: string) => (byId.has(id) ? id : 'journaliste');
+  const hosts: Record<Rubrique, string> = { meteo: host('domotique'), taches: host('intendant'), anniversaires: host('intendant') };
+  const extra = [...new Set(Object.values(hosts))].filter((id) => id !== 'journaliste' && !chefs.some((c) => c.agent === id)).map((id) => byId.get(id)!);
+  const table = [{ ...journaliste, role: 'animateur du daily' }, ...chefs, ...extra];
+  // 2. le script
   d.step?.('écrit le script du podcast');
   const feedback = d.feedback ? await d.feedback().catch((err: Error) => { d.log(`retours illisibles : ${err.message}`); return []; }) : [];
   let current: Record<string, string> = {};
   try { current = JSON.parse(fs.readFileSync(VOICES_FILE, 'utf8')) as Record<string, string>; } catch { /* première fois */ }
-  const out = await d.write(PODCAST_SYSTEM, podcastPrompt(e, table, dateLong, feedback, current));
+  const out = await d.write(PODCAST_SYSTEM, podcastPrompt(e, table, dateLong, feedback, current, jour, hosts));
   const parsed = parseScriptFull(out.text, new Set(table.map((c) => c.agent)), new Set(feedback.map((f) => f.id)));
   const script = parsed.segments;
   // 2. les voix
@@ -314,13 +415,13 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const voices = loadVoices(table.map((c) => c.agent), parsed.voices);
   fs.rmSync(d.work, { recursive: true, force: true });
   fs.mkdirSync(path.join(d.work, 'public'), { recursive: true });
-  const spokenAll: (Spoken & { seconds: number })[] = [];
+  const spokenAll: (Spoken & { seconds: number; seg: Segment })[] = [];
   for (const s of script) {
     const v = VOICES.find((x) => x.id === voices[s.agent]) ?? VOICES[0]!;
     const lines = [];
     for (const text of sentences(s.text)) lines.push({ text, audio: normalize(await speak(text, v, d.work)) });
     const seconds = lines.reduce((t, l) => t + l.audio.length / RATE + GAP_SENTENCE_S, GAP_TURN_S);
-    spokenAll.push({ agent: s.agent, lines, seconds });
+    spokenAll.push({ agent: s.agent, lines, seconds, seg: s });
   }
   // 3. 5 minutes au plus : les dernières prises de parole sautent (le plus important est dit en premier)
   const { kept, dropped } = fitToDuration(spokenAll, MAX_SECONDS, INTRO_S + OUTRO_S + 0.4);
@@ -329,11 +430,16 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   // si une seule prise de parole dépasse encore (rare), on coupe net le son à 5 min
   const capped = audio.length > MAX_SECONDS * RATE ? audio.subarray(0, MAX_SECONDS * RATE) : audio;
   fs.writeFileSync(path.join(d.work, 'public', 'podcast.wav'), toWav(capped));
+  // les images du décor du labo (la photo du grand chef, le logo), servies à la racine comme dans le QG
+  for (const f of ['aymeric.jpg', 'aylabs-logo.svg']) { const src = path.join(d.repo, 'web', 'public', f); if (fs.existsSync(src)) fs.copyFileSync(src, path.join(d.work, 'public', f)); }
   const totalFrames = Math.ceil((capped.length / RATE) * FPS);
   const cast = table.filter((c) => kept.some((t) => t.agent === c.agent));
   const props = { date: e.date, dateLabel, title: e.title, audio: 'podcast.wav', fps: FPS, totalFrames, envelope: envelope(capped, voiced),
     cast: cast.map(({ agent, name, role, color, look }) => ({ agent, name, role, color, ...(look ? { look } : {}) })),
-    turns: turns.filter((t) => t.from < totalFrames).map((t) => ({ ...t, to: Math.min(t.to, totalFrames) })) };
+    jour,
+    turns: turns.map((t, k) => ({ ...t, seg: kept[k]!.seg })).filter((t) => t.from < totalFrames).map(({ seg, ...t }) => ({
+      ...t, to: Math.min(t.to, totalFrames), title: seg.title ?? '', cards: placeCards(seg.cards ?? [], t.lines, t.from), ...(seg.rubrique ? { rubrique: seg.rubrique } : {}),
+    })) };
   const propsFile = path.join(d.work, 'props.json');
   fs.writeFileSync(propsFile, JSON.stringify(props));
   // 4. la vidéo

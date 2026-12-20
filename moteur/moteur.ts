@@ -22,7 +22,7 @@ import { commandScript, expandHome, firstMessage, guardSettings } from './launch
 import { SESSION_TITLE, snapshot, startBeat, track } from './actifs.ts';
 import { REPOND, etatAgent } from './etat.ts';
 import { startLocal } from './local.ts';
-import { makePodcast, type CastInfo, type Feedback } from './podcast.ts';
+import { METEO_SYSTEM, jourFrom, makePodcast, parseMeteo, type CastInfo, type Feedback, type Jour } from './podcast.ts';
 import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
@@ -714,6 +714,24 @@ ${previous}${projetsText}`;
 // Lancé après chaque édition quotidienne ; à la main : `curl -X POST 127.0.0.1:3290/podcast -d '{"date":"2026-12-20"}'`.
 let podcastBusy = false;
 const frDate = (iso: string, year: boolean) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}), timeZone: 'Europe/Paris' });
+/** Le point du jour du podcast : l'agenda et les tâches (Creator Studio), les anniversaires (People), la météo (Home Assistant). */
+async function podcastJour(date: string): Promise<Jour> {
+  const get = async (url: string) => {
+    const r = await fetch(url, { headers: headersFor(url), signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) throw new Error(`${new URL(url).host} : ${r.status}`);
+    return r.json() as Promise<unknown>;
+  };
+  const warn = (what: string) => (err: Error) => { console.log(`${new Date().toISOString()} Journaliste (podcast) : ${what} illisible : ${err.message}`); return null; };
+  const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
+  const [board, contacts, meteo] = await Promise.all([
+    get(`https://aylabs-creator-studio.lefeyer.fr/api/planning/board?from=${date}&to=${date}&today=${date}`).catch(warn('agenda')),
+    get(`${PEOPLE_URL}/api/contacts`).catch(warn('People')),
+    runClaude(claudeBin(), CACHE, { model: MODELS['claude-sonnet'] ?? MODELS[me.llm]!, system: METEO_SYSTEM, prompt: `La météo d'aujourd'hui (${date}) à la maison.`, mcpFile: appMcpFile() }, 4 * 60_000)
+      .then((o) => parseMeteo(o.text)).catch(warn('météo')),
+  ]);
+  return jourFrom(board, contacts, date, meteo);
+}
+
 async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' | 'body' | 'interviews'> | null, date?: string): Promise<string> {
   if (podcastBusy) throw new Error('le podcast est déjà en cours');
   podcastBusy = true;
@@ -733,6 +751,7 @@ async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' 
     const r = await makePodcast(ed, team, frDate(ed.date, true), frDate(ed.date, false), {
       repo: ROOT, work: path.join(CACHE, 'podcast'), log, step: (m) => actif.step(m),
       feedback: () => news<Feedback[]>('GET', '/api/agent/podcast/feedback'),
+      jour: () => podcastJour(ed!.date),
       write: (system, prompt) => runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system, prompt }, 10 * 60_000),
       upload: async (file, meta) => {
         const token = process.env.NEWS_TOKEN || '';

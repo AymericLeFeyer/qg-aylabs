@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RATE, FPS, VOICES, assemble, assignVoices, cleanForSpeech, envelope, fitToDuration, parseScript, sentences, toWav } from '../moteur/podcast.ts';
+import { RATE, FPS, VOICES, assemble, assignVoices, cleanForSpeech, envelope, fitToDuration, jourFrom, jourText, parseMeteo, parseScript, parseScriptFull, placeCards, sentences, toWav } from '../moteur/podcast.ts';
 
 test('podcast : une voix par agent, retenue d’une édition à l’autre', () => {
   const first = assignVoices(['chef-tech', 'journaliste', 'chef-projet'], {});
@@ -69,4 +69,41 @@ test('podcast : retours appliqués, voix demandée, retours impossibles', async 
   assert.deepEqual(r.applied, ['f1']);
   assert.deepEqual(r.voices, { 'chef-tech': 'gilles-aigu' });
   assert.deepEqual(r.unhandled, ['Mettre la tête de Tony plus grosse']);
+});
+
+test('le point du jour : tâches non faites, rendez-vous, anniversaires dans les 7 jours (masqués exclus)', () => {
+  const board = { days: [{ date: '2026-12-21', events: [{ summary: 'Dentiste', start: 630 }, { summary: 'Noël', allDay: true }],
+    tasks: [{ title: 'Test du QG', done: true }, { title: 'Répondre aux mails' }, { title: 'Navimow', overdue: true, placement: { startTime: '14:00' } }] }] };
+  const contacts = [
+    { name: 'Bastian Martin', next_birthday: { days: 0, turning: 30 } },
+    { name: 'Léa Dupont', nickname: 'Léa', next_birthday: { days: 4 } },
+    { name: 'Loin', next_birthday: { days: 20 } },
+    { name: 'Caché', hidden: true, next_birthday: { days: 1 } },
+  ];
+  const j = jourFrom(board, contacts, '2026-12-21', { condition: 'rainy', temp: 6 });
+  assert.deepEqual(j.agenda, [{ time: '10:30', title: 'Dentiste' }, { time: 'journée', title: 'Noël' }]);
+  assert.deepEqual(j.taches, [{ title: 'Répondre aux mails' }, { title: 'Navimow', time: '14:00', overdue: true }]);
+  assert.deepEqual(j.anniversaires, [{ name: 'Bastian Martin', when: 'aujourd’hui', age: 30 }, { name: 'Léa', when: 'dans 4 j' }]);
+  assert.match(jourText(j), /pluie|rainy/);
+  assert.deepEqual(jourFrom(null, null, '2026-12-21'), { meteo: null, taches: [], agenda: [], anniversaires: [] });
+});
+
+test('la météo lue dans Home Assistant : champs connus seulement, rien si pas de météo', () => {
+  assert.deepEqual(parseMeteo('```meteo\n{"condition":"cloudy","temp":6.24,"min":null,"max":8,"rain":40,"summary":"Gris"}\n```'), { condition: 'cloudy', temp: 6.2, max: 8, rain: 40, summary: 'Gris' });
+  assert.equal(parseMeteo('```meteo\n{"condition":null}\n```'), null);
+  assert.equal(parseMeteo('rien'), null);
+});
+
+test('les encarts surgissent à la phrase qui contient leurs mots', () => {
+  const lines = [{ text: 'Les sauvegardes échouent.', from: 10, to: 40 }, { text: 'Le disque du NAS est plein à 92 pour cent.', from: 50, to: 90 }];
+  const c = placeCards([{ quand: 'disque du NAS', big: '92 %', label: 'NAS plein', tone: 'alert' }, { quand: 'introuvable ici', big: 'x', label: 'y' }], lines, 10);
+  assert.deepEqual(c, [{ from: 50, big: '92 %', label: 'NAS plein', tone: 'alert' }, { from: 10, big: 'x', label: 'y' }]);
+});
+
+test('le script garde titres, encarts et rubriques', () => {
+  const raw = '```podcast\n{"segments":[{"agent":"journaliste","title":"Bonjour !","text":"Bonjour Aymeric."},{"agent":"domotique","rubrique":"meteo","title":"Gris","text":"Il pleut."},{"agent":"chef-tech","title":"Sauvegardes","text":"Ça casse.","cards":[{"quand":"casse","big":"3 nuits","label":"en échec","tone":"alert"},{"big":"","label":"vide"}]}]}\n```';
+  const { segments } = parseScriptFull(raw, new Set(['journaliste', 'domotique', 'chef-tech']));
+  assert.equal(segments[0]!.title, 'Bonjour !');
+  assert.equal(segments[1]!.rubrique, 'meteo');
+  assert.deepEqual(segments[2]!.cards, [{ quand: 'casse', big: '3 nuits', label: 'en échec', tone: 'alert' }]);
 });
