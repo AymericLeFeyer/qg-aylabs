@@ -139,6 +139,10 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 
 ## Relais entre agents
 - `moteur/relais.ts` : un agent dont la fiche a `reply.relay` (le Chef de projet → `developpeur`) peut finir sa réponse par un bloc ```relais``` `{agent, demande}`. Le moteur le retire de la réponse et le renvoie au QG, qui lance le collègue sur la même demande avec cette consigne (`server/asks.ts`, étapes « passe la main au Développeur » puis « s’y met dans … »).
+  Un collègue sans `work` (le Sysadmin, `relay: ['developpeur', 'mecano']` du Chef de projet pour les tâches Homelab) répond
+  sur la même demande (réponse ajoutée sous celle du Chef de projet, intervention préparée s'il le faut).
+- Une tâche nommée (id ou titre) dans un autre projet que celui du dépôt (Money, sans dépôt) : le moteur suit et commente
+  la tâche d'origine (`tasksNamedElsewhere`), jamais une tâche de suivi dans le projet du dépôt.
 
 ## Qui travaille, et les applis du Mac
 - `moteur/chantiers.ts` : les sessions Claude Code actives dans ~/Git (journal `~/.claude/projects/*/*.jsonl` modifié il y a

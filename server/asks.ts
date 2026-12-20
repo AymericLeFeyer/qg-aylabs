@@ -157,8 +157,26 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
     Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer, answers: answers.length > 1 ? answers.map(({ agent: x, text }) => ({ agent: x, text })) : null });
     // l'agent passe la main à un collègue (le Chef de projet au Tech lead) : le QG le lance sur la même demande
     const relay = answers.find((x) => x.agent === agent.id)?.relay;
-    const to = relay && team().agents.find((a) => a.id === relay.agent && a.work && agent.reply?.relay?.includes(a.id));
-    if (relay && to) {
+    const to = relay && team().agents.find((a) => a.id === relay.agent && (a.work || a.reply) && agent.reply?.relay?.includes(a.id));
+    if (relay && to && !to.work) {
+      // un collègue qui répond sans coder (le Chef de projet au Sysadmin pour une tâche Homelab) : il lit, prépare
+      // (une intervention à valider, une réparation permise par ses garde-fous) et répond sur la même demande
+      const at = new Date().toISOString();
+      const key = `${ask.id}:${to.id}`;
+      inflight.set(key, { agent: to.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: at });
+      try {
+        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: to.id, name: to.name, role: to.role, text: `${relay.demande}\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`, history }, to.reply!.actions === 'homelab' || to.reply!.actions === 'script' ? 480_000 : 170_000);
+        addUsage(to.id, out.cost, ask.id);
+        Object.assign(ask, {
+          chosen: to.id,
+          steps: [{ at, agent: agent.id, text: `passe la main au ${to.name}` }, { at: new Date().toISOString(), agent: to.id, text: 'a répondu' }],
+          answer: `${answer}\n\n${to.name} :\n${out.text}`,
+          answers: [{ agent: agent.id, text: answers.find((x) => x.agent === agent.id)!.text }, { agent: to.id, text: out.text }],
+        });
+      } catch (e) {
+        ask.answer = `${answer}\n\n(${to.name} n’a pas pu répondre : ${(e as Error).message})`;
+      } finally { inflight.delete(key); }
+    } else if (relay && to) {
       const at = new Date().toISOString();
       try {
         const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: to.id, name: to.name, role: to.role, text: `${relay.demande}\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`, history }, 120_000);
