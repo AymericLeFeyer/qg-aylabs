@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chefAsk, daysBefore, equipeDe, exchangesBetween, jourDe, parseEdition, projetsBrief, withSummaries, withoutBlocks, HA_LECTURE, HA_INTERDITS } from '../moteur/journaliste.ts';
+import { chefAsk, daysBefore, equipeDe, exchangesBetween, jourDe, parseEdition, projetsBrief, withSummaries, withoutBlocks } from '../moteur/journaliste.ts';
 import type { Ask } from '../shared/types.ts';
 
 test('Journaliste : jours de la semaine et dates', () => {
@@ -26,11 +26,6 @@ test('Journaliste : les échanges de la veille, regroupés par agent', () => {
   const out = exchangesBetween([ask('a', '2026-12-17T10:00:00Z', 'coach'), ask('b', '2026-12-17T11:00:00Z', 'coach'), ask('c', '2026-12-18T10:00:00Z', 'intendant')], new Map([['coach', 'Coach']]), '2026-12-17', '2026-12-17');
   assert.match(out, /## Coach \(2 échanges\)/);
   assert.doesNotMatch(out, /intendant/);
-});
-
-test('Journaliste : Home Assistant en lecture seule', () => {
-  for (const t of HA_LECTURE) assert.ok(!HA_INTERDITS.includes(t), t);
-  assert.ok(HA_INTERDITS.includes('mcp__home-assistant__ha_call_service'));
 });
 
 test('Journaliste : résumés des interviews fusionnés par agent, texte complet gardé', () => {

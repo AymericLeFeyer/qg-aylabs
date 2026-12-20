@@ -1,0 +1,149 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compactSchema, entityIds, onlyParams, isReadOnly, localAgent, pickTools, withoutThinking } from '../moteur/ollama.ts';
+import { connectMcp, rpcBody, toolText, type McpClient } from '../moteur/mcp-http.ts';
+import { baseline, compare, mcpEnv, mcpUrl, rondeMessage, soucis } from '../moteur/maison.ts';
+import { AGENTS } from '../shared/team.ts';
+
+const T = (name: string, annotations?: { readOnlyHint?: boolean }) => ({ name, ...(annotations ? { annotations } : {}) });
+
+test('IA locale : jamais supprimer, redémarrer ni les caméras ; en lecture seule, rien qui écrit', () => {
+  const tools = ['ha_search_entities', 'ha_get_state', 'ha_call_service', 'ha_config_set_automation', 'ha_config_remove_automation', 'ha_remove_entity', 'ha_restart', 'ha_manage_backup', 'ha_get_camera_image', 'ha_eval_template', 'ha_bulk_control'].map((n) => T(n));
+  const names = (o: Parameters<typeof pickTools>[1]) => pickTools(tools, o).map((t) => t.name);
+  assert.deepEqual(names({}), ['ha_search_entities', 'ha_get_state', 'ha_call_service', 'ha_config_set_automation', 'ha_eval_template', 'ha_bulk_control']);
+  assert.deepEqual(names({ readOnly: true }), ['ha_search_entities', 'ha_get_state', 'ha_eval_template']);
+  assert.deepEqual(names({ allow: ['ha_get_*', 'ha_call_service'] }), ['ha_get_state', 'ha_call_service']);
+  // l'avis du serveur l'emporte sur le nom
+  assert.equal(isReadOnly(T('ha_get_thing', { readOnlyHint: false })), false);
+  assert.equal(isReadOnly(T('do_it', { readOnlyHint: true })), true);
+});
+
+test('IA locale : la liste de Rick ne laisse passer ni suppression ni caméra', () => {
+  const rick = AGENTS.find((a) => a.id === 'domoticien')!;
+  assert.equal(rick.llm, 'local');
+  assert.equal(rick.reply?.mcp?.server, 'home-assistant');
+  assert.equal(rick.launch, undefined, 'pas de session Claude Code : elle enverrait les données de Home Assistant au cloud');
+  const offered = pickTools(['ha_get_state', 'ha_call_service', 'ha_config_remove_automation', 'ha_remove_device', 'ha_get_camera_snapshot', 'ha_manage_hacs'].map((n) => T(n)), { allow: rick.reply!.mcp!.tools });
+  assert.deepEqual(offered.map((t) => t.name), ['ha_get_state', 'ha_call_service']);
+});
+
+test('IA locale : la boucle appelle les outils puis répond, sans réflexion ni outil refusé', async () => {
+  const called: string[] = [];
+  const mcp: McpClient = {
+    tools: [{ name: 'ha_get_state', description: 'état' }, { name: 'ha_remove_entity' }],
+    call: async (n, a) => { called.push(`${n} ${JSON.stringify(a)}`); return '{"state":"on"}'; },
+    close: async () => {},
+  };
+  const replies = [
+    { message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'ha_remove_entity', arguments: {} } }, { function: { name: 'ha_get_state', arguments: { entity_id: 'light.salon' } } }] } },
+    { message: { role: 'assistant', content: '<think>hmm</think>La lampe du salon est allumée.' } },
+  ];
+  const bodies: any[] = [];
+  const fake = (async (_u: string, init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return new Response(JSON.stringify(replies.shift())); }) as typeof fetch;
+  const r = await localAgent({ system: 's', prompt: 'p', mcp, fetch: fake });
+  assert.equal(r.text, 'La lampe du salon est allumée.');
+  assert.equal(r.cost, 0);
+  assert.deepEqual(called, ['ha_get_state {"entity_id":"light.salon"}']);
+  assert.deepEqual(bodies[0].tools.map((t: any) => t.function.name), ['ha_get_state']);
+  const toolMsgs = bodies[1].messages.filter((m: any) => m.role === 'tool');
+  assert.match(toolMsgs[0].content, /refusé/);
+  assert.deepEqual(r.calls.map((c) => [c.tool, c.ok, c.write]), [['ha_remove_entity', false, false], ['ha_get_state', true, false]]);
+});
+
+test('IA locale : au dernier tour, plus d’outils', async () => {
+  const mcp: McpClient = { tools: [{ name: 'ha_get_state' }], call: async () => 'x', close: async () => {} };
+  const bodies: any[] = [];
+  const fake = (async (_u: string, init: RequestInit) => {
+    const b = JSON.parse(String(init.body)); bodies.push(b);
+    return new Response(JSON.stringify(b.tools ? { message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'ha_get_state', arguments: '{}' } }] } } : { message: { role: 'assistant', content: 'fini' } }));
+  }) as typeof fetch;
+  const r = await localAgent({ system: 's', prompt: 'p', mcp, fetch: fake, maxSteps: 2 });
+  assert.equal(r.text, 'fini');
+  assert.equal(bodies.length, 3);
+  assert.equal(withoutThinking('<think>a\nb</think>\n ok'), 'ok');
+});
+
+test('MCP HTTP : session, SSE, outils et texte des résultats', async () => {
+  const seen: { method: string; session: string | null }[] = [];
+  const fake = (async (_u: string, init: RequestInit) => {
+    const b = JSON.parse(String(init.body));
+    seen.push({ method: b.method, session: new Headers(init.headers).get('mcp-session-id') });
+    if (b.method === 'initialize') return new Response(JSON.stringify({ jsonrpc: '2.0', id: b.id, result: {} }), { headers: { 'content-type': 'application/json', 'mcp-session-id': 'S1' } });
+    if (b.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    if (b.method === 'tools/list') return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: b.id, result: { tools: [{ name: 'ha_get_state' }] } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: b.id, result: { content: [{ type: 'text', text: 'on' }] } }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const c = await connectMcp('http://x/mcp', { fetch: fake });
+  assert.deepEqual(c.tools.map((t) => t.name), ['ha_get_state']);
+  assert.equal(await c.call('ha_get_state', {}), 'on');
+  assert.deepEqual(seen.map((s) => s.session), [null, 'S1', 'S1', 'S1']);
+  assert.equal(toolText({ isError: true, content: [{ type: 'text', text: 'boum' }] }), 'ERREUR : boum');
+  assert.equal(rpcBody('', 'application/json'), null);
+});
+
+test('Rick : adresse de ha-mcp dans son .env, pas celle de l’app Claude', () => {
+  assert.equal(mcpEnv('home-assistant'), 'MCP_HOME_ASSISTANT_URL');
+  assert.equal(mcpUrl('home-assistant', {}), null);
+  assert.equal(mcpUrl('home-assistant', { MCP_HOME_ASSISTANT_URL: ' http://ha/mcp ' }), 'http://ha/mcp');
+});
+
+test('Ronde de Rick : alerte après deux rondes, une seule fois, puis « réglé »', () => {
+  const raw = JSON.stringify({ u: [{ id: 'light.salon', name: 'Salon' }, { id: 'update.core', name: 'Mise à jour' }], b: [{ id: 'sensor.porte_battery', name: 'Porte', level: 12.4 }] });
+  const now = soucis(raw);
+  assert.deepEqual(now.map((s) => s.label), ['Salon est hors ligne', 'Porte : batterie à 12 %']);
+  const r1 = compare({ seen: [], reported: {} }, now);
+  assert.equal(r1.nouveaux.length, 0, 'vu une fois : pas encore d’alerte');
+  const r2 = compare(r1.next, now);
+  assert.equal(r2.nouveaux.length, 2);
+  assert.match(rondeMessage(r2.nouveaux, r2.regles)!, /Salon est hors ligne/);
+  const r3 = compare(r2.next, now);
+  assert.equal(rondeMessage(r3.nouveaux, r3.regles), null, 'déjà dit');
+  const r4 = compare(r3.next, now.slice(1));
+  assert.deepEqual(r4.regles, ['Salon est hors ligne']);
+});
+
+test('IA locale : une action sur une entité jamais lue est refusée (pas de « light.saloon » inventé)', async () => {
+  const called: string[] = [];
+  const mcp: McpClient = {
+    tools: [{ name: 'ha_search_entities' }, { name: 'ha_call_service' }],
+    call: async (n, a) => { called.push(n); return n === 'ha_search_entities' ? '[{"entity_id":"light.salon"}]' : 'ok'; },
+    close: async () => {},
+  };
+  const replies = [
+    { tool_calls: [{ function: { name: 'ha_call_service', arguments: { domain: 'light', service: 'turn_on', entity_id: 'light.saloon' } } }] },
+    { tool_calls: [{ function: { name: 'ha_search_entities', arguments: { query: 'salon' } } }] },
+    { tool_calls: [{ function: { name: 'ha_call_service', arguments: { domain: 'light', service: 'turn_on', entity_id: 'light.salon' } } }] },
+    { content: 'Allumée.' },
+  ];
+  const fake = (async () => new Response(JSON.stringify({ message: { role: 'assistant', content: '', ...replies.shift() } }))) as unknown as typeof fetch;
+  const r = await localAgent({ system: 's', prompt: 'p', mcp, fetch: fake });
+  assert.deepEqual(called, ['ha_search_entities', 'ha_call_service']);
+  assert.deepEqual(r.calls.map((c) => [c.tool, c.ok, c.write]), [['ha_call_service', false, true], ['ha_search_entities', true, false], ['ha_call_service', true, true]]);
+  assert.deepEqual(entityIds({ a: ['light.x', 'pas une entité'], b: { c: 'sensor.t_1' } }), ['light.x', 'sensor.t_1']);
+});
+
+test('IA locale : schémas allégés pour un petit modèle', () => {
+  const out = compactSchema({ type: 'object', properties: { q: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null, description: 'x'.repeat(300) } } }) as any;
+  assert.equal(out.properties.q.type, 'string');
+  assert.equal('default' in out.properties.q, false);
+  assert.ok(out.properties.q.description.length <= 160);
+});
+
+test('Ronde de Rick : réponse de ha-mcp (sous result) et point de départ silencieux', () => {
+  const raw = JSON.stringify({ success: true, template: 't', result: { u: [{ id: 'light.a', name: 'A' }], b: [{ id: 'sensor.b_battery', name: 'B', level: 5 }] } });
+  const now = soucis(raw);
+  assert.equal(now.length, 2);
+  const r = compare(baseline(now), now);
+  assert.deepEqual(r.nouveaux.map((s) => s.label), ['B : batterie à 5 %'], 'déjà hors ligne au départ : pas d’alerte ; la batterie, si');
+});
+
+test('IA locale : seulement les paramètres utiles d’un outil', () => {
+  const out = onlyParams({ type: 'object', properties: { query: {}, registry_type: {}, result_fields: {} }, required: ['query', 'registry_type'] }, ['query']) as any;
+  assert.deepEqual(Object.keys(out.properties), ['query']);
+  assert.deepEqual(out.required, ['query']);
+});
+
+test('Ronde de Rick : pas d’alerte pour la batterie d’un téléphone', () => {
+  const now = soucis(JSON.stringify({ result: { u: [], b: [{ id: 'sensor.iphone_emilie_battery_level', name: 'iPhone', level: 3 }, { id: 'sensor.porte_battery', name: 'Porte', level: 8 }] } }));
+  assert.deepEqual(now.map((s) => s.id), ['b:sensor.porte_battery']);
+});

@@ -1,0 +1,147 @@
+// La maison, en local seulement : Rick (le domoticien) lit et pilote Home Assistant par ha-mcp avec l'IA locale (Ollama).
+// Décision d'Aymeric (2026-12-20) : aucune donnée de Home Assistant ne part chez Claude. Rick lit, analyse et agit sur ce
+// Mac ; seule sa réponse (son résumé) peut ensuite aller ailleurs (Telegram, le Journaliste, le podcast).
+// L'adresse de ha-mcp est à Rick : MCP_HOME_ASSISTANT_URL dans le .env du Mac (pas le MCP de l'app Claude).
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { connectMcp, type McpClient } from './mcp-http.ts';
+import { localAgent, localReady, type LocalCall } from './ollama.ts';
+
+export const RICK = 'domoticien';
+
+/** L'adresse d'un serveur MCP pour l'IA locale : MCP_<NOM>_URL dans le .env du Mac (home-assistant → MCP_HOME_ASSISTANT_URL). */
+export const mcpEnv = (server: string) => `MCP_${server.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_URL`;
+export const mcpUrl = (server: string, env: NodeJS.ProcessEnv = process.env) => env[mcpEnv(server)]?.trim() || null;
+
+/** Le journal de ce que les agents locaux ont appelé (sur le Mac seulement). */
+const JOURNAL = path.join(os.homedir(), 'Library/Logs/qg-aylabs-local.log');
+function journal(agent: string, c: LocalCall) {
+  const line = `${new Date().toISOString()} ${agent} ${c.write ? 'ÉCRIT' : 'lit'} ${c.tool} ${JSON.stringify(c.args).slice(0, 400)} ${c.ok ? 'ok' : 'ÉCHEC'}\n`;
+  try { fs.appendFileSync(JOURNAL, line); } catch { /* journal facultatif */ }
+}
+
+export class Indisponible extends Error {}
+
+/** Ouvre le serveur MCP d'un agent ; une erreur `Indisponible` si l'adresse manque ou s'il ne répond pas. */
+export async function openMcp(server: string): Promise<McpClient> {
+  const url = mcpUrl(server);
+  if (!url) throw new Indisponible(`l’adresse de ${server} n’est pas réglée (${mcpEnv(server)} dans le .env du Mac)`);
+  try { return await connectMcp(url, { name: server, timeoutMs: 30_000 }); } catch (e) {
+    throw new Indisponible(`le serveur MCP ${server} ne répond pas (${(e as Error).message})`);
+  }
+}
+
+/** La réponse d'un agent `llm: 'local'` : Ollama, avec les outils de son serveur MCP s'il en a. `readOnly` : rien que lire (interviews, ronde). */
+export async function thinkLocal(o: { agent: string; system: string; prompt: string; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> }; readOnly?: boolean; maxSteps?: number; timeoutMs?: number }): Promise<{ text: string; cost: number; writes: number }> {
+  const missing = await localReady();
+  if (missing) throw new Error(missing);
+  const mcp = o.mcp ? await openMcp(o.mcp.server) : null;
+  let writes = 0;
+  try {
+    const r = await localAgent({
+      system: o.system, prompt: o.prompt, mcp, allow: o.mcp?.tools, params: o.mcp?.params, readOnly: o.readOnly, maxSteps: o.maxSteps, timeoutMs: o.timeoutMs,
+      onCall: (c) => { if (c.write) writes++; journal(o.agent, c); },
+    });
+    return { text: r.text, cost: 0, writes };
+  } finally { await mcp?.close(); }
+}
+
+/** Ce que l'agent local sait de ses outils (ajouté à sa consigne). */
+export const LOCAL_TOOLS_RULES = (server: string, readOnly: boolean) => `## Tes outils
+Tu as les outils du serveur ${server}, appelés sur ce Mac (rien ne sort de la maison). Tu tutoies Aymeric (jamais « vous »). Lis toujours l'état réel avant de répondre : n'invente jamais un état, une valeur ni un entity_id.
+Les pièces et les appareils ont des noms FRANÇAIS : cherche en français, un seul mot court à la fois (« salon », « chambre », « température », « lumière »), sans filtre d'abord ; ne traduis jamais en anglais. La recherche donne aussi l'état : souvent, une recherche suffit.
+Avant d'agir, utilise l'entity_id exact lu dans un résultat.
+Ne dis qu'une action est faite que si l'outil l'a confirmée ; sinon dis ce qui a échoué.
+${readOnly ? 'Cette fois tu ne fais QUE lire : aucune action, aucun changement.' : `La demande d'Aymeric vaut accord : s'il te demande d'allumer, d'éteindre, de régler, d'afficher ou de créer une automatisation, fais-le, puis dis ce que tu as fait.
+Si la demande est ambiguë (quelle pièce, quelle lampe) ou si une action te semble utile sans qu'il l'ait demandée, ne fais rien : propose-la et demande.
+Tu ne supprimes jamais rien. Caméras : jamais.`}
+Si un outil répond par une erreur, réessaie au plus une fois autrement, sinon dis ce qui ne marche pas.`;
+
+// --- La ronde de Rick : appareils indisponibles et batteries faibles, sans IA (un seul modèle Jinja lu par ha-mcp) ---
+export const RONDE_TEMPLATE = `{% set ns = namespace(u=[], b=[]) %}{% for s in states %}{% if s.state == 'unavailable' %}{% set ns.u = ns.u + [{'id': s.entity_id, 'name': s.name}] %}{% endif %}{% if s.attributes.device_class == 'battery' and s.attributes.unit_of_measurement == '%' and s.state | is_number and s.state | float < 20 %}{% set ns.b = ns.b + [{'id': s.entity_id, 'name': s.name, 'level': s.state | float}] %}{% endif %}{% endfor %}{{ {'u': ns.u, 'b': ns.b} | tojson }}`;
+/** Domaines trop bavards pour une alerte (boutons, mises à jour, aides…). */
+const BRUIT = new Set(['button', 'update', 'event', 'scene', 'script', 'automation', 'number', 'select', 'text', 'image', 'input_button', 'conversation', 'tts', 'stt', 'wake_word', 'assist_satellite', 'camera', 'device_tracker', 'persistent_notification']);
+
+/** Batteries qu'on recharge soi-même (téléphones, tablettes, montres) : pas d'alerte. RONDE_IGNORE = autre motif. */
+const IGNORE = new RegExp(process.env.RONDE_IGNORE || 'iphone|ipad|phone|pixel|galaxy|watch|macbook|tablette', 'i');
+
+export interface Souci { id: string; label: string }
+export function soucis(raw: string): Souci[] {
+  const m = /\{[\s\S]*\}/.exec(raw);
+  if (!m) throw new Error('réponse de la ronde illisible');
+  type R = { u?: { id: string; name?: string }[]; b?: { id: string; name?: string; level?: number }[] };
+  // ha-mcp rend { success, result: { u, b } } ; le modèle seul rend { u, b }
+  const j = JSON.parse(m[0]) as R & { result?: R | string };
+  const o: R = typeof j.result === 'string' ? JSON.parse(j.result) : j.result ?? j;
+  const out: Souci[] = [];
+  for (const u of o.u ?? []) if (!BRUIT.has(u.id.split('.')[0]!)) out.push({ id: `u:${u.id}`, label: `${u.name || u.id} est hors ligne` });
+  for (const b of o.b ?? []) if (!IGNORE.test(`${b.id} ${b.name ?? ''}`)) out.push({ id: `b:${b.id}`, label: `${b.name || b.id} : batterie à ${Math.round(b.level ?? 0)} %` });
+  return out;
+}
+
+/** Ce qui change d'une ronde à l'autre. Un souci doit être vu deux rondes de suite (pas d'alerte pour un appareil qui clignote). */
+export interface RondeState { seen: string[]; reported: Record<string, string> }
+export function compare(prev: RondeState, now: Souci[]): { next: RondeState; nouveaux: Souci[]; regles: string[] } {
+  const seen = new Set(prev.seen);
+  const ids = new Set(now.map((s) => s.id));
+  const nouveaux = now.filter((s) => seen.has(s.id) && !prev.reported[s.id]);
+  const regles = Object.entries(prev.reported).filter(([id]) => !ids.has(id)).map(([, label]) => label);
+  const reported: Record<string, string> = {};
+  for (const [id, label] of Object.entries(prev.reported)) if (ids.has(id)) reported[id] = label;
+  for (const s of nouveaux) reported[s.id] = s.label;
+  return { next: { seen: [...ids], reported }, nouveaux, regles };
+}
+
+/** Le point de départ : les appareils déjà hors ligne comptent comme déjà signalés. */
+export function baseline(now: Souci[]): RondeState {
+  const reported: Record<string, string> = {};
+  for (const s of now) if (s.id.startsWith('u:')) reported[s.id] = s.label;
+  return { seen: now.map((s) => s.id), reported };
+}
+
+export function rondeMessage(nouveaux: Souci[], regles: string[]): string | null {
+  if (!nouveaux.length && !regles.length) return null;
+  const lines: string[] = [];
+  if (nouveaux.length) lines.push(`🏠 À regarder :\n${nouveaux.slice(0, 15).map((s) => `• ${s.label}`).join('\n')}${nouveaux.length > 15 ? `\n• … et ${nouveaux.length - 15} autres` : ''}`);
+  if (regles.length) lines.push(`✅ Réglé : ${regles.slice(0, 10).join(' ; ')}${regles.length > 10 ? '…' : ''}`);
+  return lines.join('\n\n');
+}
+
+/** Une ronde : lit Home Assistant, compare à la précédente (fichier d'état), rend le message à envoyer ou null. */
+export async function ronde(stateFile: string): Promise<string | null> {
+  const mcp = await openMcp('home-assistant');
+  let raw: string;
+  try { raw = await mcp.call('ha_eval_template', { template: RONDE_TEMPLATE }); } finally { await mcp.close(); }
+  if (raw.startsWith('ERREUR')) throw new Error(raw.slice(0, 200));
+  const now = soucis(raw);
+  let prev: RondeState;
+  try { prev = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as RondeState; } catch {
+    // première ronde : ce qui est déjà hors ligne est connu (pas 300 alertes d'un coup) ; les batteries faibles, si
+    prev = baseline(now);
+  }
+  const { next, nouveaux, regles } = compare(prev, now);
+  fs.writeFileSync(stateFile, JSON.stringify(next));
+  return rondeMessage(nouveaux, regles);
+}
+
+/** Lance la ronde toutes les 30 min (RICK_RONDE=off pour la couper). Home Assistant injoignable : un seul message, puis un quand ça revient. */
+export function startRonde(o: { cache: string; notify: (text: string) => Promise<unknown>; log: (m: string) => void; every?: number }) {
+  const state = path.join(o.cache, 'maison-ronde.json');
+  let down = false;
+  const tick = async () => {
+    // tant qu'Aymeric n'a pas réglé l'adresse, la ronde se tait
+    if (!mcpUrl('home-assistant')) return;
+    try {
+      const msg = await ronde(state);
+      if (down) { down = false; await o.notify('✅ Home Assistant répond de nouveau (ha-mcp).'); }
+      if (msg) await o.notify(msg);
+    } catch (e) {
+      o.log(`Rick (ronde) : ${(e as Error).message}`);
+      if (!down && e instanceof Indisponible) { down = true; await o.notify(`⚠️ Je n’arrive plus à lire Home Assistant : ${(e as Error).message}.`).catch(() => {}); }
+    }
+  };
+  setTimeout(() => void tick(), 60_000).unref();
+  setInterval(() => void tick(), o.every ?? 30 * 60_000).unref();
+}

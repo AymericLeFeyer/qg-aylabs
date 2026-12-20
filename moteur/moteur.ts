@@ -28,7 +28,7 @@ import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram } from './telegram.ts';
 import { VEILLE_SYSTEM, budgetVideos, costEach, decide, mcpConfig, readJournal, runNote, runVeille, veilleArgs, veillePrompt, type Trigger, type VideoPlan } from './veille-video.ts';
-import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, news, commitsSince, daysBefore, deepAsk, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
+import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, news, commitsSince, daysBefore, deepAsk, MAISON_BILAN, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import { TEAMS, TEAM_LABEL, type Ask, type ReplyContext, type Turn } from '../shared/types.ts';
@@ -51,6 +51,7 @@ import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
 import { startRelance } from './relance.ts';
+import { Indisponible, LOCAL_TOOLS_RULES, RICK, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { PROJETS_RULES, WANTS_TASKS, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, tasksNamedElsewhere, type ProjetItem, type Report } from './projets.ts';
@@ -265,6 +266,8 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
   const persona = [path.join(ROOT, 'agents', agent.id, 'CLAUDE.md'), agent.launch ? path.join(expandHome(agent.launch.cwd), 'CLAUDE.md') : ''].find((f) => f && fs.existsSync(f));
   const rules = persona ? fs.readFileSync(persona, 'utf8') : `Tu es ${name} (${role}) : ${agent.mission}`;
   const day = today();
+  // l'IA locale (Ollama sur ce Mac) : la demande et ce que lisent ses outils ne partent pas dans le cloud
+  const local = agent.llm === 'local';
   let scriptTarget: string | null = null;
   const projectNames = new Map<string, string>(), projetById = new Map<string, ProjetItem>();
   // en interview (dry), une source qui ne répond pas ne fait pas sauter le chef du daily : il dit qu'elle manque
@@ -361,11 +364,19 @@ Nous sommes le ${day.long} (${day.iso}), heure de Paris.
 Tu réponds en un seul message, lu sur un téléphone (Telegram) ou dans le QG. Donne directement la réponse :
 ne te présente pas, ne reformule pas la question, pas de formule d'introduction ni de conclusion. Aéré, sans tableau,
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
-Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
+${local && agent.reply.mcp ? LOCAL_TOOLS_RULES(agent.reply.mcp.server, dry) : `Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.`}
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
 Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.reply.actions === 'montage' ? `\n\n${MONTAGE_RULES}` : ''}${agent.reply.actions === 'memoire' ? `\n\n${MEMOIRE_RULES}` : ''}${notesFor(agent.id) ? `\n\n${notesFor(agent.id)}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
-  const out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
+  const ask = { system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() };
+  let out: { text: string; cost: number | null };
+  if (local) {
+    // ses outils MCP éteints : il le dit, sans rien inventer (et sans faire échouer la demande)
+    try { out = await thinkLocal({ agent: agent.id, ...ask, mcp: agent.reply.mcp, readOnly: dry, timeoutMs: 300_000 }); } catch (e) {
+      if (!(e instanceof Indisponible)) throw e;
+      return { text: `Je ne peux pas lire la maison pour l’instant : ${e.message}.`, cost: null };
+    }
+  } else out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', ...ask }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
   if (relayTo.length) { const r = parseRelay(out.text, relayTo.map((a) => a.id)); out.text = r.text; held.relay = r.relay; }
   // une interview du Journaliste : l'agent ne fait rien, même si sa réponse contient un bloc d'action
@@ -728,7 +739,8 @@ async function podcastJour(date: string): Promise<Jour> {
   const [board, contacts, meteo] = await Promise.all([
     get(`https://aylabs-creator-studio.lefeyer.fr/api/planning/board?from=${date}&to=${date}&today=${date}`).catch(warn('agenda')),
     get(`${PEOPLE_URL}/api/contacts`).catch(warn('People')),
-    runClaude(claudeBin(), CACHE, { model: MODELS['claude-sonnet'] ?? MODELS[me.llm]!, system: METEO_SYSTEM, prompt: `La météo d'aujourd'hui (${date}) à la maison.`, mcpFile: appMcpFile() }, 4 * 60_000)
+    // Rick la lit en local (ha-mcp + Ollama) : seul le petit bloc météo en sort
+    thinkLocal({ agent: RICK, system: METEO_SYSTEM, prompt: `La météo d'aujourd'hui (${date}) à la maison.`, mcp: { server: 'home-assistant', tools: ['ha_search*', 'ha_get_*', 'ha_eval_template'] }, readOnly: true, timeoutMs: 4 * 60_000 })
       .then((o) => parseMeteo(o.text)).catch(warn('météo')),
   ]);
   return jourFrom(board, contacts, date, meteo);
@@ -790,7 +802,7 @@ async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<strin
   const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
   const from = daysBefore(c.day, 7), to = daysBefore(c.day, 1);
   let prompt = `Nous sommes le ${today().long} (${c.day}). La semaine couverte : du ${from} au ${to}.\n\n## Tes derniers numéros (ne te répète pas)\n${c.previous}`;
-  let extra = 0, web = false, mcpFile: string | undefined;
+  let extra = 0, web = false;
   c.actif.step(`écrit le dossier « ${t.label} »`);
   if (t.kind === 'qg') {
     prompt += `\n\n## Les échanges d'Aymeric avec les agents cette semaine\n${exchangesBetween(c.asks, c.names, from, to, 300)}\n\n## Les commits des applis cette semaine\n${commitsSince(GIT, from, to)}${c.interviews.length ? `\n\n## Les interviews de ce matin\n${c.interviews.map((i) => `### ${i.name}\n${i.text}`).join('\n\n')}` : ''}`;
@@ -804,10 +816,14 @@ async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<strin
   } else if (t.kind === 'veille') {
     web = true;
   } else if (t.kind === 'maison') {
-    mcpFile = appMcpFile();
+    // Rick fait le bilan en local (lecture seule) ; le Journaliste ne reçoit que son rapport, jamais les données brutes
+    const b = track({ agent: RICK, text: 'dossier du Journaliste', step: 'fait le bilan de la maison' });
+    const rick = AGENTS.find((a) => a.id === RICK)!;
+    const r = await reply({ agent: RICK, name: rick.name, role: rick.role, text: `${deepAsk(t, from, to)}\n\n${MAISON_BILAN}`, dry: true }).finally(() => b.done());
+    prompt += `\n\n## Le rapport de ${rick.name} (${rick.role}), lu en local dans Home Assistant\n${r.text}`;
   }
   prompt += c.projetsText;
-  const out = await runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: themeSystem(t), prompt, web, mcpFile }, 25 * 60_000);
+  const out = await runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system: themeSystem(t), prompt, web }, 25 * 60_000);
   const { summaries: _, ...parsed } = parseEdition(out.text, c.projectIds);
   const ed: Edition = { date: c.day, kind: 'theme', theme: t.id, ...parsed, interviews: [], cost: (out.cost ?? 0) + extra };
   await publish(ed);
@@ -922,6 +938,8 @@ async function veilleAlert(text: string) {
 // la ronde teste aussi la lecture des dossiers du Comptable (~/Documents peut être bloqué par macOS) : une alerte, une seule fois
 if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`), 10 * 60_000,
   { compta: { state: path.join(CACHE, 'compta-acces.txt'), notify: (t) => telegram.notify(t, 'comptable') } });
+// la ronde de Rick (en local, sans IA : un modèle Jinja lu par ha-mcp) : hors ligne et batteries faibles, toutes les 30 min
+if (telegram && process.env.RICK_RONDE !== 'off') startRonde({ cache: CACHE, notify: (t) => telegram.notify(t, RICK), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
   return telegram.notify(String(text));

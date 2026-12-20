@@ -145,7 +145,7 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
       const key = `${ask.id}:${a.id}`;
       inflight.set(key, { agent: a.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
       try {
-        const out = await call<{ text: string; cost?: number | null; relay?: { agent: string; demande: string } }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.id === 'ameliorateur' ? 480_000 : 170_000);
+        const out = await call<{ text: string; cost?: number | null; relay?: { agent: string; demande: string } }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.id === 'ameliorateur' || a.llm === 'local' ? 480_000 : 170_000);
         addUsage(a.id, out.cost, ask.id);
         return { agent: a.id, text: out.text, relay: a === agent ? out.relay : undefined };
       } catch (e) {
@@ -165,7 +165,7 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
       const key = `${ask.id}:${to.id}`;
       inflight.set(key, { agent: to.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: at });
       try {
-        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: to.id, name: to.name, role: to.role, text: `${relay.demande}\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`, history }, to.reply!.actions === 'homelab' || to.reply!.actions === 'script' ? 480_000 : 170_000);
+        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: to.id, name: to.name, role: to.role, text: `${relay.demande}\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`, history }, to.reply!.actions === 'homelab' || to.reply!.actions === 'script' || to.llm === 'local' ? 480_000 : 170_000);
         addUsage(to.id, out.cost, ask.id);
         Object.assign(ask, {
           chosen: to.id,
@@ -221,7 +221,7 @@ export async function answerAlso(id: string, history: Turn[] = []): Promise<Ask>
     const key = `${ask.id}:${a.id}`;
     inflight.set(key, { agent: a.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
     try {
-      const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.id === 'ameliorateur' || a.reply!.actions === 'homelab' || a.reply!.actions === 'script' ? 480_000 : 170_000);
+      const out = await call<{ text: string; cost?: number | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.id === 'ameliorateur' || a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.llm === 'local' ? 480_000 : 170_000);
       addUsage(a.id, out.cost, ask.id);
       return { agent: a.id, text: out.text };
     } catch (e) {

@@ -122,8 +122,8 @@ export const LLMS: Llm[] = [
     strength: 'Transforme la voix en texte, sans rien envoyer hors de la maison.' },
   { id: 'voix', name: 'Piper (synthèse vocale)', short: 'Piper', vendor: 'Piper (libre)', where: 'local', runs: 'Mac mini (service fr.aylabs.piper, port 8010)', color: '#f472b6', model: 'voix françaises siwis, tom, upmc, gilles',
     strength: 'Transforme le texte en voix, sur le Mac, rien ne sort de la maison.', note: 'Une voix par agent (voix.json) ; sert au podcast du daily.' },
-  { id: 'local', name: 'IA locale', short: 'Local', vendor: 'Ollama', where: 'local', runs: 'Mac mini (Ollama), rien ne sort de la maison', color: '#7bd88f', model: 'à choisir',
-    strength: 'Gratuite et privée : les données restent à la maison.', note: 'Aucun modèle installé dans Ollama sur le Mac pour l’instant.' },
+  { id: 'local', name: 'IA locale', short: 'Local', vendor: 'Ollama', where: 'local', runs: 'Mac mini (Ollama), rien ne sort de la maison', color: '#7bd88f', model: 'qwen3:14b',
+    strength: 'Gratuite et privée : les données restent à la maison.', note: 'Le moteur du Mac fait la boucle avec les outils MCP (moteur/ollama.ts) : un agent `llm: \'local\'` avec `reply.mcp` lit et agit sans passer par le cloud.' },
 ];
 
 export const AGENTS: AgentDef[] = [
@@ -384,16 +384,29 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'domoticien', name: 'Rick', role: 'Domotique et Home Assistant', kind: 'agent', team: 'maison', color: '#0ea5e9',
     look: { hat: { kind: 'casque-audio', color: '#0ea5e9' }, glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#ffd166' },
-    llm: 'claude-sonnet', internet: false,
-    mission: 'Le domoticien de la maison : Home Assistant (lumières, chauffage, scènes, automatisations, appareils hors ligne, batteries), afficheurs AWTRIX et puces NFC. Caméras jamais en direct, seulement par ha-mcp. Alfred, le chef maison, lui passe les demandes.',
-    launch: { cwd: '~/Git/qg-aylabs/agents/domoticien', mcp: 'app-claude' },
-    reply: { context: [] },
+    // tout en local (décision d'Aymeric, 2026-12-20) : aucune donnée de Home Assistant ne part chez Claude
+    llm: 'local', internet: false,
+    mission: 'Le domoticien de la maison : Home Assistant (lumières, chauffage, scènes, automatisations, appareils hors ligne, batteries), afficheurs AWTRIX et puces NFC. Caméras jamais. Alfred, le chef maison, lui passe les demandes.',
+    // le moteur du Mac le fait répondre avec Ollama et appelle lui-même ha-mcp (moteur/maison.ts, moteur/ollama.ts)
+    reply: { context: [], mcp: { server: 'home-assistant', tools: [
+      // lire (un petit modèle se perd dans les 37 outils de ha-mcp : seulement l'essentiel)
+      'ha_search', 'ha_get_state', 'ha_get_entity', 'ha_get_overview', 'ha_get_history', 'ha_list_floors_areas', 'ha_eval_template',
+      'ha_get_device', 'ha_config_get_automation', 'ha_config_get_script', 'ha_config_get_scene', 'ha_get_automation_traces',
+      // agir (absents tant que ha-mcp est réglé en lecture seule)
+      'ha_call_service', 'ha_bulk_control', 'ha_config_set_automation', 'ha_config_set_script', 'ha_config_set_scene',
+    ], params: {
+      ha_search: ['query', 'domain_filter', 'area_filter', 'limit'],
+      ha_get_state: ['entity_id'],
+      ha_get_history: ['entity_ids', 'start_time', 'end_time', 'period', 'summary'],
+      ha_get_overview: ['domains', 'detail_level'],
+      ha_get_entity: ['entity_id'],
+    } } },
     grants: [
-      { tool: 'home-assistant', access: 'ecriture', via: 'mcp', note: 'serveur MCP « home-assistant » (ha-mcp) de l’app Claude' },
-      { tool: 'awtrix', access: 'ecriture', via: 'api' },
-      { tool: 'nfc', access: 'ecriture', via: 'api' },
+      { tool: 'home-assistant', access: 'ecriture', via: 'mcp', note: 'ha-mcp appelé par le moteur du Mac pour l’IA locale (MCP_HOME_ASSISTANT_URL) ; jamais supprimer, jamais les caméras' },
+      { tool: 'awtrix', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
+      { tool: 'nfc', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
     ],
-    today: 'Le MCP Home Assistant est branché dans l’app Claude : Rick travaille en session avec toi.', running: 'session',
+    today: 'Tourne uniquement sur l’IA locale (Ollama, qwen3:14b) : il lit et pilote Home Assistant par ha-mcp sur le Mac, rien ne part dans le cloud. Ta demande vaut accord ; il demande si c’est ambigu. Ronde toutes les 30 min (hors ligne, batteries < 20 %), alerte sur Telegram. Il lit aussi la météo du podcast et fait le bilan maison de News.', running: 'demande',
     with: ['domotique', 'ayko'],
   },
   {

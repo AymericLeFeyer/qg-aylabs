@@ -5,7 +5,7 @@
 //     et écrit un récap bref (titre, résumé, chiffres, corps en markdown, sources).
 //  3. Selon le jour (réglages de News : quel sujet quel jour), il ajoute le dossier du jour :
 //     `qg` bilan de la semaine du QG, `agent` rapport approfondi d'un agent (le Coach…), `veille` recherche web sur un
-//     sujet, `maison` grand bilan Home Assistant (MCP ha-mcp, outils de lecture seulement).
+//     sujet, `maison` grand bilan de la maison, fait par Rick en local (Ollama + ha-mcp) : le Journaliste ne lit que son rapport.
 // News est joint par Pangolin : seules les routes `/api/agent/*` y passent sans connexion, avec le jeton NEWS_TOKEN.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -146,7 +146,7 @@ Tu écris le DOSSIER DU JOUR de News : « ${t.label} ». Plus long et plus fouil
 ${t.kind === 'veille' ? `C'est de la veille : fais une vraie recherche web sur les 7 derniers jours (6 à 15 recherches, lis les pages qui comptent). Sujet : ${t.brief}
 Couvre : les nouveautés et annonces, les mises à jour importantes, les vidéos YouTube marquantes (chaîne, titre, lien), ce qui a changé ou fait débat, et ce qui pourrait faire une vidéo pour AyLabs (« ## Idées de vidéos », 2 ou 3). Dates précises, rien d'inventé, rien de plus vieux que 2 semaines sauf pour le contexte. Ne répète pas ce que tes derniers numéros ont déjà dit.` : ''}${t.kind === 'qg' ? `C'est le bilan de la semaine du QG : ${t.brief}
 À partir des échanges, des commits et des interviews : ce que l'équipe a fait, les agents les plus sollicités, ce qui a bien marché, ce qui a coincé, les applis qui ont bougé, et les priorités proposées pour la semaine qui vient. Pas de recherche web.` : ''}${t.kind === 'agent' ? `Le rapport vient d'un agent du QG (ci-dessous) : mets-le en forme en article, garde ses chiffres et ses conseils, cite-le, n'invente rien. Sujet : ${t.brief} Pas de recherche web.` : ''}${t.kind === 'maison' ? `C'est le grand bilan de la maison (Home Assistant) : ${t.brief}
-Utilise les outils Home Assistant (lecture seule) : appareils hors ligne ou indisponibles, batteries faibles (< 25 %, triées), mises à jour en attente, intégrations en erreur, automatisations en échec, journaux d'erreurs, ce qu'il faudrait changer ou ranger. Chiffres précis, une liste d'actions concrètes à la fin (« ## À faire »). N'agis sur rien : tu ne changes rien dans Home Assistant.` : ''}
+Le rapport vient de Rick, le domoticien, qui a lu Home Assistant sur le Mac (ci-dessous) : mets-le en forme, garde ses chiffres, n'invente rien, une liste d'actions concrètes à la fin (« ## À faire »). Pas de recherche web.` : ''}
 ${FORMAT}`;
 
 /** Le JSON du bloc ```edition``` (ou, à défaut, le premier objet JSON de la réponse). */
@@ -185,27 +185,14 @@ export function projetsBrief(projects: { id: string; name: string; archived: boo
 /** Retire tout bloc d'action (```actions```, ```projets```…) d'une interview : il ne doit rien faire. */
 export const withoutBlocks = (t: string) => t.replace(/```[a-z]*\s*[\s\S]*?```/gi, '').trim();
 
-// --- Claude avec outils (web, Home Assistant) ---
-/** Outils Home Assistant en lecture seule pour le bilan de la maison (les autres sont refusés). */
-export const HA_LECTURE = ['ha_search', 'ha_get_state', 'ha_get_entity', 'ha_get_device', 'ha_get_overview', 'ha_get_history', 'ha_get_logs',
-  'ha_list_floors_areas', 'ha_get_integration', 'ha_config_get_automation', 'ha_get_automation_traces', 'ha_eval_template', 'ha_list_services', 'ha_get_hacs_info']
-  .map((t) => `mcp__home-assistant__${t}`);
-/** Ceux qui écrivent : refusés explicitement, en plus de la liste blanche. */
-export const HA_INTERDITS = ['ha_call_service', 'ha_restart', 'ha_set_integration', 'ha_set_device', 'ha_set_entity', 'ha_set_area_or_floor', 'ha_config_set_helper',
-  'ha_config_set_automation', 'ha_config_set_script', 'ha_config_set_scene', 'ha_config_set_dashboard', 'ha_config_set_dashboard_resource', 'ha_config_remove_automation',
-  'ha_config_remove_script', 'ha_remove_device', 'ha_remove_entity', 'ha_remove_helpers_integrations', 'ha_manage_hacs', 'ha_manage_app', 'ha_manage_backup', 'ha_manage_energy_prefs']
-  .map((t) => `mcp__home-assistant__${t}`);
+// --- Claude avec outils (web) ---
+/** Ce que Rick vérifie pour le bilan de la maison (en local, lecture seule ; voir moteur/maison.ts). */
+export const MAISON_BILAN = `C'est le grand bilan de la maison : lis Home Assistant avec tes outils (lecture seule) : appareils hors ligne ou indisponibles, batteries faibles (< 25 %, triées), mises à jour en attente, intégrations en erreur, automatisations en échec, journaux d'erreurs, ce qu'il faudrait changer ou ranger. Chiffres précis, une liste d'actions concrètes à la fin (« À faire »). N'agis sur rien.`;
 
-/** Les outils de Claude Code refusés au bilan de la maison (il n'a besoin que de Home Assistant). */
-export const SANS_SYSTEME = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent'];
-
-export function runClaude(bin: string, cwd: string, o: { model: string; system: string; prompt: string; web?: boolean; mcpFile?: string }, ms: number): Promise<{ text: string; cost: number | null }> {
-  const allowed = [...(o.web ? ['WebSearch', 'WebFetch'] : []), ...(o.mcpFile ? HA_LECTURE : [])];
-  const args = ['-p', '--model', o.model, '--output-format', 'json', '--system-prompt', o.system,
-    // avec Home Assistant, pas de --tools (il masquerait aussi les outils MCP) : la liste blanche et les refus suffisent
-    ...(o.mcpFile ? [] : ['--tools', o.web ? 'WebSearch,WebFetch' : '']),
-    ...(allowed.length ? ['--allowedTools', allowed.join(',')] : []),
-    ...(o.mcpFile ? ['--mcp-config', o.mcpFile, '--strict-mcp-config', '--disallowedTools', [...HA_INTERDITS, ...SANS_SYSTEME].join(',')] : [])];
+/** Claude sans autre outil que le web s'il le faut. Jamais Home Assistant : c'est Rick, en local, qui le lit. */
+export function runClaude(bin: string, cwd: string, o: { model: string; system: string; prompt: string; web?: boolean }, ms: number): Promise<{ text: string; cost: number | null }> {
+  const args = ['-p', '--model', o.model, '--output-format', 'json', '--system-prompt', o.system, '--tools', o.web ? 'WebSearch,WebFetch' : '',
+    ...(o.web ? ['--allowedTools', 'WebSearch,WebFetch'] : [])];
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { cwd, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-journaliste' } });
     let out = '', err = '';

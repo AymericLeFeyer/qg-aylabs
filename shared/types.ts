@@ -122,7 +122,10 @@ export interface AgentDef {
    */
   /** actions : 'todo' (Intendant), 'homelab' (Mécano : redémarrer, redéployer), 'repas' (Cuisinier : planning de Bonap), 'montage' (Chef vidéo, Monteur), 'memoire' (Archiviste : « souviens-toi ») */
   /** relay : les collègues à qui il peut passer la main (le QG les lance sur la même demande) */
-  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' | 'script' | 'projets' | 'repas' | 'montage' | 'memoire'; relay?: string[] };
+  /** `mcp` : les outils d'un serveur MCP, seulement pour un agent `llm: 'local'` (le moteur les appelle sur le Mac, moteur/ollama.ts) ;
+   * adresse dans MCP_<SERVEUR>_URL du .env du Mac ; `tools` = noms permis (exacts ou préfixes `ha_get_*`), jamais supprimer ;
+   * `params` = pour un outil, les seuls paramètres montrés au modèle (les autres sont retirés de l'appel). */
+  reply?: { context: ReplyContext[]; actions?: 'todo' | 'homelab' | 'script' | 'projets' | 'repas' | 'montage' | 'memoire'; relay?: string[]; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> } };
   /** déjà autonome (tourne seul) ou déjà au travail en session Claude Code avec Aymeric */
   running?: 'autonome' | 'appli' | 'session' | 'demande';
 }

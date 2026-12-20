@@ -1,0 +1,155 @@
+// L'IA locale (Ollama, sur ce Mac) : un agent `llm: 'local'` y répond, avec les outils d'un serveur MCP s'il en a.
+// Rien ne sort de la maison : ni la demande, ni les données lues par les outils. Le moteur fait la boucle :
+// le modèle demande un outil, le moteur l'appelle, renvoie le résultat, jusqu'à la réponse.
+
+import type { McpClient, McpTool } from './mcp-http.ts';
+
+export const OLLAMA_URL = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
+/** Le modèle par défaut de l'IA locale (choisi le 2026-12-20 : appelle bien les outils, tient dans la mémoire du Mac mini). */
+export const LOCAL_MODEL = process.env.OLLAMA_MODEL || 'qwen3:14b';
+/** Fenêtre de contexte demandée à Ollama : 24 k jetons ≈ 4 Go de cache en plus du modèle (24 Go partagés avec Whisper et Piper). */
+const CTX = Number(process.env.OLLAMA_CTX) || 24_576;
+/** La réflexion de qwen3 : plus lente, mais il se trompe moins d'outil (OLLAMA_THINK=off pour la couper). */
+const THINK = process.env.OLLAMA_THINK !== 'off';
+
+/** Jamais proposés à un agent local : supprimer, redémarrer, sauvegardes, modules, caméras. */
+const FORBIDDEN = /(remove|delete|restart|reboot|backup|hacs|manage_app|camera)/i;
+/** Un outil qui ne fait que lire (d'après le serveur, sinon d'après son nom). */
+const READS = /(^|_)(get|list|search|eval|read|find|history|logs?|overview|traces?|status|info)(_|$)/i;
+const WRITES = /(^|_)(set|call|manage|bulk|create|update|add|control|turn|toggle|trigger|run|fire|send)(_|$)/i;
+
+export function isReadOnly(t: Pick<McpTool, 'name' | 'annotations'>): boolean {
+  if (t.annotations?.readOnlyHint === true) return true;
+  if (t.annotations?.readOnlyHint === false || t.annotations?.destructiveHint) return false;
+  return READS.test(t.name) && !WRITES.test(t.name);
+}
+
+/** Les outils qu'un agent local reçoit : sa liste (noms exacts ou préfixes `ha_get_*`), jamais les interdits ; en lecture seule, seulement ceux qui lisent. */
+export function pickTools<T extends Pick<McpTool, 'name' | 'annotations'>>(tools: T[], o: { allow?: string[]; readOnly?: boolean } = {}): T[] {
+  const allowed = (n: string) => !o.allow?.length || o.allow.some((a) => (a.endsWith('*') ? n.startsWith(a.slice(0, -1)) : n === a));
+  return tools.filter((t) => !FORBIDDEN.test(t.name) && allowed(t.name) && (!o.readOnly || isReadOnly(t)));
+}
+
+/** Un schéma d'outil allégé pour un petit modèle : `X | null` devient `X`, sans valeurs par défaut, descriptions coupées. */
+export function compactSchema(v: unknown, depth = 0): unknown {
+  if (Array.isArray(v)) return v.map((x) => compactSchema(x, depth + 1));
+  if (!v || typeof v !== 'object') return v;
+  const o = { ...(v as Record<string, unknown>) };
+  if (Array.isArray(o.anyOf)) {
+    const rest = (o.anyOf as Record<string, unknown>[]).filter((x) => x?.type !== 'null');
+    if (rest.length === 1) { const { anyOf: _, ...others } = o; return compactSchema({ ...rest[0], ...others }, depth); }
+  }
+  delete o.default; delete o.title; delete o.examples;
+  if (typeof o.description === 'string' && o.description.length > 160) o.description = `${o.description.slice(0, 157)}…`;
+  for (const [k, x] of Object.entries(o)) if (k !== 'description' && x && typeof x === 'object') o[k] = compactSchema(x, depth + 1);
+  return o;
+}
+
+/** Les entity_id (`light.salon`) cités dans les arguments d'un appel. */
+export function entityIds(args: unknown): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === 'string') { if (/^[a-z_]+\.[a-z0-9_]+$/.test(v)) out.push(v); }
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk(args);
+  return out;
+}
+
+/** Ne garde que certains paramètres d'un outil (un petit modèle s'égare dans 17 options). */
+export function onlyParams(schema: unknown, keep?: string[]): unknown {
+  if (!keep || !schema || typeof schema !== 'object') return schema;
+  const o = schema as { properties?: Record<string, unknown>; required?: string[] };
+  return { ...o, properties: Object.fromEntries(Object.entries(o.properties ?? {}).filter(([k]) => keep.includes(k))), ...(o.required ? { required: o.required.filter((k) => keep.includes(k)) } : {}) };
+}
+
+/** Le début d'une description, coupé à la fin d'une phrase. */
+function firstLines(d: string, max: number): string {
+  if (d.length <= max) return d;
+  const cut = d.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('\n'));
+  return (end > max / 3 ? cut.slice(0, end + 1) : cut).trim();
+}
+
+/** Retire la réflexion du modèle (`<think>…</think>` de qwen3) de sa réponse. */
+export const withoutThinking = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+interface Msg { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; tool_calls?: { function: { name: string; arguments: unknown } }[]; tool_name?: string }
+export interface LocalCall { tool: string; args: Record<string, unknown>; ok: boolean; write: boolean }
+export interface LocalRun { text: string; cost: number; calls: LocalCall[] }
+
+type Fetch = typeof fetch;
+
+/** Une réponse de l'IA locale, avec ou sans outils MCP. `maxSteps` = nombre d'allers-retours avec les outils. */
+export async function localAgent(o: {
+  system: string; prompt: string; model?: string; mcp?: McpClient | null; allow?: string[]; readOnly?: boolean; params?: Record<string, string[]>;
+  maxSteps?: number; timeoutMs?: number; fetch?: Fetch; onCall?: (c: LocalCall) => void;
+}): Promise<LocalRun> {
+  const f = o.fetch ?? fetch;
+  const deadline = Date.now() + (o.timeoutMs ?? 240_000);
+  const tools = o.mcp ? pickTools(o.mcp.tools, { allow: o.allow, readOnly: o.readOnly }) : [];
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const spec = tools.map((t) => ({ type: 'function', function: { name: t.name, description: firstLines(t.description ?? '', 400), parameters: compactSchema(onlyParams(t.inputSchema ?? { type: 'object', properties: {} }, o.params?.[t.name])) } }));
+  const messages: Msg[] = [{ role: 'system', content: o.system }, { role: 'user', content: o.prompt }];
+  const calls: LocalCall[] = [];
+  // ce que les outils ont déjà rendu : une action ne vise qu'une entité lue là (un petit modèle invente sinon « light.saloon »)
+  let read = '';
+  const steps = o.maxSteps ?? 10;
+  for (let step = 0; ; step++) {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error('l’IA locale n’a pas fini à temps');
+    // au dernier tour, plus d'outils : il doit répondre avec ce qu'il a
+    const last = step >= steps;
+    const res = await f(`${OLLAMA_URL}/api/chat`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(left),
+      body: JSON.stringify({
+        model: o.model ?? LOCAL_MODEL, messages, stream: false, think: THINK, keep_alive: '30m',
+        options: { num_ctx: CTX, temperature: 0.3 }, ...(spec.length && !last ? { tools: spec } : {}),
+      }),
+    });
+    if (!res.ok) throw new Error(`Ollama ${res.status} : ${(await res.text()).slice(0, 200)}`);
+    const msg = ((await res.json()) as { message?: Msg }).message;
+    if (!msg) throw new Error('Ollama n’a rien répondu');
+    const wanted = last ? [] : msg.tool_calls ?? [];
+    if (!wanted.length) {
+      const text = withoutThinking(msg.content ?? '');
+      if (!text) throw new Error('l’IA locale a rendu une réponse vide');
+      return { text, cost: 0, calls };
+    }
+    messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: wanted });
+    for (const w of wanted) {
+      const name = w.function?.name ?? '';
+      let args: Record<string, unknown> = {};
+      try { args = typeof w.function?.arguments === 'string' ? JSON.parse(w.function.arguments) : (w.function?.arguments as Record<string, unknown>) ?? {}; } catch { /* arguments illisibles */ }
+      const tool = byName.get(name);
+      let content: string;
+      let ok = false;
+      const keep = o.params?.[name];
+      if (keep) args = Object.fromEntries(Object.entries(args).filter(([k]) => keep.includes(k)));
+      const unknown = tool && !isReadOnly(tool) ? entityIds(args).filter((e) => !read.includes(e)) : [];
+      if (!tool || !o.mcp) content = `ERREUR : outil inconnu ou refusé (${name}). Outils permis : ${[...byName.keys()].join(', ')}`;
+      else if (unknown.length) content = `ERREUR : rien n'a été fait. ${unknown.join(', ')} n'a été vu dans aucun résultat : cherche d'abord l'entité avec un outil de recherche, puis utilise son entity_id exact.`;
+      else {
+        try { content = await o.mcp.call(name, args); ok = !content.startsWith('ERREUR'); } catch (e) { content = `ERREUR : ${(e as Error).message}`; }
+      }
+      if (ok) read += `\n${content}`;
+      const call = { tool: name, args, ok, write: !!tool && !isReadOnly(tool) };
+      calls.push(call);
+      o.onCall?.(call);
+      // un résultat trop long noie un petit modèle : on coupe
+      messages.push({ role: 'tool', tool_name: name, content: content.length > 8_000 ? `${content.slice(0, 8_000)}\n[… coupé, demande plus précis]` : content });
+    }
+  }
+}
+
+/** Ollama répond-il, et le modèle est-il là ? (pour un message clair plutôt qu'une erreur obscure) */
+export async function localReady(model = LOCAL_MODEL, f: Fetch = fetch): Promise<string | null> {
+  try {
+    const r = await f(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(5_000) });
+    const names = ((await r.json()) as { models?: { name: string }[] }).models?.map((m) => m.name) ?? [];
+    return names.some((n) => n === model || n === `${model}:latest`) ? null : `le modèle ${model} n’est pas installé dans Ollama (Mac admin → Modèles)`;
+  } catch {
+    return 'Ollama ne répond pas sur le Mac (Mac admin → services)';
+  }
+}
