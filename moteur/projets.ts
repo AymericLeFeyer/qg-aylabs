@@ -239,6 +239,23 @@ export async function tasksForRepo(repo: string): Promise<{ project: ProjetProje
     named: items.filter((i) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier')), open: items };
 }
 
+/** Les tâches qu'une demande nomme (id, titre entre guillemets) dans un autre projet que celui du dépôt : le projet Money,
+ *  sans dépôt à lui, travaillé dans aylabs-creator-studio. C'est elles qu'on suit et dont on rend compte (commentaire,
+ *  statut), jamais une copie dans le projet du dépôt. null = rien de nommé ailleurs. */
+export async function tasksNamedElsewhere(text: string, projectId: string | null): Promise<Awaited<ReturnType<typeof tasksForRepo>>> {
+  return pickElsewhere(text, projectId, await listItems('status=open'), await listProjets());
+}
+
+export function pickElsewhere(text: string, projectId: string | null, items: ProjetItem[], projets: ProjetProject[]): Awaited<ReturnType<typeof tasksForRepo>> {
+  const ready = (i: ProjetItem) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier');
+  const hit = namedTasks(text, items.filter((i) => ready(i) && i.projectId !== projectId))[0];
+  if (!hit) return null;
+  const project = projets.find((p) => p.id === hit.projectId);
+  if (!project) return null;
+  const own = items.filter((i) => i.projectId === project.id);
+  return { project, tasks: own.filter((i) => i.kind === 'tache' && i.status === 'a_faire'), stories: own.filter((i) => i.kind === 'story'), named: own.filter(ready), open: own };
+}
+
 /** La tâche qu'une suite vise (« fais aussi le filtre pour les tâches à valider », juste après la livraison) : la tâche
  *  « à valider » du projet modifiée le plus récemment, depuis moins de `hours` heures. « En cours » n'est jamais prise :
  *  un chantier y travaille encore. */
@@ -250,7 +267,10 @@ export function followUpTask(items: ProjetItem[], now = Date.now(), hours = 24):
 
 /** Un titre de tâche tiré d'une demande : la première phrase, sans l'en-tête « Dans le projet « … » : ». */
 export function titleFromAsk(text: string): string {
-  const t = text.replace(/^\s*(dans\s+)?(le\s+)?projet\s*[«“"][^»”"]*[»”"]\s*[:,]?\s*/i, '').replace(/\s+/g, ' ').trim();
+  // « Projet Money, story « Lancement de Money » : fais la tâche « Relier … » (id …) » → « Relier … »
+  const t = text.replace(/^\s*(dans\s+)?(le\s+)?projet\s*(?:[«“"][^»”"]*[»”"]|[^,:«“"]{1,60}(?=\s*[,:]))\s*(?:,\s*(?:la\s+)?story\s*[«“"][^»”"]*[»”"]\s*)?[:,]?\s*/i, '').replace(/\s+/g, ' ').trim();
+  const task = /^(?:fais|faire|termine|reprends)\s+la\s+t[âa]che\s*[«“"]\s*([^«»“”"]{2,200}?)\s*[»”"]/i.exec(t)?.[1];
+  if (task) return task.charAt(0).toUpperCase() + task.slice(1);
   const first = (/^(.{8,}?[.!?])(\s|$)/.exec(t)?.[1] ?? t).replace(/[.!]$/, '');
   const cut = first.length > 120 ? `${first.slice(0, 119).replace(/\s+\S*$/, '')}…` : first;
   return cut.charAt(0).toUpperCase() + cut.slice(1);
