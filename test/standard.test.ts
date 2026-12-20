@@ -200,10 +200,11 @@ test('Standardiste : une demande peut aller à 3 agents (also), sans doublon ni 
   assert.deepEqual(parseRouting('{"agent":"coach","why":"x"}', ids).also, []);
 });
 
-test('Standardiste : une action à lancer dans Montage Studio va au Chef vidéo, pas au Monteur', () => {
+test('Standardiste : l’export 4K va au Chef vidéo ou au Monteur, une autre étape au Chef vidéo seul', () => {
   const { system } = routingPrompt(agents, [], 'Lance l’export en 4k');
-  assert.match(system, /action à lancer dans Montage Studio \(exporter ou faire le rendu, en 4K.*c'est le chef-video, jamais le montage/);
-  assert.ok(AGENTS.find((a) => a.id === 'chef-video')!.reply?.actions === 'montage', 'le Chef vidéo sait lancer dans Montage Studio');
+  assert.match(system, /Exporter ou faire le rendu \(en 4K ou non\) : le chef-video ou le montage, les deux savent le lancer/);
+  assert.match(system, /Lancer ou relancer une autre étape de Montage Studio.*c'est le chef-video, jamais le montage/);
+  for (const id of ['chef-video', 'montage']) assert.ok(AGENTS.find((a) => a.id === id)!.reply?.actions === 'montage', `${id} sait lancer le rendu`);
 });
 
 // ── le Développeur ──
@@ -639,7 +640,7 @@ test('Veilleur : la ronde voit Proxmox (nœud, VM/LXC, stockage) et dit quand c�
     { id: 'qemu/9000', type: 'qemu', vmid: 9000, name: 'modele', node: 'pve', status: 'stopped', template: 1 },
     { id: 'storage/pve/local-lvm', type: 'storage', storage: 'local-lvm', node: 'pve', status: 'available', disk: 95, maxdisk: 100 },
   ];
-  const p = proxmoxProblems(res, new Set(['jouet']));
+  const p = proxmoxProblems(res, new Set(['jouet']), (_n, _m, f) => f);
   assert.deepEqual([...p.keys()], ['pve:node/pve:ram', 'pve:lxc/101', 'pve:storage/pve/local-lvm:full']);
   assert.equal(p.get('pve:lxc/101'), 'LXC 101 (test) est arrêtée (stopped)');
   assert.ok(proxmoxProblems(null).has('pve'));
@@ -828,4 +829,42 @@ test('Qui travaille : 2 Animateurs en parallèle dans Montage Studio restent 2, 
   const w = working(now + 1000);
   assert.equal(w.filter((x) => x.agent === 'animations').length, 2);
   assert.equal(w.filter((x) => x.agent === 'montage').length, 1);
+});
+
+import { readFileSync } from 'node:fs';
+test('Archiviste : « souviens-toi » est retenu sans session, transmis au Sysadmin et appliqué aux alertes', async () => {
+  const { system } = routingPrompt(agents, [], 'HA a 92% c’est normal souviens toi de ça');
+  assert.match(system, /« Souviens-toi ».*l'archiviste/);
+  assert.equal(AGENTS.find((a) => a.id === 'archiviste')!.reply?.actions, 'memoire', 'l’Archiviste répond sans session');
+  const { parseMemoire, saveNotes, readNotes, notesFor, thresholdFor } = await import('../moteur/memoire.ts');
+  const ids = new Set(AGENTS.map((a) => a.id));
+  const r = parseMemoire('Retenu : HA à 92 % est normal.\n```memoire\n[{"note":"Home Assistant à 92 % de RAM, normal","pour":["mecano","inconnu"],"seuil":{"cible":"Home Assistant","mesure":"ram","pourcent":95}},{"note":""},{"note":"x","seuil":{"cible":"a","mesure":"cpu","pourcent":95}}]\n```', ids, '2026-12-20');
+  assert.equal(r.text, 'Retenu : HA à 92 % est normal.');
+  assert.equal(r.notes.length, 2);
+  assert.deepEqual(r.notes[0]!.pour, ['mecano']);
+  assert.deepEqual(r.notes[0]!.seuil, { cible: 'Home Assistant', mesure: 'ram', pourcent: 95 });
+  assert.equal(r.notes[1]!.seuil, undefined);
+  assert.equal(r.errors.length, 2);
+  const dir = mkdtempSync(join(tmpdir(), 'qg-notes-'));
+  const file = join(dir, 'notes.json');
+  writeFileSync(join(dir, 'MEMORY.md'), '# Mémoire\n');
+  assert.match(saveNotes([{ ...r.notes[0]!, id: 'n1', note: 'Le NAS à 85 % de stockage, normal', seuil: { cible: 'AyNAS', mesure: 'stockage', pourcent: 92 } }], file, dir), /🧠 Retenu \(pour mecano\).*Seuil d’alerte : stockage de AyNAS à 92 %/);
+  const notes = readNotes(file);
+  assert.ok(notes.some((n) => n.id === 'ha-ram-92'), 'la note du 19/12 sur HA est déjà retenue');
+  assert.match(notesFor('mecano', notes), /Home Assistant à 92 %.*\n.*NAS à 85 %/);
+  assert.equal(notesFor('cuisinier', notes), '');
+  assert.equal(thresholdFor(['homeassistant'], 'ram', 90, notes), 95);
+  assert.equal(thresholdFor(['ha'], 'ram', 90, notes), 95);
+  assert.equal(thresholdFor(['optiplex'], 'ram', 90, notes), 90);
+  assert.equal(thresholdFor(['AyNAS-Proxmox'], 'stockage', 90, notes), 92);
+  assert.match(readFileSync(join(dir, 'MEMORY.md'), 'utf8'), /\(notes-equipe\.md\)/);
+  assert.match(readFileSync(join(dir, 'notes-equipe.md'), 'utf8'), /NAS à 85 %/);
+  // une note qui remplace celle du 19/12 la retire
+  saveNotes([{ id: 'n2', note: 'HA à 97 %, normal', pour: ['mecano'], le: '2026-12-20', seuil: { cible: 'home assistant', mesure: 'ram', pourcent: 98 }, remplace: 'ha-ram-92' }], file, dir);
+  assert.ok(!readNotes(file).some((n) => n.id === 'ha-ram-92'));
+  assert.equal(thresholdFor(['homeassistant'], 'ram', 90, readNotes(file)), 98);
+  const { proxmoxProblems } = await import('../moteur/proxmox.ts');
+  const node = { id: 'node/homeassistant', type: 'node', node: 'homeassistant', status: 'online', mem: 93, maxmem: 100, disk: 1, maxdisk: 100 };
+  assert.equal(proxmoxProblems([node], new Set(), () => 95).size, 0, 'sous le seuil retenu : pas d’alerte');
+  assert.equal(proxmoxProblems([node], new Set(), (_n, _m, f) => f).size, 1);
 });

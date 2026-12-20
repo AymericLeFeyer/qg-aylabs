@@ -228,3 +228,15 @@ test('Chef vidéo : il transmet une consigne à l’Animateur et lance le rendu 
   assert.equal(parseMontage('```montage\n{"projet":"x","action":"message","etape":"cuisine","texte":"a"}\n```').actions.length, 0);
   assert.equal(parseMontage('```montage\n{"projet":"x","action":"message","etape":"animations"}\n```').errors[0], 'consigne vide');
 });
+
+test('Monteur : il suit le rendu qu’il a lancé et prévient à la fin (statuts de Montage Studio)', async () => {
+  const { renduState } = await import('../moteur/montage.ts');
+  assert.equal(renduState({ enCours: true, principal: { statut: 'fini' } }), 'tourne');
+  assert.equal(renduState({ principal: { statut: 'fini' }, shorts: { s1: { statut: 'en-cours' } } }, ['s1']), 'tourne', 'un short suivi pour lui-même');
+  assert.equal(renduState({ principal: { statut: 'fini' }, shorts: { s1: { statut: 'fini' } } }, ['principal', 's1']), 'fini');
+  assert.equal(renduState({ principal: { statut: 'fini' }, shorts: { s1: { statut: 'echec' } } }, ['principal', 's1']), 'rate');
+  assert.equal(renduState({ principal: { statut: 'en-cours' } }), 'tourne');
+  assert.equal(renduState({ principal: { statut: 'fini' } }), 'fini');
+  assert.equal(renduState({ principal: { statut: 'echec' } }), 'rate');
+  assert.equal(renduState({}), null);
+});

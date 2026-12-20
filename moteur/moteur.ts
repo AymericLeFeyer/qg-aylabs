@@ -35,13 +35,14 @@ import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
 import { expandUrl } from './context.ts';
 import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
-import { PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
+import { askedFor, PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
 import { startVeille } from './veille.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
 import { noteSession, startSalaires } from './salaires.ts';
 import { mailsBrief, startMailWatch } from './mails.ts';
+import { MEMOIRE_RULES, notesFor, parseMemoire, saveNotes } from './memoire.ts';
 import { MONTAGE_RULES, montageBrief, parseMontage, runMontage, startMontageQueue } from './montage.ts';
 import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, isExplicitOrder, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
@@ -358,7 +359,7 @@ ne te présente pas, ne reformule pas la question, pas de formule d'introduction
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
 Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
-Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.reply.actions === 'montage' ? `\n\n${MONTAGE_RULES}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
+Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.reply.actions === 'montage' ? `\n\n${MONTAGE_RULES}` : ''}${agent.reply.actions === 'memoire' ? `\n\n${MEMOIRE_RULES}` : ''}${notesFor(agent.id) ? `\n\n${notesFor(agent.id)}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
   const out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', system: relayTo.length ? `${system}\n\n${relayRules(relayTo)}` : system, prompt: `${pages.join('\n\n')}${history.length ? `\n\n## La conversation jusqu'ici (du plus ancien au plus récent)\nLa demande d'Aymeric peut s'y référer (« elle », « celle-là », « plutôt lundi »).\n${conversation(history)}` : ''}\n\n## La demande d'Aymeric\n${String(text).slice(0, 4000)}`.trim() }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
@@ -399,10 +400,21 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     const done = await runRepas(actions, meals, mealie);
     return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
   }
+  if (agent.reply.actions === 'memoire') {
+    // l'Archiviste retient tout de suite (sans session) : le moteur écrit la note et confirme ce qui l'est vraiment
+    const { text: answer, notes, errors } = parseMemoire(out.text, new Set(AGENTS.map((a) => a.id)), day.iso);
+    if (dry || (!notes.length && !errors.length)) return { text: answer, cost: out.cost };
+    let done = '';
+    try { done = notes.length ? saveNotes(notes) : ''; } catch (e) { errors.push(`rien n’a été retenu : ${(e as Error).message}`); }
+    return { text: [answer, done, ...errors.map((e) => `⚠️ ${e}`)].filter(Boolean).join('\n\n'), cost: out.cost };
+  }
   if (agent.reply.actions === 'montage') {
     const { text: answer, actions, errors } = parseMontage(out.text);
     if (!actions.length && !errors.length) return { text: answer, cost: out.cost };
-    const done = actions.length ? await runMontage(actions) : '';
+    // le Monteur ne lance que le rendu (l'export) ; étapes et consignes restent au Chef vidéo
+    const allowed = agent.id === 'chef-video' ? actions : actions.filter((a) => a.action === 'rendu');
+    if (allowed.length < actions.length) errors.push('seul le Chef vidéo lance une étape ou transmet une consigne : demande-le-lui dans le sujet Vidéo');
+    const done = allowed.length ? await runMontage(allowed, agent.id) : '';
     return { text: [answer, done, ...errors.map((e) => `⚠️ ${e}`)].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions === 'homelab') {
@@ -442,7 +454,16 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     const p = parsePlanningActions(rest, planning);
     rest = p.text;
     const a = p.actions;
-    if (a.place.length || a.unplace.length || a.move.length || a.work.length || a.rdv.length) moved = await runPlanning(studioCall, a, planning);
+    // renommer, déplacer ou supprimer un rendez-vous : seulement si la demande d'Aymeric le dit
+    // « celui de 19 h », « oui » : la réponse à sa question vaut la demande d'avant (le dernier échange avec lui)
+    const before = history.length && history[history.length - 1]!.agent === agent.id ? history[history.length - 1]!.text : '';
+    const asked = askedFor(`${String(text)}\n${before}`);
+    const refused = [...(!asked.edit && a.edit?.length ? ['modifier un rendez-vous'] : []), ...(!asked.remove && a.remove?.length ? ['supprimer un rendez-vous'] : [])];
+    if (!asked.edit) a.edit = [];
+    if (!asked.remove) a.remove = [];
+    if (a.place.length || a.unplace.length || a.move.length || a.work.length || a.rdv.length || a.edit!.length || a.remove!.length) moved = await runPlanning(studioCall, a, planning);
+    if (refused.length) moved = [moved, `Pas fait : ${refused.join(' et ')} (ta demande ne le disait pas ; redis-le si tu le veux)`].filter(Boolean).join('\n');
+    if (a.skipped?.length) moved = [moved, ...[...new Set(a.skipped)].map((x) => `Pas fait : ${x}`)].filter(Boolean).join('\n');
   }
   const { text: answer, actions } = parseActions(rest, new Set(open.keys()));
   const added: NewTask[] = [], completed: string[] = [], failed: string[] = [];
@@ -1069,8 +1090,8 @@ startBeat(AGENTS.map((a) => ({ id: a.id, name: a.name })), (list) => qg('/api/mo
 // les applis du Mac (Montage Studio) : bulles du labo et messages Telegram, par 127.0.0.1 seulement
 // la ronde CI du Veilleur : GitHub Actions de tous les dépôts, toutes les 30 min (CI=off pour l'éteindre)
 // les salaires : la consommation de chaque agent, relevée dans les journaux de Claude, envoyée au QG toutes les 15 min
-// le Chef vidéo : ce qui attend que l'Animateur ou DaVinci se libère part tout seul
-startMontageQueue(CACHE, (text) => telegram ? telegram.notify(text, 'chef-video') : Promise.resolve(), (m) => console.log(`${new Date().toISOString()} ${m}`));
+// le Chef vidéo et le Monteur : ce qui attend que l'Animateur ou DaVinci se libère part tout seul, et celui qui l'a lancé prévient
+startMontageQueue(CACHE, (text, from) => telegram ? telegram.notify(text, from) : Promise.resolve(), (m) => console.log(`${new Date().toISOString()} ${m}`));
 // la Secrétaire : un mail important qui attend Aymeric depuis 2 jours → un message dans le sujet Business
 if (telegram && process.env.MAILS_ALERTES !== 'off') startMailWatch({
   cache: CACHE,

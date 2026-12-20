@@ -1,4 +1,4 @@
-// Le Chef vidéo pilote Montage Studio depuis Telegram ou le QG (API locale du Mac, http://127.0.0.1:3220) :
+// Le Chef vidéo (et le Monteur, pour l'export) pilotent Montage Studio depuis Telegram ou le QG (API locale du Mac, http://127.0.0.1:3220) :
 //  - transmettre une consigne à l'agent d'une étape (l'Animateur…) : POST /projets/:id/workflow/:etape/repondre ;
 //  - lancer une étape : POST /projets/:id/workflow/:etape/lancer ;
 //  - lancer le rendu (export DaVinci : « principal » = la vidéo YouTube en 2160p, ou un short) : POST /projets/:id/exports.
@@ -94,33 +94,60 @@ export async function tryAction(a: MontageAction): Promise<'fait' | 'attend' | {
 }
 
 // ── la file : ce qui attend que l'agent ou DaVinci se libère ──
-let pending: MontageAction[] = [];
+/** `from` : l'agent qui a lancé (Chef vidéo ou Monteur) ; c'est lui qui prévient quand ça part. */
+type Pending = MontageAction & { from?: string };
+let pending: Pending[] = [];
+/** Les rendus partis : on prévient à la fin (3 h au plus de suivi). */
+type Watch = { projet: string; from: string; since: number; cibles?: string[] };
+let watching: Watch[] = [];
 let file = '';
-const save = () => { if (file) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(pending)); } };
+const save = () => { if (file) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(pending)); fs.writeFileSync(file.replace(/\.json$/, '-rendus.json'), JSON.stringify(watching)); } };
+const watch = (a: MontageAction, from: string) => { if (a.action === 'rendu') { watching = watching.filter((w) => w.projet !== a.projet); watching.push({ projet: a.projet, from, since: Date.now(), cibles: a.cibles }); save(); } };
+
+/** Où en est le rendu des cibles lancées (« principal » ou l'id d'un short) : 'fini' (toutes), 'rate' (une en échec),
+ *  'tourne', ou null si on ne sait pas. Statuts de Montage Studio : a-faire, en-attente, en-cours, fini, echec. */
+export function renduState(d: unknown, cibles: string[] = ['principal']): 'fini' | 'rate' | 'tourne' | null {
+  const x = (d && typeof d === 'object' ? d : {}) as { principal?: { statut?: string }; shorts?: Record<string, { statut?: string }>; enCours?: boolean };
+  const st = cibles.map((c) => String((c === 'principal' ? x.principal : x.shorts?.[c])?.statut ?? ''));
+  if (st.includes('echec')) return 'rate';
+  if (x.enCours) return 'tourne';
+  if (st.length && st.every((v) => v === 'fini')) return 'fini';
+  return st.some(Boolean) ? 'tourne' : null;
+}
 
 /** Lance les actions maintenant, ou les met en file : renvoie ce qu'il faut dire à Aymeric. */
-export async function runMontage(actions: MontageAction[]): Promise<string> {
+export async function runMontage(actions: MontageAction[], from = 'chef-video'): Promise<string> {
   const out: string[] = [];
   for (const a of actions) {
     const r = await tryAction(a).catch((e: Error) => ({ error: `Montage Studio injoignable (${e.message})` }));
-    if (r === 'fait') out.push(`✅ Parti : ${label(a)}.`);
-    else if (r === 'attend') { pending.push(a); save(); out.push(`⏳ En file : ${label(a)}. Ça part dès qu’il a fini, je te préviens.`); }
+    if (r === 'fait') { watch(a, from); out.push(`✅ Parti : ${label(a)}.${a.action === 'rendu' ? ' Je te préviens à la fin.' : ''}`); }
+    else if (r === 'attend') { pending.push({ ...a, from }); save(); out.push(`⏳ En file : ${label(a)}. Ça part dès qu’il a fini, je te préviens.`); }
     else out.push(`⚠️ Pas parti : ${label(a)} — ${r.error}.`);
   }
   return out.join('\n');
 }
 
-export function startMontageQueue(cache: string, notify: (text: string) => Promise<unknown>, log: (m: string) => void): void {
+export function startMontageQueue(cache: string, notify: (text: string, from: string) => Promise<unknown>, log: (m: string) => void): void {
   file = path.join(cache, 'montage-file.json');
   try { pending = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { pending = []; }
+  try { watching = JSON.parse(fs.readFileSync(file.replace(/\.json$/, '-rendus.json'), 'utf8')); } catch { watching = []; }
   setInterval(() => void (async () => {
+    // les rendus partis : un mot à la fin (ou en cas d'échec), oubliés après 3 h
+    for (const w of [...watching]) {
+      const r = await call('GET', `/projets/${encodeURIComponent(w.projet)}/exports`).catch(() => null);
+      const st = r && r.status === 200 ? renduState(r.data, w.cibles) : null;
+      if (st === 'fini') await notify(`🎬 Export terminé : ${(w.cibles ?? ['principal']).includes('principal') ? 'la vidéo' : 'le short de'} ${w.projet} ${(w.cibles ?? ['principal']).includes('principal') ? 'est rendue' : 'est rendu'}.`, w.from).catch(() => {});
+      else if (st === 'rate') await notify(`⚠️ L’export de ${w.projet} a échoué : regarde Montage Studio.`, w.from).catch(() => {});
+      if (st === 'fini' || st === 'rate' || Date.now() - w.since > 3 * 3600_000) watching = watching.filter((x) => x !== w);
+    }
+    save();
     if (!pending.length) return;
-    const keep: MontageAction[] = [];
+    const keep: Pending[] = [];
     for (const a of pending) {
       const r = await tryAction(a).catch(() => 'attend' as const);
       if (r === 'attend') keep.push(a);
-      else if (r === 'fait') await notify(`✅ C’est parti : ${label(a)}.`).catch(() => {});
-      else await notify(`⚠️ ${label(a)} n’a pas pu partir : ${r.error}.`).catch(() => {});
+      else if (r === 'fait') { watch(a, a.from ?? 'chef-video'); await notify(`✅ C’est parti : ${label(a)}.${a.action === 'rendu' ? ' Je te préviens à la fin.' : ''}`, a.from ?? 'chef-video').catch(() => {}); }
+      else await notify(`⚠️ ${label(a)} n’a pas pu partir : ${r.error}.`, a.from ?? 'chef-video').catch(() => {});
     }
     pending = keep; save();
   })().catch((e: Error) => log(`montage : ${e.message}`)), 60_000).unref();

@@ -3,6 +3,7 @@
 // Certificat auto-signé de Proxmox : PROXMOX_FINGERPRINT (empreinte SHA-256 du certificat) l'épingle, plutôt que de
 // couper la vérification TLS.
 
+import { thresholdFor, type Seuil } from './memoire.ts';
 import { request } from 'node:https';
 import type { PeerCertificate } from 'node:tls';
 
@@ -80,7 +81,8 @@ export const ignoredGuests = (env: Record<string, string | undefined> = process.
   new Set((env.PROXMOX_IGNORE || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
 
 /** Ce qui ne va pas sur Proxmox, une ligne par souci, clés stables (même forme que la ronde du Veilleur). null = injoignable. */
-export function proxmoxProblems(res: PveResource[] | null, ignore: Set<string> = new Set()): Map<string, string> {
+/** `limit` : le seuil d'une machine ou d'un stockage (« HA à 92 %, c'est normal » retenu par l'Archiviste, moteur/memoire.ts). */
+export function proxmoxProblems(res: PveResource[] | null, ignore: Set<string> = new Set(), limit: (names: (string | undefined)[], mesure: Seuil['mesure'], fallback: number) => number = thresholdFor): Map<string, string> {
   const out = new Map<string, string>();
   if (res === null) { out.set('pve', 'Proxmox ne répond pas'); return out; }
   for (const r of res) {
@@ -88,12 +90,12 @@ export function proxmoxProblems(res: PveResource[] | null, ignore: Set<string> =
       const n = r.node ?? r.id;
       if (r.status !== 'online') { out.set(`pve:${r.id}`, `Proxmox ${n} ne répond plus (${r.status ?? 'inconnu'})`); continue; }
       const ram = pct(r.mem, r.maxmem), disk = pct(r.disk, r.maxdisk);
-      if (ram !== null && ram >= FULL) out.set(`pve:${r.id}:ram`, `Proxmox ${n} : mémoire presque pleine (${ram} %)`);
-      if (disk !== null && disk >= FULL) out.set(`pve:${r.id}:disk`, `Proxmox ${n} : disque système presque plein (${disk} %)`);
+      if (ram !== null && ram >= limit([n, r.id], 'ram', FULL)) out.set(`pve:${r.id}:ram`, `Proxmox ${n} : mémoire presque pleine (${ram} %)`);
+      if (disk !== null && disk >= limit([n, r.id], 'disque', FULL)) out.set(`pve:${r.id}:disk`, `Proxmox ${n} : disque système presque plein (${disk} %)`);
     } else if (r.type === 'storage') {
       const s = `${r.storage ?? r.id} sur ${r.node ?? '?'}`;
       if (r.status !== 'available') out.set(`pve:${r.id}`, `Stockage Proxmox ${s} indisponible (${r.status ?? 'inconnu'})`);
-      else { const used = pct(r.disk, r.maxdisk); if (used !== null && used >= FULL) out.set(`pve:${r.id}:full`, `Stockage Proxmox ${s} : presque plein (${used} %)`); }
+      else { const used = pct(r.disk, r.maxdisk); if (used !== null && used >= limit([r.storage, r.id], 'stockage', FULL)) out.set(`pve:${r.id}:full`, `Stockage Proxmox ${s} : presque plein (${used} %)`); }
     } else if ((r.type === 'qemu' || r.type === 'lxc') && !r.template) {
       if (ignore.has(String(r.vmid)) || (r.name && ignore.has(r.name.toLowerCase()))) continue;
       if (r.status !== 'running') out.set(`pve:${r.id}`, `${guestName(r)} est arrêtée (${r.status ?? 'inconnu'})`);

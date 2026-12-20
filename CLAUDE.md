@@ -239,3 +239,22 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   par semaine). Les textes sur un panneau se posent avec `wallXMatrix` / `wallMatrix`, jamais un `rotate`.
 - Le serveur (homelab) joint Projets et Creator Studio par l'IP locale (`HOMELAB_HOST`:3290 / :8080), jamais par `*.lefeyer.fr` (page Pangolin).
 - Telegram : tout message (réponse, alerte, compte rendu) passe par `brief` (Haiku, 3 lignes, sans liens ni détails) ; le texte complet reste dans le QG / Projets.
+
+## Dépilage du 20/12
+- **Export 4K** : le Monteur lance aussi le rendu (`actions: 'montage'`, seul `rendu` permis pour lui ; étapes et consignes
+  restent au Chef vidéo). La file de `moteur/montage.ts` retient qui a lancé ; un rendu parti est suivi (`renduState`,
+  fichier `montage-file-rendus.json` du cache, 3 h au plus) et celui qui l'a lancé prévient à la fin ou en cas d'échec.
+- **« Souviens-toi »** (`moteur/memoire.ts`) : l'Archiviste répond sans session (`actions: 'memoire'`, bloc ```memoire```).
+  Notes dans `~/Library/Application Support/qg-aylabs/notes-equipe.json` (`QG_NOTES`), copiées dans
+  `~/.claude/memory/notes-equipe.md` (+ une ligne MEMORY.md). Chaque note vise des agents (`pour`) : elle entre dans leurs
+  consignes à chaque réponse (`notesFor`). Un `seuil` (ram / disque / stockage) relève le seuil d'alerte de la ronde
+  Proxmox (`thresholdFor`, alias ha/haos/hass = Home Assistant). Semis : « HA à 92 % de RAM, normal » (seuil 95 %).
+- **Pipeline rouge** (`moteur/dev.ts`, `shipAndRepair`) : le moteur reprend la session du Tech lead (`--resume`) avec le
+  log (`gh run view --log-failed`), 2 essais au plus, puis le Déployeur relance ; « en ligne » seulement une fois vert.
+  Pas encore pour les copies fusionnées par le moteur (`moteur.ts`, fusion puis `deploy`).
+- **Sysadmin et sauvegardes** (`moteur/intervention.ts`) : une intervention avec GO ne part pas pendant un vzdump sur ses
+  machines ; elle attend (`interventions-attente.json` du cache, revérifie toutes les 10 min, 3 h au plus) puis reprend
+  avec le même GO. Claude peut aussi s'arrêter avec `ATTENTE_SAUVEGARDE: …` : même attente, puis reprise.
+- **Agenda de l'Intendant** : actions `edit` (renommer, déplacer) et `remove` (supprimer) d'un rendez-vous des agendas
+  perso et couple, par son uid (donné entre crochets dans l'agenda) ; le moteur ne les fait que si la demande le dit
+  (`askedFor`). Routes `PATCH` / `DELETE /api/planning/appointments` de Creator Studio.

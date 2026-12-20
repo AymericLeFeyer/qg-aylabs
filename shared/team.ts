@@ -34,7 +34,12 @@ const AGENDA = {
       jours: (d.days ?? []).map((j: any) => ({
         date: j.date,
         heuresDeTravail: (j.windows ?? []).map((w: any) => `${hm(w.start)}-${hm(w.end)}`),
-        agenda: (j.events ?? []).map((e: any) => (e.allDay ? `toute la journée : ${e.summary}` : `${hm(e.start)}-${hm(e.end)} ${e.summary}`)),
+        // l'id entre crochets : l'Intendant renomme, déplace ou supprime ce rendez-vous à la demande (agendas perso et couple)
+        agenda: (j.events ?? []).map((e: any) => {
+          const cal = e.calendarId === 'calendar.lefeyer_aymeric_gmail_com' ? 'perso' : e.calendarId === 'calendar.aymeric_emilie' ? 'couple' : null;
+          const id = cal && e.uid && !String(e.uid).startsWith(`${e.calendarId}:`) ? ` [${cal}, id ${e.uid}]` : '';
+          return `${e.allDay ? 'toute la journée :' : `${hm(e.start)}-${hm(e.end)}`} ${e.summary}${id}`;
+        }),
         creneaux: (j.slots ?? []).map((c: any) => ({ id: c.id, quand: `${c.startTime ?? 'sans heure'}${c.endTime ? `-${c.endTime}` : ''}`, quoi: `${c.stepName ?? c.label} (${c.productionTitle})`, fait: c.done || undefined })),
         taches: (j.tasks ?? []).map((t: any) => ({ id: t.id, titre: t.title, heure: t.placement ? `${t.placement.startTime} (${t.placement.minutes} min)` : 'pas encore placée', duree: t.duration ?? undefined, echeance: t.dueDate, enRetard: t.overdue || undefined, faite: t.done || undefined })),
         lives: (j.lives ?? []).length ? j.lives.map((l: any) => l.title ?? l.name) : undefined,
@@ -149,7 +154,11 @@ export const AGENTS: AgentDef[] = [
     mission: 'Dérush, préparation de la timeline, intro et outro, son, looks, shorts : applique tes conventions de montage sans que tu les répètes.',
     launch: { cwd: '~/Git/aylabs-remotion' },
     // « il en est où le montage ? » : il répond avec ce que le moteur voit (bulle de Montage Studio, sessions Claude Code)
-    reply: { context: [{ label: 'Où il en est maintenant (bulle envoyée par Montage Studio, sessions Claude Code dans aylabs-remotion, dernier échange)', url: 'atelier:' }] },
+    // « lance l'export en 4K » : il lance le rendu comme le Chef vidéo (moteur/montage.ts, file si DaVinci est occupé), rien d'autre
+    reply: { context: [
+      { label: 'Où il en est maintenant (bulle envoyée par Montage Studio, sessions Claude Code dans aylabs-remotion, dernier échange)', url: 'atelier:' },
+      { label: 'Montage Studio : les projets, leurs étapes, leur rendu et la file d’attente', url: 'montage:' },
+    ], actions: 'montage' },
     grants: [
       { tool: 'davinci', access: 'ecriture', via: 'scripts', note: 'import scripté instable : il te demande de glisser le fichier' },
       { tool: 'remotion', access: 'ecriture', via: 'fichiers' },
@@ -157,7 +166,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'nas', access: 'lecture', via: 'fichiers' },
       { tool: 'creator-studio', access: 'lecture', via: 'mcp' },
     ],
-    memory: REMOTION, today: 'Montage Studio (workflow guidé, ~/Git/aylabs-remotion/montage) : il prépare, dérushe et habille la timeline DaVinci, puis passe la main à l’Animateur. Sa bulle s’allume quand il y travaille ; sur Telegram, il dit où en est le montage. Il peut demander au Développeur de construire un composant Remotion tiré d’un site AyLabs.', running: 'session',
+    memory: REMOTION, today: 'Montage Studio (workflow guidé, ~/Git/aylabs-remotion/montage) : il prépare, dérushe et habille la timeline DaVinci, puis passe la main à l’Animateur. Sa bulle s’allume quand il y travaille ; sur Telegram, il dit où en est le montage et lance l’export (rendu 4K, en file si DaVinci est occupé, il prévient à la fin). Il peut demander au Développeur de construire un composant Remotion tiré d’un site AyLabs.', running: 'session',
     with: ['animations', 'developpeur'],
   },
   {
@@ -350,10 +359,12 @@ export const AGENTS: AgentDef[] = [
     id: 'archiviste', name: 'Archiviste', role: 'Mémoire', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { glasses: { kind: 'rondes', color: '#7c5a2a' }, shirt: { color: '#78350f' }, neck: { kind: 'noeud-pap', color: '#065f46' }, shoes: '#3b2416' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Range la mémoire de l’équipe : fusionne les doublons, corrige ce qui est faux, fait remonter ce qui vaut partout.',
+    mission: 'Range la mémoire de l’équipe : fusionne les doublons, corrige ce qui est faux, fait remonter ce qui vaut partout. « Souviens-toi » : il retient tout de suite, le dit à l’agent concerné et ajuste un seuil d’alerte.',
     grants: [{ tool: 'memoire', access: 'ecriture', via: 'fichiers' }],
     schedules: [{ label: 'Consolidation de la mémoire', when: 'chaque dimanche, 20 h' }],
-    today: 'Tâche planifiée « Consolidation hebdo de la mémoire » dans l’app Claude.', running: 'autonome',
+    // « souviens-toi » sur Telegram ou dans « Demander » : il retient sans session (moteur/memoire.ts, bloc memoire)
+    reply: { context: [], actions: 'memoire' },
+    today: 'Tâche planifiée « Consolidation hebdo de la mémoire » dans l’app Claude ; sur Telegram, « souviens-toi » est retenu tout de suite (notes lues par les agents concernés, seuils d’alerte de la ronde).', running: 'autonome',
     with: ['deploiement'],
   },
 
@@ -473,10 +484,10 @@ export const AGENTS: AgentDef[] = [
     id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'maison', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
     llm: 'claude-sonnet', internet: true,
-    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), pose tes rendez-vous dans ton agenda (resto, appel, médecin), organise ton planning (place tes tâches Todo à une heure, déplace ou pose des créneaux de travail), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
+    mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), pose, renomme, déplace ou supprime tes rendez-vous dans ton agenda à ta demande (resto, appel, médecin), organise ton planning (place tes tâches Todo à une heure, déplace ou pose des créneaux de travail), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
     grants: [
       { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, modifier, cocher ; jamais supprimer' },
-      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'ton agenda ; organise le planning (heure des tâches Todo, créneaux de travail ; jamais supprimer) ; produits reçus sans vidéo' },
+      { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'ton agenda (pose, renomme, déplace ou supprime un rendez-vous perso ou couple, seulement à ta demande) ; organise le planning (heure des tâches Todo, créneaux de travail) ; produits reçus sans vidéo' },
       { tool: 'people', access: 'ecriture', via: 'api', note: 'lit tes proches (visites, anniversaires, notes) ; note et modifie des visites ; jamais supprimer' },
     ],
     reply: { context: [
