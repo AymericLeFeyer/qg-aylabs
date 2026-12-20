@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { RATE, FPS, VOICES, assemble, assignVoices, cleanForSpeech, envelope, fitToDuration, parseScript, sentences, toWav } from '../moteur/podcast.ts';
+
+test('podcast : une voix par agent, retenue d’une édition à l’autre', () => {
+  const first = assignVoices(['chef-tech', 'journaliste', 'chef-projet'], {});
+  assert.equal(first.changed, true);
+  assert.equal(first.map.journaliste, 'siwis', 'le Journaliste garde la voix la plus claire');
+  assert.equal(new Set(Object.values(first.map)).size, 3, 'trois voix différentes');
+  // le lendemain : mêmes voix, plus une pour le nouveau venu, rien d'autre ne bouge
+  const next = assignVoices(['chef-projet', 'chef-loisirs', 'journaliste', 'chef-tech'], first.map);
+  for (const a of ['chef-tech', 'journaliste', 'chef-projet']) assert.equal(next.map[a], first.map[a]);
+  assert.ok(next.map['chef-loisirs'] && !Object.values(first.map).includes(next.map['chef-loisirs']!));
+  assert.equal(assignVoices(['chef-tech'], next.map).changed, false);
+  // une voix retirée de la liste est réattribuée
+  assert.notEqual(assignVoices(['chef-tech'], { 'chef-tech': 'voix-disparue' }).map['chef-tech'], 'voix-disparue');
+  // plus d'agents que de voix : ça reboucle sans planter
+  const many = assignVoices(Array.from({ length: VOICES.length + 3 }, (_, i) => `a${i}`), {});
+  assert.equal(Object.keys(many.map).length, VOICES.length + 3);
+});
+
+test('podcast : le script, nettoyé pour la voix', () => {
+  const raw = 'voilà\n```podcast\n{"segments":[{"agent":"journaliste","text":"Bonjour **Aymeric** 👋 ! 92 % des [stacks](https://x.y) vont bien."},{"agent":"inconnu","text":"rien"},{"agent":"chef-tech","text":"Proxmox coince."}]}\n```';
+  const s = parseScript(raw, new Set(['journaliste', 'chef-tech']));
+  assert.deepEqual(s.map((x) => x.agent), ['journaliste', 'chef-tech']);
+  assert.equal(s[0]!.text, 'Bonjour Aymeric ! 92 pour cent des stacks vont bien.');
+  assert.throws(() => parseScript('```podcast\n{"segments":[]}\n```', new Set(['journaliste'])));
+  assert.equal(cleanForSpeech('voir https://news.lefeyer.fr ## ok'), 'voir ok');
+});
+
+test('podcast : les phrases (une synthèse chacune)', () => {
+  assert.deepEqual(sentences('Bonjour Aymeric. Oui. Les sauvegardes échouent ! Et après ?'), ['Bonjour Aymeric. Oui.', 'Les sauvegardes échouent ! Et après ?']);
+  assert.deepEqual(sentences('Sans point final'), ['Sans point final']);
+});
+
+test('podcast : 5 minutes au plus, les dernières prises de parole sautent, la conclusion reste', () => {
+  const t = (agent: string, seconds: number) => ({ agent, seconds });
+  const turns = [t('journaliste', 40), t('chef-tech', 90), t('chef-projet', 90), t('chef-maison', 90), t('journaliste', 20)];
+  const { kept, dropped } = fitToDuration(turns, 300, 5);
+  assert.deepEqual(kept.map((x) => x.agent), ['journaliste', 'chef-tech', 'chef-projet', 'journaliste']);
+  assert.deepEqual(dropped.map((x) => x.agent), ['chef-maison']);
+  assert.ok(5 + kept.reduce((s, x) => s + x.seconds, 0) <= 300);
+  assert.equal(fitToDuration(turns.slice(0, 2), 300, 5).dropped.length, 0);
+});
+
+test('podcast : le son monté, la frise et la bouche', () => {
+  const tone = (s: number) => Float32Array.from({ length: Math.round(s * RATE) }, (_, i) => 0.3 * Math.sin(i / 10));
+  const { audio, turns, voiced } = assemble([
+    { agent: 'journaliste', lines: [{ text: 'Bonjour.', audio: tone(1) }, { text: 'Voici.', audio: tone(0.5) }] },
+    { agent: 'chef-tech', lines: [{ text: 'Proxmox.', audio: tone(1) }] },
+  ]);
+  assert.equal(turns.length, 2);
+  assert.ok(turns[0]!.from > 2 * FPS, 'le jingle passe avant');
+  assert.ok(turns[1]!.from > turns[0]!.to, 'un silence entre deux prises de parole');
+  assert.equal(turns[0]!.lines.length, 2);
+  const env = envelope(audio, voiced);
+  assert.equal(env.length, Math.ceil(audio.length / (RATE / FPS)));
+  assert.equal(env[10], 0, 'le jingle ne fait pas parler');
+  assert.ok(env[turns[0]!.from + 10]! > 0.5, 'la bouche s’ouvre quand il parle');
+  const wav = toWav(audio);
+  assert.equal(wav.toString('latin1', 0, 4), 'RIFF');
+  assert.equal(wav.length, 44 + audio.length * 2);
+});
+
+test('podcast : retours appliqués, voix demandée, retours impossibles', async () => {
+  const { parseScriptFull } = await import('../moteur/podcast.ts');
+  const raw = '```podcast\n{"segments":[{"agent":"journaliste","text":"Bonjour."}],"applied":["f1","inconnu"],"voices":{"chef-tech":"gilles-aigu","chef-tech2":"tom","journaliste":"voix-inventee"},"unhandled":["Mettre la tête de Tony plus grosse"]}\n```';
+  const r = parseScriptFull(raw, new Set(['journaliste', 'chef-tech']), new Set(['f1', 'f2']));
+  assert.deepEqual(r.applied, ['f1']);
+  assert.deepEqual(r.voices, { 'chef-tech': 'gilles-aigu' });
+  assert.deepEqual(r.unhandled, ['Mettre la tête de Tony plus grosse']);
+});

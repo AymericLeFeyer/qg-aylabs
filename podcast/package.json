@@ -1,0 +1,23 @@
+{
+  "name": "qg-podcast",
+  "private": true,
+  "type": "module",
+  "description": "Le podcast du daily (vidéo Remotion) : rendu sur le Mac par moteur/podcast.ts",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.518",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "remotion": "4.0.518"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "typescript": "5.9.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true
+  }
+}

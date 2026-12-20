@@ -4,6 +4,7 @@
 //   POST /notify  {text, from?}                          un message Telegram (from = id de l'agent qui parle)
 //   GET  /chantiers                                      les sessions Claude Code actives dans ~/Git (moteur/chantiers.ts)
 //   POST /journal  {daily?, theme?}                      le Journaliste écrit l'édition maintenant (réponse tout de suite, Telegram à la fin)
+//   POST /podcast {date?}                                le podcast vidéo du daily maintenant (la dernière quotidienne, ou celle du jour donné)
 //   POST /ci                                             la ronde CI du Veilleur maintenant (réponse tout de suite, Telegram s'il y a du neuf)
 import http from 'node:http';
 import { reportExterne, type ActifExterne } from './actifs.ts';
@@ -11,7 +12,7 @@ import { chantiers } from './chantiers.ts';
 
 export const LOCAL_PORT = Number(process.env.MOTEUR_LOCAL_PORT || 3290);
 
-export function startLocal(opts: { notify: ((text: string, from?: string) => Promise<unknown>) | null; journal?: (o: { daily?: boolean; theme?: string | null }) => Promise<string>; ci?: () => Promise<string>; log: (m: string) => void }): void {
+export function startLocal(opts: { notify: ((text: string, from?: string) => Promise<unknown>) | null; journal?: (o: { daily?: boolean; theme?: string | null }) => Promise<string>; podcast?: (date?: string) => Promise<string>; ci?: () => Promise<string>; log: (m: string) => void }): void {
   const server = http.createServer((req, res) => {
     const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
     let raw = '';
@@ -40,6 +41,11 @@ export function startLocal(opts: { notify: ((text: string, from?: string) => Pro
           if (typeof body.theme === 'string' && /^[a-z0-9-]{1,40}$/.test(body.theme)) o.theme = body.theme;
           if (body.theme === null) o.theme = null;
           void opts.journal(o).then((t) => opts.log(`Journaliste (à la main) : ${t.split('\n')[0]}`), (e: Error) => opts.log(`Journaliste (à la main) : ${e.message}`));
+          return send(202, { started: true });
+        }
+        if (req.method === 'POST' && req.url === '/podcast' && opts.podcast) {
+          const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : undefined;
+          void opts.podcast(date).then((t) => opts.log(`podcast (à la main) : ${t.split('\n')[0]}`), (e: Error) => opts.log(`podcast (à la main) : ${e.message}`));
           return send(202, { started: true });
         }
         if (req.method === 'POST' && req.url === '/ci' && opts.ci) {

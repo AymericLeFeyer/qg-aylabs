@@ -22,6 +22,7 @@ import { commandScript, expandHome, firstMessage, guardSettings } from './launch
 import { SESSION_TITLE, snapshot, startBeat, track } from './actifs.ts';
 import { REPOND, etatAgent } from './etat.ts';
 import { startLocal } from './local.ts';
+import { makePodcast, type CastInfo, type Feedback } from './podcast.ts';
 import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
@@ -695,6 +696,8 @@ ${previous}${projetsText}`;
       await publish(ed);
       done.push(`📰 ${ed.title}\n${ed.summary}`);
       log(`édition du ${day} publiée`);
+      // le podcast du daily, en parallèle du dossier : il prévient sur Telegram quand la vidéo est dans News
+      void makeDailyPodcast(ed).catch(() => {});
     }
     // 3. le dossier du jour
     const themeId = o.theme !== undefined ? o.theme : settings.schedule[jourDe(day)] ?? null;
@@ -705,6 +708,53 @@ ${previous}${projetsText}`;
     if (telegram && done.length) await telegram.notify(text, JOURNALISTE);
     return text;
   } finally { actif.done(); journalBusy = false; }
+}
+
+// --- Le podcast du daily (moteur/podcast.ts) : la vidéo des chefs qui donnent leur récap, dans News ---
+// Lancé après chaque édition quotidienne ; à la main : `curl -X POST 127.0.0.1:3290/podcast -d '{"date":"2026-12-20"}'`.
+let podcastBusy = false;
+const frDate = (iso: string, year: boolean) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}), timeZone: 'Europe/Paris' });
+async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' | 'body' | 'interviews'> | null, date?: string): Promise<string> {
+  if (podcastBusy) throw new Error('le podcast est déjà en cours');
+  podcastBusy = true;
+  const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
+  const actif = track({ agent: JOURNALISTE, text: 'podcast du daily', step: 'prépare le podcast' });
+  const log = (m: string) => console.log(`${new Date().toISOString()} Journaliste (podcast) : ${m}`);
+  try {
+    if (!ed) {
+      const list = await news<(Edition & { kind: string })[]>('GET', '/api/agent/editions?kind=daily&limit=30');
+      ed = date ? list.find((x) => x.date === date) : list[0];
+      if (!ed) throw new Error(`pas d’édition quotidienne${date ? ` le ${date}` : ''}`);
+    }
+    // l'équipe du QG telle qu'elle est (noms changés par Aymeric, couleurs, tenues)
+    const res = await fetch(`${QG_URL}/api/team`, { headers: { ...auth, accept: 'application/json' } });
+    const agents = res.ok ? ((await res.json()) as { agents: { id: string; name: string; role: string; color: string; look?: unknown }[] }).agents : [];
+    const team: CastInfo[] = agents.map((a) => ({ agent: a.id, name: a.name, role: a.role, color: a.color, look: a.look }));
+    const r = await makePodcast(ed, team, frDate(ed.date, true), frDate(ed.date, false), {
+      repo: ROOT, work: path.join(CACHE, 'podcast'), log, step: (m) => actif.step(m),
+      feedback: () => news<Feedback[]>('GET', '/api/agent/podcast/feedback'),
+      write: (system, prompt) => runClaude(claudeBin(), CACHE, { model: MODELS[me.llm] ?? 'claude-opus-5-5', system, prompt }, 10 * 60_000),
+      upload: async (file, meta) => {
+        const token = process.env.NEWS_TOKEN || '';
+        const up = await fetch(`${NEWS_URL}/api/agent/podcast`, {
+          method: 'PUT', body: fs.readFileSync(file), signal: AbortSignal.timeout(10 * 60_000),
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'video/mp4', 'x-podcast-meta': Buffer.from(JSON.stringify(meta)).toString('base64url') },
+        });
+        if (!up.ok) throw new Error(`News a refusé la vidéo : ${up.status} ${(await up.text()).slice(0, 160)}`);
+      },
+    });
+    const mn = `${Math.floor(r.seconds / 60)} min ${String(Math.round(r.seconds % 60)).padStart(2, '0')}`;
+    const text = [`🎙️ Le daily en vidéo est prêt (${mn}) : ${r.speakers.join(', ')}.${r.dropped.length ? ` Coupé pour tenir en 5 min : ${r.dropped.join(', ')}.` : ''}`,
+      r.applied ? `J’ai appliqué ${r.applied} de tes retours.` : '', r.voiceChanges.length ? `Nouvelles voix : ${r.voiceChanges.join(', ')}.` : '',
+      r.unhandled.length ? `Ce que je ne peux pas faire seul :\n${r.unhandled.map((u) => `- ${u}`).join('\n')}` : '', NEWS_URL].filter(Boolean).join('\n');
+    log(text.split('\n')[0]!);
+    if (telegram) await telegram.notify(text, JOURNALISTE);
+    return text;
+  } catch (e) {
+    log((e as Error).message);
+    if (telegram) void telegram.notify(`Le podcast du daily n’a pas pu sortir : ${(e as Error).message}`, JOURNALISTE);
+    throw e;
+  } finally { actif.done(); podcastBusy = false; }
 }
 
 /** Le dossier du jour, selon son type. */
@@ -1198,7 +1248,7 @@ if (process.env.INTERVENTIONS !== 'off') startInterventions({
 });
 const ciNow = telegram && process.env.CI !== 'off' ? startCi((text) => telegram.notify(text, 'mecano'), (msg) => console.log(`${new Date().toISOString()} ${msg}`)) : null;
 // un message d'une appli du Mac (Montage Studio) : Telegram le signe de son agent (« Chef vidéo : le Monteur a fini… »)
-startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+startLocal({ notify: telegram ? (text, from) => telegram.notify(text, from) : null, journal: (o) => writeNews(o), podcast: (date) => makeDailyPodcast(null, date), ...(ciNow ? { ci: ciNow } : {}), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // qui travaille dans quel dépôt (sessions Claude Code actives) : « En ce moment » dans le labo, toutes les 20 s
 setInterval(() => { void qg('/api/moteur/chantiers', { list: chantiers().slice(0, 30) }).catch(() => {}); }, 20_000).unref();
 

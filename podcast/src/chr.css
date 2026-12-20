@@ -1,0 +1,8 @@
+/* Le personnage du QG (web/src/components/CharacterArt.tsx), animé image par image : ses classes, qui portent des
+   animations CSS dans le QG, lisent ici des variables posées à chaque image (Remotion ne rend pas les animations CSS). */
+.chr-body { transform-origin: 50% 100%; transform-box: fill-box; transform: translateY(var(--hop, 0px)) scale(var(--bx, 1), var(--by, 1)); }
+.chr-eyes { transform-origin: 50% 46px; transform-box: view-box; transform: scaleY(var(--blink, 1)); }
+.chr-mouth-talk { transform-origin: 50px 57.5px; transform-box: view-box; transform: scaleY(var(--mouth, 1)); }
+.chr-arm-l { transform-origin: 16px 58px; transform-box: view-box; transform: rotate(var(--arml, 0deg)); }
+.chr-arm-r { transform-origin: 84px 58px; transform-box: view-box; transform: rotate(var(--armr, 0deg)); }
+.chr-antenna { opacity: var(--glow, 1); }
