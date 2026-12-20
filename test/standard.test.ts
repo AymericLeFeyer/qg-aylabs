@@ -310,22 +310,27 @@ test('Développeur : il arrête ce que sa session a lancé (kill, pkill -f, par 
   // « npm run dev & » dont le shell est fini : orphelin né pendant la session, dans le dépôt ; un autre hors du dépôt
   spawnSync('sh', ['-c', `sleep ${tag}1 >/dev/null 2>&1 &`], { cwd: repo });
   spawnSync('sh', ['-c', `sleep ${tag}2 >/dev/null 2>&1 &`], { cwd: root });
+  // « (npm start &) » d'un testeur : npm orphelin, le serveur en dessous ; le même hors du dépôt reste un étranger
+  spawnSync('sh', ['-c', `(sh -c "sleep ${tag}3; true" >/dev/null 2>&1 &)`], { cwd: repo });
+  spawnSync('sh', ['-c', `(sh -c "sleep ${tag}4; true" >/dev/null 2>&1 &)`], { cwd: root });
+  await new Promise((r) => setTimeout(r, 300));
   const pgrep = (p: string) => spawnSync('pgrep', ['-f', p], { encoding: 'utf8' }).stdout.trim();
   try {
     for (const ok of [`kill ${child.pid}`, `kill -9 ${child.pid}`, `kill -s TERM ${child.pid}`, `pkill -f "sleep ${tag}$"`,
       `lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill`, `/usr/sbin/lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill -9`,
       `kill $(lsof -ti tcp:${port} -sTCP:LISTEN)`, `pkill -f "sleep ${tag}1"`, `kill ${pgrep(`sleep ${tag}1`)}`,
+      `kill ${pgrep(`^sleep ${tag}3`)}`, `pkill -f "^sleep ${tag}3"`,
       'pkill -f personne-ne-tourne-avec-ce-nom-1b2c', 'npm run build && kill %1', `git commit -m "kill ${process.ppid}"`]) {
       assert.equal(bash(ok), 0, ok);
     }
     for (const ko of [`kill ${process.ppid}`, `kill ${process.pid}`, 'kill 1', 'kill -9 -1', `kill -TERM -${child.pid}`, 'kill $PID',
-      `pkill -f "sleep ${tag}2"`, `kill ${pgrep(`sleep ${tag}2`)}`, 'pkill -f .', 'killall -m node', `kill \`pgrep -f sleep\``,
+      `pkill -f "sleep ${tag}2"`, `kill ${pgrep(`sleep ${tag}2`)}`, `kill ${pgrep(`^sleep ${tag}4`)}`, `pkill -f "^sleep ${tag}4"`, 'pkill -f .', 'killall -m node', `kill \`pgrep -f sleep\``,
       'ps aux | grep node | xargs kill', `pkill -f "sleep ${tag}" && docker ps`]) {
       assert.equal(bash(ko), 2, ko);
     }
   } finally {
     child.kill(); server.kill();
-    for (const n of ['1', '2']) for (const pid of pgrep(`sleep ${tag}${n}`).split(/\s+/).filter(Boolean)) process.kill(Number(pid));
+    for (const n of ['1', '2', '3', '4']) for (const pid of pgrep(`sleep ${tag}${n}`).split(/\s+/).filter(Boolean)) process.kill(Number(pid));
   }
 });
 

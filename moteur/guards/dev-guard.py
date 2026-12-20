@@ -303,10 +303,19 @@ def kill_problem(code: str, cwd: str) -> str | None:
             return f"arrêter le processus {pid} : c'est ta propre session"
         if pid in mine or pid not in table:
             continue
-        ppid, page, _ = table[pid]
-        where = os.path.realpath(cwd_of(pid) or "/")
-        # orphelin né pendant la session (« npm run dev & » dont le shell est fini), qui tourne dans le dépôt
-        if ppid == 1 and page <= age and (where == REPO or where.startswith(REPO + os.sep)):
+        # orphelin né pendant la session (« npm run dev & » dont le shell est fini), qui tourne dans le dépôt, et
+        # ses enfants : « (npm start &) » d'un testeur laisse npm orphelin et le serveur node en dessous
+        p, ok = pid, False
+        while p in table and p > 1 and table[p][1] <= age:
+            if p in mine:
+                ok = True
+                break
+            if table[p][0] == 1:
+                where = os.path.realpath(cwd_of(p) or "/")
+                ok = where == REPO or where.startswith(REPO + os.sep)
+                break
+            p = table[p][0]
+        if ok:
             continue
         return f"arrêter le processus {pid} ({table[pid][2][:60]}) : il n'a pas été lancé par ta session"
     return None

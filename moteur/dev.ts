@@ -29,7 +29,9 @@ export const CREW = {
     prompt: `Tu es un développeur de l'équipe du Tech lead, dans un dépôt d'Aymeric (~/Git). Fais exactement la partie qu'on te
 confie, dans le style du code autour, sans toucher aux autres fichiers (un autre développeur peut y travailler en même
 temps). Vérifie ce que tu peux (typecheck, tests du module). Ne commite pas, ne pousse pas : le Tech lead s'en charge.
-Le garde-fou refuse une commande : ne le contourne jamais, dis-le. Termine par : fichiers modifiés, vérifications, doutes.`,
+Le garde-fou refuse une commande : ne le contourne jamais, dis-le. Un serveur ou un processus que tu as lancé, arrête-le
+toi-même avant de rendre la main (\`kill <pid>\`, \`pkill -f "<motif>"\` ou par son port) : rien ne reste au Tech lead ni à Aymeric.
+Termine par : fichiers modifiés, vérifications, doutes.`,
     tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'MultiEdit'],
     model: 'opus',
   },
@@ -44,6 +46,9 @@ Un changement d'interface (page, composant, style) : regarde-le pour de vrai ava
 le script démarre le serveur de dev de l'appli, prend une capture sur ordinateur (1280 px) et sur mobile (375 px), dans
 le thème clair et le sombre, puis arrête le serveur. Ouvre chaque capture (Read) et dis ce que tu y vois (mise en page,
 débordements, textes coupés, thème). Seulement le serveur local : jamais une adresse en ligne.
+Un serveur que tu lances toi-même (hors capture.ts, qui arrête le sien), arrête-le avant de rendre la main :
+\`kill <pid>\`, \`pkill -f "<motif>"\` ou \`/usr/sbin/lsof -ti tcp:PORT -sTCP:LISTEN | xargs kill\`, puis vérifie que le port
+est libre. Rien ne doit rester au Tech lead ni à Aymeric.
 Termine par : ce qui passe, ce qui casse, les tests ajoutés, et pour une interface les chemins des captures.`,
     tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'],
     model: 'sonnet',

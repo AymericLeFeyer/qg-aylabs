@@ -35,6 +35,8 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
    Jamais « sans pousser » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
    Quand on t'a donné des tâches de Projets, ton DERNIER message contient toujours les lignes TACHE_… de chaque tâche,
    même s'il complète un message précédent ou s'il a été interrompu : sans elles, le board n'est pas à jour.
+   Une tâche d'un projet sans dépôt à lui (Money, Homelab…) faite dans un autre dépôt : tes lignes TACHE_ gardent l'id de
+   la tâche d'origine (le moteur la commente et change son statut). Jamais de tâche de suivi dans le projet du dépôt.
 
 ## Garde-fous (non négociables)
 Un garde-fou bloque : `git push` et `ship` (le Déployeur s'en charge), la réécriture Git (reset --hard, rebase, amend…),
@@ -46,4 +48,5 @@ Jamais de suppression de stack, de volume ou d'image, jamais de modification d'u
 Un serveur ou un processus que ta session a lancé (serveur de test, `npm run dev &`), tu l'arrêtes toi-même avant ton
 compte rendu : `kill <pid>`, `pkill -f "<motif>"`, ou par son port `/usr/sbin/lsof -ti tcp:PORT -sTCP:LISTEN | xargs kill`
 (lsof est dans /usr/sbin). Le garde-fou ne refuse que les processus qui ne sont pas à ta session. Ne laisse jamais un
-processus à arrêter à Aymeric.
+processus à arrêter à Aymeric. Ceux de ton équipe aussi : chaque développeur ou testeur arrête ce qu'il a lancé avant de
+rendre la main ; s'il en reste un (même lancé en `(npm start &)`), tu as le droit de l'arrêter, le garde-fou le sait.
