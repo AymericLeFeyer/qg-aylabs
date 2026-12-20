@@ -203,9 +203,12 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
   const settingsFile = path.join(d.cache, `${stamp}.settings.json`);
   fs.writeFileSync(settingsFile, devSettings(d.hook), { mode: 0o600 });
   const persona = fs.readFileSync(path.join(path.dirname(d.hook), '../../agents/developpeur/CLAUDE.md'), 'utf8');
-  let verified = false, cost: number | null = null, said = '';
-  const code = await new Promise<{ ok: boolean; text: string }>((resolve) => {
+  let cost: number | null = null, said = '', sessionId = '';
+  /** Une session du Tech lead : la première, ou la reprise de la même (`--resume`) pour réparer une pipeline rouge. */
+  const session = (prompt: string, resume?: string) => new Promise<{ ok: boolean; text: string }>((resolve) => {
+    let verified = false;
     const child = spawn(d.claude, ['-p', '--model', o.model, '--output-format', 'stream-json', '--verbose',
+      ...(resume ? ['--resume', resume] : []),
       '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
       '--allowedTools', 'Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'MultiEdit', 'TodoWrite', 'Agent',
       '--agents', JSON.stringify(CREW),
@@ -221,9 +224,10 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
         try {
-          const ev = JSON.parse(line) as { type?: string; result?: string; total_cost_usd?: number; parent_tool_use_id?: string | null; message?: { content?: { type: string; id?: string; tool_use_id?: string; name?: string; input?: { command?: string; subagent_type?: string; description?: string } }[] } };
+          const ev = JSON.parse(line) as { type?: string; result?: string; total_cost_usd?: number; session_id?: string; parent_tool_use_id?: string | null; message?: { content?: { type: string; id?: string; tool_use_id?: string; name?: string; input?: { command?: string; subagent_type?: string; description?: string } }[] } };
+          if (typeof ev.session_id === 'string' && ev.session_id) sessionId = ev.session_id;
           if (ev.type === 'result' && typeof ev.result === 'string') result = ev.result;
-          if (ev.type === 'result' && typeof ev.total_cost_usd === 'number') cost = ev.total_cost_usd;
+          if (ev.type === 'result' && typeof ev.total_cost_usd === 'number') cost = (cost ?? 0) + ev.total_cost_usd; // une reprise compte en plus
           for (const part of ev.message?.content ?? []) {
             // le Tech lead crée un développeur ou un testeur (outil Agent), puis il rend son travail (tool_result)
             if (part.type === 'tool_use' && part.name === 'Agent' && part.id && !ev.parent_tool_use_id) {
@@ -249,45 +253,140 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
     });
     child.stderr.on('data', (c) => { err += c; });
     child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, text: e.message }); });
-    child.stdin.end(devPrompt({ ...o, busy }));
+    child.stdin.end(prompt);
     child.on('close', (status) => {
       clearTimeout(timer);
       for (const c of crew.values()) c.seat?.done();
-      fs.rmSync(settingsFile, { force: true });
       resolve(result ? { ok: true, text: result.trim() } : { ok: false, text: `Claude Code s’est arrêté (code ${status}) ${tail(err, 2)}`.trim() });
     });
   });
+  // les réglages servent aussi aux reprises : supprimés seulement à la toute fin
+  try {
+    const code = await session(devPrompt({ ...o, busy }));
+    let commits = (await git(cwd, 'log', '--format=%h %s', `${start}..HEAD`).catch(() => '')).split('\n').filter(Boolean);
+    // un travail précédent coupé entre son commit et ship (moteur redémarré) : ses commits attendent sur le Mac, on les met en ligne
+    if (!commits.length) commits = (await git(cwd, 'log', '--format=%h %s', '@{u}..HEAD').catch(() => '')).split('\n').filter(Boolean);
+    if (!commits.length) {
+      d.log(`développeur ${o.repo} : aucun commit`);
+      return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost, said };
+    }
+    await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}${o.branch ? ` (branche ${o.branch})` : ''}`);
+    if (o.noShip) return { text: code.text, commits, shipped: 'non', cost, said };
+    if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) {
+      return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost, said };
+    }
+    const dirty = await git(cwd, 'status', '--porcelain').catch(() => '');
+    if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non', cost, said };
 
-  let commits = (await git(cwd, 'log', '--format=%h %s', `${start}..HEAD`).catch(() => '')).split('\n').filter(Boolean);
-  // un travail précédent coupé entre son commit et ship (moteur redémarré) : ses commits attendent sur le Mac, on les met en ligne
-  if (!commits.length) commits = (await git(cwd, 'log', '--format=%h %s', '@{u}..HEAD').catch(() => '')).split('\n').filter(Boolean);
-  if (!commits.length) {
-    d.log(`développeur ${o.repo} : aucun commit`);
-    return { text: `${code.text}\n\nRien n’a été commité dans ${o.repo} : rien à mettre en ligne.`, commits, shipped: 'non', cost, said };
-  }
-  await d.step('developpeur', `a commité ${commits.length > 1 ? `${commits.length} commits` : commits[0]!.split(' ')[0]} dans ${o.repo}${o.branch ? ` (branche ${o.branch})` : ''}`);
-  if (o.noShip) return { text: code.text, commits, shipped: 'non', cost, said };
-  if (!fs.existsSync(path.join(cwd, '.github/workflows/release.yml'))) {
-    return { text: `${code.text}\n\nCommité : ${commits.join(' · ')}. Pas de pipeline Release dans ${o.repo} : rien à mettre en ligne, le commit reste sur le Mac.`, commits, shipped: 'non', cost, said };
-  }
-  const dirty = await git(cwd, 'status', '--porcelain').catch(() => '');
-  if (dirty) return { text: `${code.text}\n\nCommité (${commits[0]}), mais des modifications non commitées traînent dans ${o.repo} : pas mis en ligne.`, commits, shipped: 'non', cost, said };
-
-  const shipped = await deploy(d, o.repo, commits);
-  return { text: `${code.text}\n\nLe Déployeur : ${shipped.text}`, commits, shipped: shipped.ok ? 'ok' : 'ko', cost, said };
+    // pipeline rouge sur ses commits : le Tech lead répare dans la même session, puis le Déployeur relance
+    const shipped = await shipAndRepair({
+      step: d.step,
+      ship: (n) => deploy(d, o.repo, commits, n ? `relance la mise en ligne de ${o.repo} après la réparation (essai ${n}/${REPAIRS})` : undefined),
+      failedLog: async (id) => { const r = await run('gh', ['run', 'view', id, '--log-failed'], { cwd, ms: 60_000 }); return r.code === 0 ? r.out : ''; },
+      // le compte rendu de la réparation remplace le premier (ses lignes TACHE_ comprises) : `said` repart de zéro
+      fix: (prompt) => (sessionId ? (said = '', session(prompt, sessionId)) : Promise.resolve({ ok: false, text: 'Session du Tech lead introuvable : pas de reprise possible.' })),
+      head: () => git(cwd, 'rev-parse', 'HEAD'),
+      newCommits: async (since) => (await git(cwd, 'log', '--format=%h %s', `${since}..HEAD`).catch(() => '')).split('\n').filter(Boolean),
+      dirty: () => git(cwd, 'status', '--porcelain').catch(() => ''),
+    });
+    if (shipped.tries) d.log(`développeur ${o.repo} : ${shipped.tries} réparation(s) de pipeline, ${shipped.ok ? 'verte' : 'pas en ligne'}`);
+    return { text: `${shipped.report ?? code.text}\n\n${shipped.text}`, commits: [...commits, ...shipped.commits], shipped: shipped.ok ? 'ok' : 'ko', cost, said };
+  } finally { fs.rmSync(settingsFile, { force: true }); }
 }
 
-/** Le Déployeur prend la main : ship pousse, attend la pipeline, redéploie si elle est verte. */
-export async function deploy(d: Pick<DevDeps, 'step'>, repo: string, commits: string[]): Promise<{ ok: boolean; text: string }> {
+/** Le Déployeur prend la main : ship pousse, attend la pipeline, redéploie si elle est verte. `out` : la sortie de ship. */
+export async function deploy(d: Pick<DevDeps, 'step'>, repo: string, commits: string[], label?: string): Promise<{ ok: boolean; text: string; out: string }> {
   const cwd = path.join(GIT, repo);
-  await d.step('deploiement', `met en ligne ${repo} (pipeline Release, puis Dockhand)`);
+  await d.step('deploiement', label ?? `met en ligne ${repo} (pipeline Release, puis Dockhand)`);
   const ship = await run(SHIP, [cwd], { cwd, ms: SHIP_MS, env: IDENTITY });
   const ok = ship.code === 0;
   const pipeline = /✓ pipeline verte/.test(ship.out) ? 'pipeline verte' : /✗ pipeline : (\S+)/.exec(ship.out)?.[1] ? `pipeline ${/✗ pipeline : (\S+)/.exec(ship.out)![1]}` : 'pipeline ?';
   const deployed = ok ? 'redéployé sur Dockhand' : 'pas redéployé';
   await d.step('deploiement', ok ? `en ligne : ${pipeline}, ${deployed}` : `échec : ${pipeline}, ${deployed}`);
   const line = `Commit ${commits.map((c) => c.split(' ')[0]).join(', ')} · ${pipeline} · ${deployed}`;
-  return { ok, text: `${line}.${ok ? '' : `\n${tail(ship.out, 4)}`}` };
+  return { ok, text: `${line}.${ok ? '' : `\n${tail(ship.out, 4)}`}`, out: ship.out };
+}
+
+/** Réparations d'une pipeline rouge par le Tech lead, au plus, avant d'abandonner. */
+export const REPAIRS = 2;
+
+/** La pipeline a échoué sur le code (conclusion `failure`) : seul cas que le Tech lead peut réparer. Pas un délai dépassé,
+ *  une pipeline annulée ou introuvable, ni un redéploiement refusé après une pipeline verte. */
+export const pipelineRed = (shipOut: string) => /✗ pipeline : failure(?:\s|$)/.test(shipOut);
+
+/** L'identifiant de la pipeline dans la sortie de ship (ligne `https://github.com/<dépôt>/actions/runs/<id>`). */
+export function pipelineRun(shipOut: string): string | null {
+  const all = [...shipOut.matchAll(/\/actions\/runs\/(\d+)/g)];
+  return all.length ? all[all.length - 1]![1]! : null;
+}
+
+/** Le log d'échec à donner au Tech lead : `gh run view --log-failed` (horodatages et couleurs retirés), sa fin seulement
+ *  (150 lignes, 12 000 caractères) ; à défaut la fin de la sortie de ship. */
+export function pipelineLog(shipOut: string, failed = '', lines = 150, max = 12_000): string {
+  const url = /https:\/\/github\.com\/\S+\/actions\/runs\/\d+/.exec(shipOut)?.[0];
+  const clean = failed
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?/g, '')
+    .split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  let log = clean.length ? clean.slice(-lines).join('\n') : tail(shipOut, 20);
+  if (log.length > max) log = `[…]\n${log.slice(-max)}`;
+  return `${url ? `Pipeline : ${url}\n` : ''}${log || '(pas de log : la sortie de ship ne dit rien de plus)'}`;
+}
+
+/** La consigne de reprise : même session, le log d'échec, réparer sans pousser. */
+export function retryPrompt(log: string, n: number, max = REPAIRS): string {
+  return `[QG AyLabs] La pipeline Release a échoué sur tes commits (réparation ${n}/${max}). Le log d'échec :
+\`\`\`
+${log}
+\`\`\`
+Lis ce log, corrige, vérifie (npm test, typecheck… ce que le projet a), puis commite seulement tes fichiers sur la même
+branche, dans un nouveau commit (pas d'amend). Ne pousse pas : le Déployeur relance la mise en ligne juste après toi.
+Si ça vient d'un workflow ou d'un secret que tu ne peux pas changer, dis-le clairement et ne commite rien.
+Termine par ton compte rendu complet (il remplace le précédent), avec à nouveau toutes les lignes TACHE_… de chaque tâche.`;
+}
+
+export interface RepairDeps {
+  step: (agent: string, text: string) => Promise<void>;
+  /** le Déployeur : `n` = 0 la première fois, puis le numéro de la réparation */
+  ship: (n: number) => Promise<{ ok: boolean; text: string; out: string }>;
+  /** le log `gh run view <id> --log-failed` ('' si introuvable) */
+  failedLog: (run: string) => Promise<string>;
+  /** la reprise de la session du Tech lead */
+  fix: (prompt: string, n: number) => Promise<{ ok: boolean; text: string }>;
+  head: () => Promise<string>;
+  newCommits: (since: string) => Promise<string[]>;
+  dirty: () => Promise<string>;
+}
+
+/** Mise en ligne, et tant que la pipeline est rouge sur le code (2 fois au plus) : le Tech lead lit le log, répare et
+ *  commite, puis le Déployeur relance. Sans nouveau commit, on s'arrête. `report` : le dernier compte rendu du Tech lead
+ *  (null s'il n'a pas eu à réparer) ; `commits` : les commits de réparation. */
+export async function shipAndRepair(r: RepairDeps, max = REPAIRS): Promise<{ ok: boolean; text: string; report: string | null; commits: string[]; tries: number }> {
+  let s = await r.ship(0);
+  const parts = [`Le Déployeur : ${s.text}`], commits: string[] = [];
+  let report: string | null = null, tries = 0;
+  const end = (why?: string) => ({ ok: s.ok, text: [...parts, ...(why ? [why] : [])].join('\n\n'), report, commits, tries });
+  while (!s.ok && pipelineRed(s.out)) {
+    if (tries >= max) return end(`La pipeline est toujours rouge après ${max} réparations du Tech lead : pas en ligne, à regarder.`);
+    tries++;
+    const id = pipelineRun(s.out);
+    const log = pipelineLog(s.out, id ? await r.failedLog(id).catch(() => '') : '');
+    await r.step('developpeur', `la pipeline est rouge, le Tech lead répare (essai ${tries}/${max})`);
+    const before = await r.head();
+    const fixed = await r.fix(retryPrompt(log, tries, max), tries);
+    if (fixed.ok) report = fixed.text;
+    const fresh = await r.newCommits(before).catch(() => [] as string[]);
+    if (!fresh.length) {
+      return end(`La pipeline est rouge et le Tech lead n’a rien commité pour la réparer (essai ${tries}/${max}) : pas en ligne.${fixed.ok ? '' : ` ${fixed.text}`}`);
+    }
+    commits.push(...fresh);
+    if (await r.dirty()) return end(`Réparation commitée (${fresh[0]}), mais des modifications non commitées traînent : pas remis en ligne.`);
+    await r.step('developpeur', `a réparé : ${fresh.length > 1 ? `${fresh.length} commits` : fresh[0]!.split(' ')[0]} (essai ${tries}/${max})`);
+    parts.push(`Réparation du Tech lead (essai ${tries}/${max}) : ${fresh.join(' · ')}.`);
+    s = await r.ship(tries);
+    parts.push(`Le Déployeur : ${s.text}`);
+  }
+  return end();
 }
 
 /** Un chantier coupé (moteur redémarré pendant le travail) : ses commits pas encore en ligne, et s'ils peuvent l'être. */
