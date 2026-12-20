@@ -406,7 +406,7 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const jour: Jour = d.jour ? await d.jour().catch((err: Error) => { d.log(`point du jour illisible : ${err.message}`); return { meteo: null, taches: [], agenda: [], anniversaires: [] }; })
     : { meteo: null, taches: [], agenda: [], anniversaires: [] };
   const host = (id: string) => (byId.has(id) ? id : 'journaliste');
-  const hosts: Record<Rubrique, string> = { meteo: host('domotique'), taches: host('intendant'), anniversaires: host('intendant') };
+  const hosts: Record<Rubrique, string> = { meteo: host('domoticien'), taches: host('intendant'), anniversaires: host('intendant') };
   const extra = [...new Set(Object.values(hosts))].filter((id) => id !== 'journaliste' && !chefs.some((c) => c.agent === id)).map((id) => byId.get(id)!);
   const table = [{ ...journaliste, role: 'animateur du daily' }, ...chefs, ...extra];
   // 2. le script

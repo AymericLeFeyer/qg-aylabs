@@ -410,7 +410,7 @@ test('Développeur : une copie du Tech lead (worktree sur qg/…) commite sur sa
   assert.equal(guard('Edit', { file_path: join(copy, '.git') }), 2);
 });
 
-test('Chef de projet : actions Projets valides seulement (projet connu, story du même projet, pas de date sur une story)', async () => {
+test('Cheffe de projet : actions Projets valides seulement (projet connu, story du même projet, pas de date sur une story)', async () => {
   const { parseProjetActions, readReport, stripReport } = await import('../moteur/projets.ts');
   type It = import('../moteur/projets.ts').ProjetItem;
   const story: It = { id: 's1', projectId: 'qg-aylabs', parentId: null, kind: 'story', title: 'Le labo', description: '', status: 'a_faire', dueDate: null };
@@ -430,7 +430,7 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   assert.deepEqual(r, { done: ['t1'], notes: {}, check: [{ id: 't2', text: 'Quelle couleur ?' }], already: [], skipped: [] });
   const { byQuotedProject } = await import('../moteur/projets.ts');
   const asked = parseProjetActions('Il manque un choix.\n```projets\n{"comments":[{"id":"t1","text":"1. En haut à droite ?","status":"a_verifier"},{"id":"zz","text":"x"}]}\n```', new Set(['qg-aylabs']), items);
-  assert.deepEqual(asked.actions.comments, [{ id: 't1', text: '1. En haut à droite ?', status: 'a_verifier' }], 'le Chef de projet pose ses questions dans la tâche');
+  assert.deepEqual(asked.actions.comments, [{ id: 't1', text: '1. En haut à droite ?', status: 'a_verifier' }], 'la Cheffe de projet pose ses questions dans la tâche');
   assert.ok(asked.actions.skipped.some((x) => x.includes('introuvable')));
   const ps = [{ name: 'Projets' }, { name: 'Vibe Design' }];
   assert.equal(byQuotedProject('Déplace le chemin Git avec Vibe Design.\n\nLa demande d’origine d’Aymeric : « Dans le projet « Projets » : fais la tâche « X » »', ps)?.name, 'Projets', 'le projet nommé entre guillemets gagne');
@@ -438,7 +438,7 @@ test('Chef de projet : actions Projets valides seulement (projet connu, story du
   const { mergeReport } = await import('../moteur/projets.ts');
   const base = readReport('TACHE_FAITE: t1 | fait', new Set(['t1', 't2', 't3']));
   mergeReport(base, readReport('TACHE_FAITE: t1 | autre\nTACHE_FAITE: t2 | commit abc\nTACHE_A_VERIFIER: t3 | token à créer', new Set(['t1', 't2', 't3'])), true);
-  assert.deepEqual(base.done, ['t1', 't2'], 'le point du Chef de projet complète sans écraser');
+  assert.deepEqual(base.done, ['t1', 't2'], 'le point de la Cheffe de projet complète sans écraser');
   assert.equal(base.notes.t1, 'fait');
   assert.equal(base.check[0]!.id, 't3');
   const none = readReport('', new Set(['t2']));
@@ -513,7 +513,7 @@ test('Qui travaille : un long travail en cours (et l’agent de l’étape en co
   assert.equal(w[0]!.step, 'met en ligne');
 });
 
-test('Chantier : la story nommée est retrouvée, et « chantier » / « story » passent par le Chef de projet', async () => {
+test('Chantier : la story nommée est retrouvée, et « chantier » / « story » passent par la Cheffe de projet', async () => {
   const { namedStory, WANTS_TASKS } = await import('../moteur/projets.ts');
   const stories = [{ title: 'Améliorer le QG' }, { title: 'Proxmox pour le veilleur et le mécano' }];
   assert.equal(namedStory('lance un chantier sur la story d’amélioration du QG', stories)?.title, 'Améliorer le QG');
@@ -535,8 +535,8 @@ test('Chantier : la story nommée est retrouvée, et « chantier » / « story �
   assert.match(brief, /toutes ses stories ouvertes, story après story/);
   // une tâche nommée : elle seule (par son id ou son titre entre guillemets)
   const { namedTasks } = await import('../moteur/projets.ts');
-  const ts = [{ id: '59263f63-743f', title: 'Permettre au Chef de projet de créer un projet dans Projets' }, { id: '7030799a-e441', title: 'Modale de l’agent' }];
-  assert.deepEqual(namedTasks('Dans le projet « QG AyLabs » : fais la tâche « Permettre au Chef de projet de créer un projet dans Projets »', ts).map((t) => t.id), ['59263f63-743f']);
+  const ts = [{ id: '59263f63-743f', title: 'Permettre à la Cheffe de projet de créer un projet dans Projets' }, { id: '7030799a-e441', title: 'Modale de l’agent' }];
+  assert.deepEqual(namedTasks('Dans le projet « QG AyLabs » : fais la tâche « Permettre à la Cheffe de projet de créer un projet dans Projets »', ts).map((t) => t.id), ['59263f63-743f']);
   assert.deepEqual(namedTasks('dépile ces tâches : 1) 7030799a-e441 modale', ts).map((t) => t.id), ['7030799a-e441']);
   assert.deepEqual(namedTasks('Dans le projet « QG AyLabs », dépile toutes les tâches', ts), []);
   assert.ok(WANTS_TASKS.test('lance un chantier sur le labo'));

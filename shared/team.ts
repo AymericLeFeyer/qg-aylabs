@@ -137,7 +137,7 @@ export const AGENTS: AgentDef[] = [
     ],
     today: 'Ayko Core (Ollama + MCP) pilote déjà Home Assistant ; il n’est pas encore relié à QG AyLabs.',
     running: 'autonome',
-    with: ['domotique'],
+    with: ['domotique', 'domoticien'],
   },
   {
     id: 'standard', name: 'Standardiste', role: 'Aiguille les demandes', kind: 'standard', color: '#e8f6ff',
@@ -344,7 +344,7 @@ export const AGENTS: AgentDef[] = [
     id: 'developpeur', name: 'Tech lead', role: 'Mène les chantiers de code', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { glasses: { kind: 'carrees', color: '#111827' }, hat: { kind: 'casque-audio', color: '#334155' }, shirt: { color: '#3730a3', motif: 'logo', motifColor: '#a5b4fc' }, shoes: '#f8fafc' },
     llm: 'claude-opus', internet: true,
-    mission: 'Reçoit les tâches du Chef de projet et les mène au bout dans n’importe quelle appli de ~/Git (le labo compris). Simple : il la fait lui-même. Compliquée ou délicate : il crée autant de développeurs et de testeurs qu’il faut, répartit le travail, relit, vérifie et commite. Puis le Déployeur met en ligne et il prévient le Chef de projet, qui fait avancer le board.',
+    mission: 'Reçoit les tâches de la Cheffe de projet et les mène au bout dans n’importe quelle appli de ~/Git (le labo compris). Simple : il la fait lui-même. Compliquée ou délicate : il crée autant de développeurs et de testeurs qu’il faut, répartit le travail, relit, vérifie et commite. Puis le Déployeur met en ligne et il prévient la Cheffe de projet, qui fait avancer le board.',
     work: 'code',
     launch: { cwd: '~/Git', guard: 'homelab' },
     grants: [
@@ -352,7 +352,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'qg-aylabs', access: 'ecriture', via: 'fichiers', note: 'le labo et l’annuaire sont des applis comme les autres' },
     ],
     running: 'demande',
-    today: 'Sur demande (Telegram, « Demander », le labo, ou le Chef de projet qui lui passe la main) : Claude Code mène le chantier dans le dépôt, sous garde-fou, avec ses développeurs et testeurs si besoin ; le labo montre qui travaille. Puis le Déployeur lance ship.',
+    today: 'Sur demande (Telegram, « Demander », le labo, ou la Cheffe de projet qui lui passe la main) : Claude Code mène le chantier dans le dépôt, sous garde-fou, avec ses développeurs et testeurs si besoin ; le labo montre qui travaille. Puis le Déployeur lance ship.',
     with: ['deploiement', 'mecano'],
   },
   {
@@ -370,19 +370,30 @@ export const AGENTS: AgentDef[] = [
 
   // ─── Maison et perso ───
   {
-    id: 'domotique', name: 'Chef maison', role: 'La maison et la domotique', kind: 'chef', team: 'maison', color: '#ffd166',
+    id: 'domotique', name: 'Chef maison', role: 'Mène l’équipe maison', kind: 'chef', team: 'maison', color: '#ffd166',
     look: { hat: { kind: 'casquette', color: '#0ea5e9' }, shirt: { color: '#1f2937', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#0ea5e9' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Chef de la maison : il fait lui-même la domotique (lumières, chauffage, scènes, afficheurs, puces NFC ; caméras jamais en direct, seulement par ha-mcp) et parle pour Ayko, le Cuisinier, l’Intendant et le Coach. Sur Telegram, sujet « Maison ».',
-    launch: { cwd: '~/Git/qg-aylabs/agents/domotique', mcp: 'app-claude' },
+    mission: 'Chef de la maison : il coordonne son équipe (Rick pour la domotique, Ayko, le Cuisinier, l’Intendant et le Coach), répartit les demandes et parle pour eux. Il ne touche plus lui-même à Home Assistant : c’est Rick. Sur Telegram, sujet « Maison ».',
+    launch: { cwd: '~/Git/qg-aylabs/agents/domotique' },
     reply: { context: [{ label: 'Où en est son équipe maintenant (bulles, sessions, dernier échange de chacun)', url: 'atelier:' }] },
+    grants: [],
+    today: 'Coordonne l’équipe maison ; la domotique passe par Rick.', running: 'session',
+    with: ['domoticien', 'ayko', 'cuisinier', 'intendant', 'coach'],
+  },
+  {
+    id: 'domoticien', name: 'Rick', role: 'Domotique et Home Assistant', kind: 'agent', team: 'maison', color: '#0ea5e9',
+    look: { hat: { kind: 'casque-audio', color: '#0ea5e9' }, glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#ffd166' },
+    llm: 'claude-sonnet', internet: false,
+    mission: 'Le domoticien de la maison : Home Assistant (lumières, chauffage, scènes, automatisations, appareils hors ligne, batteries), afficheurs AWTRIX et puces NFC. Caméras jamais en direct, seulement par ha-mcp. Alfred, le chef maison, lui passe les demandes.',
+    launch: { cwd: '~/Git/qg-aylabs/agents/domoticien', mcp: 'app-claude' },
+    reply: { context: [] },
     grants: [
-      { tool: 'home-assistant', access: 'ecriture', via: 'mcp', note: 'serveur MCP « home-assistant » (ha-mcp) de l’app Claude ; éteint pour l’instant' },
+      { tool: 'home-assistant', access: 'ecriture', via: 'mcp', note: 'serveur MCP « home-assistant » (ha-mcp) de l’app Claude' },
       { tool: 'awtrix', access: 'ecriture', via: 'api' },
       { tool: 'nfc', access: 'ecriture', via: 'api' },
     ],
-    today: 'Le MCP Home Assistant est branché dans l’app Claude : l’agent travaille en session avec toi.', running: 'session',
-    with: ['ayko', 'cuisinier', 'intendant', 'coach'],
+    today: 'Le MCP Home Assistant est branché dans l’app Claude : Rick travaille en session avec toi.', running: 'session',
+    with: ['domotique', 'ayko'],
   },
   {
     id: 'coach', name: 'Coach', role: 'Coach sportif', kind: 'agent', team: 'maison', color: '#34d399',
@@ -555,10 +566,10 @@ export const AGENTS: AgentDef[] = [
     with: ['comptable', 'contrats', 'referenceur'],
   },
   {
-    id: 'chef-projet', name: 'Chef de projet', role: 'Projets et tâches à dépiler', kind: 'chef', team: 'projets', color: '#7bd88f',
-    look: { glasses: { kind: 'carrees', color: '#0f172a' }, shirt: { color: '#14532d', motif: 'rayures', motifColor: '#86efac' }, neck: { kind: 'cravate', color: '#16a34a' }, shoes: '#3b2416' },
+    id: 'chef-projet', name: 'Cheffe de projet', role: 'Projets et tâches à dépiler', kind: 'chef', team: 'projets', color: '#7bd88f',
+    look: { glasses: { kind: 'carrees', color: '#0f172a' }, shirt: { color: '#14532d', motif: 'rayures', motifColor: '#86efac' }, neck: { kind: 'collier', color: '#f9a8d4' }, shoes: '#3b2416' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Tient l’appli Projets : note tes idées dans le bon projet (« note pour le labo : … », « mets ça dans les tâches »), les range dans une story, les date (elles partent alors dans Todo), change leur statut, et fait le point sur ce qui reste par projet. Pour FAIRE les tâches d’un projet (« dépile les tâches du labo »), il passe la main : au Tech lead pour le code, au Sysadmin pour le homelab (Proxmox, sauvegardes, stacks).',
+    mission: 'Tient l’appli Projets : note tes idées dans le bon projet (« note pour le labo : … », « mets ça dans les tâches »), les range dans une story, les date (elles partent alors dans Todo), change leur statut, et fait le point sur ce qui reste par projet. Pour FAIRE les tâches d’un projet (« dépile les tâches du labo »), elle passe la main : au Tech lead pour le code, au Sysadmin pour le homelab (Proxmox, sauvegardes, stacks).',
     grants: [{ tool: 'projets', access: 'ecriture', via: 'api', note: 'noter, ranger, dater, changer le statut ; jamais supprimer' }],
     reply: { context: [{ label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' }], actions: 'projets', relay: ['developpeur', 'mecano'] },
     running: 'demande',
@@ -587,10 +598,10 @@ export const AGENTS: AgentDef[] = [
     id: 'ameliorateur', name: 'Améliorateur', role: 'Tes retours sur l’équipe', kind: 'agent', team: 'projets', color: '#38bdf8',
     look: { glasses: { kind: 'rondes', color: '#0f172a' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#7dd3fc' }, neck: { kind: 'echarpe', color: '#f59e0b' }, shoes: '#1f2937' },
     llm: 'claude-opus', internet: false,
-    mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par le Chef de projet. De lui-même, toutes les heures, il relit les nouveaux échanges, repère les freins et te propose des améliorations dans la story « Suggestions d’amélioration » ; chaque soir, récap et analyse de toute la journée.',
+    mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par la Cheffe de projet. De lui-même, toutes les heures, il relit les nouveaux échanges, repère les freins et te propose des améliorations dans la story « Suggestions d’amélioration » ; chaque soir, récap et analyse de toute la journée.',
     grants: [
       { tool: 'qg-aylabs', access: 'lecture', via: 'api', note: 'tous les échanges avec les agents, les 5 derniers en entier' },
-      { tool: 'projets', access: 'ecriture', via: 'api', note: 'par le Chef de projet : ajoute des tâches au QG ; jamais de suppression' },
+      { tool: 'projets', access: 'ecriture', via: 'api', note: 'par la Cheffe de projet : ajoute des tâches au QG ; jamais de suppression' },
     ],
     reply: { context: [
       { label: 'Les échanges d’Aymeric avec les agents : tous ceux du jour, et au moins les 5 derniers en entier (heure de Paris)', url: 'echanges:' },
@@ -602,7 +613,7 @@ export const AGENTS: AgentDef[] = [
       { label: 'Ronde', when: 'toutes les heures de 8 h à 22 h, s’il y a eu des échanges : suggestions dans Projets, un mot sur Telegram s’il en a fait noter' },
       { label: 'Récap du soir', when: 'chaque jour à 22 h sur Telegram : ce qu’il a fait noter, l’analyse de la journée, ses suggestions' },
     ],
-    today: 'Répond sur Telegram, dans « Demander » et dans le labo à tes retours sur les agents ; fait noter les corrections par le Chef de projet ; récap et analyse chaque soir à 22 h.',
+    today: 'Répond sur Telegram, dans « Demander » et dans le labo à tes retours sur les agents ; fait noter les corrections par la Cheffe de projet ; récap et analyse chaque soir à 22 h.',
     with: ['chef-projet', 'standard', 'developpeur'],
   },
   {

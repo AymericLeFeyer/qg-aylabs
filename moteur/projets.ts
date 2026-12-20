@@ -1,4 +1,4 @@
-// Le Chef de projet et l'appli Projets (~/Git/projets) : noter une idée dans le bon projet, la ranger dans une story,
+// La Cheffe de projet et l'appli Projets (~/Git/projets) : noter une idée dans le bon projet, la ranger dans une story,
 // la dater (elle part alors dans Todo, c'est Projets qui s'en charge), changer son statut. Comme pour Todo, l'agent
 // termine sa réponse par un bloc ```projets``` (JSON) ; le moteur ne garde que ce qui est valide et le fait lui-même.
 // Jamais de suppression.
@@ -151,7 +151,7 @@ function changeLabel(c: ItemChange): string {
 }
 
 /** Fait les actions et dit ce qui a vraiment été fait. */
-export async function runProjets(a: ProjetActions, names: Map<string, string>, items: Map<string, ProjetItem>, author = 'Chef de projet'): Promise<string> {
+export async function runProjets(a: ProjetActions, names: Map<string, string>, items: Map<string, ProjetItem>, author = 'Cheffe de projet'): Promise<string> {
   const lines: string[] = [];
   const made = new Map<string, string>(); // ref → id de la story créée
   const madeProjects = new Map<string, string>(); // ref → id du projet créé (ou déjà là sous ce nom)
@@ -278,7 +278,7 @@ export function titleFromAsk(text: string): string {
 
 /** Aucune tâche prête pour une demande qui en parle : jamais d'erreur « aucune tâche prête ». Une suite sur une tâche qui
  *  vient d'être livrée la rouvre (commentaire avec la demande, « à faire ») ; sinon la demande devient une tâche du projet.
- *  Renvoie la tâche à donner au Tech lead et ce que le Chef de projet en a fait. */
+ *  Renvoie la tâche à donner au Tech lead et ce que la Cheffe de projet en a fait. */
 export async function followUp(all: { project: ProjetProject; open: ProjetItem[] }, text: string, author: string): Promise<{ task: ProjetItem; how: string }> {
   const prev = followUpTask(all.open);
   const said = `Suite demandée par Aymeric : « ${text.slice(0, 2000)} »`;
@@ -370,11 +370,11 @@ export function readReport(report: string, given: Set<string>): Report {
   }
   return out;
 }
-/** Ajoute au compte rendu ce que le Chef de projet a établi pour les tâches dont le Développeur n'a rien dit. */
+/** Ajoute au compte rendu ce que la Cheffe de projet a établi pour les tâches dont le Développeur n'a rien dit. */
 export function mergeReport(r: Report, extra: Report, hasCommits: boolean): void {
   const known = (id: string) => r.done.includes(id) || r.check.some((c) => c.id === id) || r.already.some((a) => a.id === id) || r.skipped.some((x) => x.id === id);
-  if (hasCommits) for (const id of extra.done) if (!known(id)) { r.done.push(id); if (extra.notes[id]) r.notes[id] = `${extra.notes[id]} (établi par le Chef de projet)`; }
-  for (const c of extra.check) if (!known(c.id)) r.check.push({ id: c.id, text: `${c.text} (établi par le Chef de projet)` });
+  if (hasCommits) for (const id of extra.done) if (!known(id)) { r.done.push(id); if (extra.notes[id]) r.notes[id] = `${extra.notes[id]} (établi par la Cheffe de projet)`; }
+  for (const c of extra.check) if (!known(c.id)) r.check.push({ id: c.id, text: `${c.text} (établi par la Cheffe de projet)` });
   for (const x of extra.skipped) if (!known(x.id)) r.skipped.push(x);
 }
 

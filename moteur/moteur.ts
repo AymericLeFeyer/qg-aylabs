@@ -31,7 +31,7 @@ import { VEILLE_SYSTEM, budgetVideos, costEach, decide, mcpConfig, readJournal, 
 import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, news, commitsSince, daysBefore, deepAsk, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
-import { TEAMS, TEAM_LABEL, type Ask, type Turn } from '../shared/types.ts';
+import { TEAMS, TEAM_LABEL, type Ask, type ReplyContext, type Turn } from '../shared/types.ts';
 import { HOMELAB_RULES, homelabReport, homelabTargets, journal, lastActions, parseHomelab, runHomelab, vet } from './homelab.ts';
 import { withoutGhosts } from './voice.ts';
 import { SCRIPT_RULES, getProduction, openProductions, parseScriptActions, parseWhich, runScript, whichPrompt } from './script.ts';
@@ -267,7 +267,9 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
   const day = today();
   let scriptTarget: string | null = null;
   const projectNames = new Map<string, string>(), projetById = new Map<string, ProjetItem>();
-  const raw = await Promise.all(agent.reply.context.map(async (c) => {
+  // en interview (dry), une source qui ne répond pas ne fait pas sauter le chef du daily : il dit qu'elle manque
+  const tolerant = <T,>(c: ReplyContext, f: () => Promise<T>) => (dry ? f().catch((e: Error) => ({ c, body: `(source indisponible ce matin : ${e.message})`, tasks: '' }) as T) : f());
+  const raw = await Promise.all(agent.reply.context.map((c) => tolerant(c, async () => {
     if (c.url === 'projets:') {
       const [projects, items] = await Promise.all([listProjets(), projetItems('status=open')]);
       for (const p of projects) projectNames.set(p.id, p.name);
@@ -327,7 +329,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
     const tasks = body;
     if (c.pick) { try { body = JSON.stringify(c.pick(JSON.parse(body))); } catch (e) { throw new Error(`${c.label} : ${(e as Error).message}`); } }
     return { c: { ...c, url }, body, tasks };
-  }));
+  })));
   const pages = raw.map(({ c, body }) => `## ${c.label}\n${body.slice(0, 120_000)}`);
   // les tâches ouvertes, pour ne cocher que celles-là
   const open = new Map<string, string>();
@@ -381,11 +383,11 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
       const done = await runProjets(actions, projectNames, projetById, agent.name);
       return { text: [answer, done].filter(Boolean).join('\n\n'), cost: out.cost };
     }
-    // l'Améliorateur ne touche pas à Projets lui-même : il passe ses tâches au Chef de projet, qui les note
+    // l'Améliorateur ne touche pas à Projets lui-même : il passe ses tâches à la Cheffe de projet, qui les note
     const chef = track({ agent: 'chef-projet', text: 'tâches de l’Améliorateur', step: 'note les tâches de l’Améliorateur' });
     const done = await runProjets(actions, projectNames, projetById).finally(() => chef.done());
     addNoted(NOTED, notedTitles(done));
-    return { text: [answer, `Le Chef de projet :\n${done}`].filter(Boolean).join('\n\n'), cost: out.cost };
+    return { text: [answer, `La Cheffe de projet :\n${done}`].filter(Boolean).join('\n\n'), cost: out.cost };
   }
   if (agent.reply.actions === 'repas') {
     // les repas et recettes lus juste avant (réponses complètes de Mealie) : on n'agit que sur eux
@@ -1075,7 +1077,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   // la demande part dans une copie (ou attend son tour)
   const free = !mains.busy(repo);
   if (free) await precheck(path.join(GIT, repo));
-  // « fais les tâches du labo », « lance un chantier sur la story … » : le Chef de projet lui passe les tâches prêtes du projet
+  // « fais les tâches du labo », « lance un chantier sur la story … » : la Cheffe de projet lui passe les tâches prêtes du projet
   // de ce dépôt (celles de la story nommée, s'il y en a une), avec leur description et les réponses d'Aymeric
   let all = await tasksForRepo(repo).catch(() => null);
   const story = all ? namedStory(String(text), all.stories) : null;
@@ -1092,7 +1094,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   // aucune tâche prête : une suite sur une tâche qui vient d'être livrée la rouvre, sinon la demande devient une tâche
   let reopened = '';
   if (backlog && !backlog.tasks.length && !story) {
-    const f = await followUp(all!, String(text), 'Chef de projet').catch(() => null);
+    const f = await followUp(all!, String(text), 'Cheffe de projet').catch(() => null);
     if (f) { backlog.tasks = [f.task]; reopened = f.how; }
   }
   if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche prête dans Projets pour ${story ? `la story « ${story.title} »` : backlog.project.name}`);
@@ -1124,16 +1126,16 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
 
 ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(String(text)), step, log, mark });
     if (backlog) {
-      await step('developpeur', 'a fini : prévient le Chef de projet');
+      await step('developpeur', 'a fini : prévient la Cheffe de projet');
       // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
       const report = readReport(`${out.text}\n${'said' in out && out.said ? out.said : ''}`, new Set(backlog.tasks.map((t) => t.id)));
       if (!out.commits.length) report.done = [];
-      // le compte rendu ne dit rien de certaines tâches (coupé, illisible) : le Chef de projet tient le board lui-même,
+      // le compte rendu ne dit rien de certaines tâches (coupé, illisible) : la Cheffe de projet tient le board lui-même,
       // en rapprochant les commits de ce travail et le texte du Développeur de chaque tâche, avant d'y toucher
       const silent = backlog.tasks.filter((t) => ![...report.done, ...report.check.map((c) => c.id), ...report.already.map((a) => a.id), ...report.skipped.map((x) => x.id)].includes(t.id));
       if (silent.length) {
         await step('chef-projet', `fait le point sur ${silent.length} tâche${silent.length > 1 ? 's' : ''} sans compte rendu`);
-        const fixed = await reconcile(silent, out.commits, out.text).catch((e: Error) => { log(`point du Chef de projet : ${e.message}`); return null; });
+        const fixed = await reconcile(silent, out.commits, out.text).catch((e: Error) => { log(`point de la Cheffe de projet : ${e.message}`); return null; });
         if (fixed) mergeReport(report, fixed, out.commits.length > 0);
       }
       // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
@@ -1176,11 +1178,11 @@ ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(S
   return { repo, why };
 }
 
-/** Le Chef de projet fait le point quand le Développeur n'a pas rendu compte d'une tâche : quel commit la fait, qu'est-ce qui reste. */
+/** La Cheffe de projet fait le point quand le Développeur n'a pas rendu compte d'une tâche : quel commit la fait, qu'est-ce qui reste. */
 async function reconcile(tasks: ProjetItem[], commits: string[], devText: string): Promise<Report> {
   const out = await think({
     model: 'claude-sonnet-5-5', agent: 'chef-projet',
-    system: `Tu es le Chef de projet du QG AyLabs. Le Développeur vient de travailler sur ces tâches mais son compte rendu n'en dit rien. À partir de ses commits et de son texte, dis pour CHAQUE tâche où elle en est, sans rien inventer. Réponds seulement par des lignes, une par tâche :
+    system: `Tu es la Cheffe de projet du QG AyLabs. Le Développeur vient de travailler sur ces tâches mais son compte rendu n'en dit rien. À partir de ses commits et de son texte, dis pour CHAQUE tâche où elle en est, sans rien inventer. Réponds seulement par des lignes, une par tâche :
 TACHE_FAITE: <id> | <ce qui a été fait et le commit>   (seulement si un commit ci-dessous la fait clairement)
 TACHE_A_VERIFIER: <id> | <ce qui a été fait, ce qui reste à Aymeric (un réglage, un token, une décision)>
 TACHE_PAS_FAITE: <id> | <pourquoi, en une phrase>   (aucun commit ni texte ne la touche)`,

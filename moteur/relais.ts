@@ -1,4 +1,4 @@
-// Le relais entre agents : un agent qui répond peut passer la main à un collègue (le Chef de projet au
+// Le relais entre agents : un agent qui répond peut passer la main à un collègue (la Cheffe de projet au
 // Développeur pour « dépile les tâches du QG »). Il termine sa réponse par un bloc ```relais``` ; le QG lance
 // alors le collègue sur la même demande, avec la consigne écrite par l'agent. Seuls les relais permis par
 // l'annuaire (`reply.relay`) sont suivis.

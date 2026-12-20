@@ -19,7 +19,7 @@ const MEMORY_DIR = () => process.env.QG_MEMORY_DIR || path.join(os.homedir(), '.
 export const SEMIS: Note[] = [{
   id: 'ha-ram-92', le: '2026-12-19',
   note: 'Home Assistant à 92 % de RAM, c’est normal (dit par Aymeric le 19/12) : ne pas le signaler comme un souci en dessous de 95 %.',
-  pour: ['mecano', 'domotique'], seuil: { cible: 'home assistant', mesure: 'ram', pourcent: 95 },
+  pour: ['mecano', 'domoticien'], seuil: { cible: 'home assistant', mesure: 'ram', pourcent: 95 },
 }];
 
 export const MEMOIRE_RULES = `## Retenir (tu le peux vraiment, tout de suite)

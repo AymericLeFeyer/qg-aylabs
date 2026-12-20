@@ -76,7 +76,7 @@ export const FLEX: { id: string; desk: Pt; screen: string; salle: TeamId }[] = [
   { id: 'intendant', desk: { x: 5.6, y: 12.0 }, screen: '#b39ddb', salle: 'maison' },
   { id: 'ayko', desk: { x: 8.4, y: 12.0 }, screen: '#5fd4ff', salle: 'maison' },
   { id: 'coach', desk: { x: 5.6, y: 15.6 }, screen: '#34d399', salle: 'maison' },
-  { id: 'maison-a', desk: { x: 8.4, y: 15.6 }, screen: '#f48fb1', salle: 'maison' },
+  { id: 'domoticien', desk: { x: 8.4, y: 15.6 }, screen: '#0ea5e9', salle: 'maison' },
   { id: 'chef-projet', desk: { x: 12.3, y: 13.0 }, screen: '#7bd88f', salle: 'projets' },
   { id: 'ameliorateur', desk: { x: 12.3, y: 16.4 }, screen: '#38bdf8', salle: 'projets' },
   { id: 'projets-a', desk: { x: 12.3, y: 19.8 }, screen: '#34d399', salle: 'projets' },

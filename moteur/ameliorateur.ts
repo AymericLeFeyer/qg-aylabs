@@ -1,5 +1,5 @@
 // L'Améliorateur : il relit tous les échanges d'Aymeric avec les agents (labo, « Demander », Telegram), prend ses
-// retours (« j'aurais préféré que… ») et les fait noter en tâches par le Chef de projet. Chaque soir, il fait le récap
+// retours (« j'aurais préféré que… ») et les fait noter en tâches par la Cheffe de projet. Chaque soir, il fait le récap
 // de ce qu'il a fait noter et analyse la journée ; ses idées vont dans la story « Suggestions d'amélioration ».
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -88,7 +88,7 @@ export function newSince(asks: Ask[], since: string, now = Date.now()): Ask[] {
 export function roundAsk(since: string, count: number): string {
   return `Ta ronde, sans que je le demande : relis les ${count} échange${count > 1 ? 's' : ''} arrivé${count > 1 ? 's' : ''} depuis ${paris(since).slice(11, 16)} (dans « Les échanges »), en gardant en tête tout ce qui s'est passé aujourd'hui.
 Cherche ce qui freine ou fait perdre du temps à Aymeric : mauvais agent, réponse à côté ou trop longue, action pas faite ou faite au mauvais endroit, accès qui manque, aller-retour inutile, erreur, consigne pas suivie, et aussi ce qui pourrait aller plus vite ou plus loin (un agent qui pourrait faire plus, une étape à automatiser).
-Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par le Chef de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (description : le constat avec l'heure de l'échange, ce qui aurait été mieux, la correction proposée). Pas de doublon avec une tâche déjà ouverte : s'il y en a une, n'en crée pas.
+Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par la Cheffe de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (description : le constat avec l'heure de l'échange, ce qui aurait été mieux, la correction proposée). Pas de doublon avec une tâche déjà ouverte : s'il y en a une, n'en crée pas.
 Ta réponse part sur Telegram seulement si tu fais noter quelque chose : alors une ligne par suggestion, très court. Si rien ne vaut le coup, réponds seulement « RAS ».`;
 }
 
@@ -99,6 +99,6 @@ export function eveningAsk(noted: Noted[], now = new Date()): string {
   return `Le récap du soir, sans que je le demande.
 1. Ce que tu as fait noter aujourd'hui : ${today.length ? `\n${today.join('\n')}` : 'rien.'}
 2. Ton analyse de TOUS les échanges d'aujourd'hui (dans « Les échanges ») : ce qui a bien marché, puis ce qui a coincé (mauvais agent, réponse à côté ou trop longue, erreur, lenteur, action pas faite, consigne pas suivie), avec à chaque fois l'échange précis et ce qui aurait été mieux.
-3. Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par le Chef de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (titre clair, description : le constat, l'exemple, la correction proposée). Pas de doublon avec une tâche déjà ouverte.
+3. Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par la Cheffe de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (titre clair, description : le constat, l'exemple, la correction proposée). Pas de doublon avec une tâche déjà ouverte.
 S'il n'y a eu aucun échange aujourd'hui, dis-le en une ligne et ne fais rien noter.`;
 }
