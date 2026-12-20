@@ -538,7 +538,7 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeur: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) })) },
       // moteur/aynalytics.ts : tous les sites suivis, en lecture seule (éteint tant que les jetons manquent sur le Mac)
       { label: 'Trafic de tous tes sites (Aynalytics, 30 derniers jours : visites, sites, pages, sources, pays, engagement)', url: 'aynalytics:' },
-    ] },
+    ], relay: ['developpeur'] },
     running: 'demande',
     today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio), trafic des sites (Aynalytics, dès que ses jetons sont réglés).',
     with: ['comptable', 'contrats', 'referenceur'],
