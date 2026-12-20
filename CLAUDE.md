@@ -160,6 +160,13 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - L'édition porte `interviews[].summary` (1 ou 2 phrases du Journaliste, fusionnées par id d'agent, '' sinon ; le texte complet reste) et `actions` (5 au plus, projet = id de Projets donné en matière et vérifié dans `parseEdition`, story « Depuis News » par défaut) : bouton « Ajouter une tâche » de News.
 - À la main : `curl -X POST 127.0.0.1:3290/journal -d '{"theme":"homelab"}'` (`{"daily":true,"theme":null}` = récap seul).
 - Quand on lui parle : contexte spécial `news:` (ses 7 derniers numéros).
+- **Veille vidéo** (`moteur/veille-video.ts`, onglet « Vidéos » de News) : toutes les 5 min, `GET /api/agent/videos/plan` →
+  `decide` : `manual` (« Lancer la veille maintenant »), `night` (après `settings.hour`, dans les 6 h, une fois par nuit :
+  drapeau `journaliste-videos.txt` du cache), `request` (vidéos collées seulement ; après un échec, 1 h avant de retenter).
+  Une veille à la fois, jamais pendant l'édition du matin (`veilleBusy` / `journalBusy`). `claude -p` avec pour seuls outils
+  le serveur MCP `moteur/veille-mcp.ts` (navigateur Playwright de lecture `moteur/youtube.ts` + `news_publier` → `POST
+  /api/agent/videos`, 409 = créateur évité, plafond `perNight` + demandes) et `--max-budget-usd settings.maxCost`.
+  Début / fin → `POST /api/agent/videos/run` ; coût réparti entre les vidéos (republiées avec `cost`). `VEILLE_VIDEO=off` coupe.
 
 ## Le Comptable et Money
 - `moteur/compta.ts` : toutes les 10 min (`MONEY=off` pour couper), le dernier grand livre d'Indy déposé dans `~/Documents/Indy` (`COMPTA_INDY`) part vers Money (`~/Git/money`, stack `money` :3310, https://money.lefeyer.fr) par `POST /api/agent/import` s'il a changé (empreinte `money-grand-livre.sha` dans le cache). Contexte `compta:` du Comptable = `GET /api/agent/summary` mis en texte (repli : lignes brutes du CSV).
