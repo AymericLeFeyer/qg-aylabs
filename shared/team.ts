@@ -264,7 +264,7 @@ export const AGENTS: AgentDef[] = [
     // moteur/mails.ts : les fils dont le dernier message n'est pas d'Aymeric ; sa ronde prévient dans Business
     reply: { context: [{ label: 'Les mails qui attendent la réponse d’Aymeric (boîte mail de Creator Studio)', url: 'mails:' }] },
     grants: [{ tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'boîte mail : propose, n’envoie jamais' }],
-    today: 'Sur Telegram, dans « Demander » et dans News (interview du matin), répond en local (Ollama) : quels mails attendent ta réponse ; le tri des mails importants (qui traînent depuis 2 jours, alerte dans le sujet Business) se fait aussi en local. L’assistant de la boîte mail dans Creator Studio passe encore par Claude Opus 5.', running: 'appli',
+    today: 'Sur Telegram, dans « Demander » et dans News (interview du matin), répond en local (Ollama) : quels mails attendent ta réponse ; le tri des mails importants (qui traînent depuis 2 jours, alerte dans le sujet Business) se fait aussi en local. Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo), en local aussi : aucun mail ne part dans le cloud.', running: 'appli',
     with: ['contrats'],
   },
 

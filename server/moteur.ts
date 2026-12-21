@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError } from './http.ts';
-import { MOTEUR_TOKEN } from './config.ts';
+import { AGENT_TOKEN, MOTEUR_TOKEN } from './config.ts';
 import type { MoteurStatus } from '../shared/types.ts';
 
 interface Conn { res: ServerResponse; since: string; host: string | null; ping: NodeJS.Timeout }
@@ -18,6 +18,14 @@ export function authorized(req: IncomingMessage): boolean {
   if (MOTEUR_TOKEN.length < 24) return false;
   const got = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
   const want = Buffer.from(MOTEUR_TOKEN);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+/** La clé des applis de la maison (Creator Studio) pour parler à leur agent, comparée en temps constant. */
+export function appAuthorized(req: IncomingMessage): boolean {
+  if (AGENT_TOKEN.length < 24) return false;
+  const got = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  const want = Buffer.from(AGENT_TOKEN);
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
@@ -37,7 +45,7 @@ export function attach(req: IncomingMessage, res: ServerResponse): void {
 }
 
 /** Confie un travail au moteur et attend son résultat. */
-export function call<T>(type: 'think' | 'launch' | 'transcribe' | 'reply' | 'notify' | 'develop', payload: unknown, ms = 90_000): Promise<T> {
+export function call<T>(type: 'think' | 'launch' | 'transcribe' | 'reply' | 'notify' | 'develop' | 'local', payload: unknown, ms = 90_000): Promise<T> {
   if (!conn) return Promise.reject(new HttpError(503, 'Le moteur du Mac n’est pas connecté.'));
   const id = crypto.randomUUID();
   const job = JSON.stringify({ id, type, payload });

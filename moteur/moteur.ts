@@ -1213,13 +1213,25 @@ TACHE_PAS_FAITE: <id> | <pourquoi, en une phrase>   (aucun commit ni texte ne la
   return readReport(out.text, new Set(tasks.map((t) => t.id)));
 }
 
+// Une appli de la maison confie une tâche à son agent local (la boîte mail de Creator Studio → la Secrétaire) :
+// les consignes de l'agent d'abord, puis celles de l'appli ; Ollama sur ce Mac, rien ne part dans le cloud.
+const POUR_APPLI = new Set(['secretaire']);
+async function forApp(p: { agent: string; label?: string; system: string; prompt: string; schema?: Record<string, unknown> }): Promise<{ text: string }> {
+  const agent = AGENTS.find((a) => a.id === p.agent);
+  if (!agent || !POUR_APPLI.has(agent.id) || agent.llm !== 'local') throw new Error(`Agent non ouvert aux applis : ${p.agent}`);
+  const persona = path.join(ROOT, 'agents', agent.id, 'CLAUDE.md');
+  const rules = fs.existsSync(persona) ? fs.readFileSync(persona, 'utf8') : `Tu es ${agent.name} (${agent.role}) : ${agent.mission}`;
+  const out = await thinkLocal({ agent: agent.id, system: `${rules}\n\n## La tâche que te confie l'appli\n${p.system}`, prompt: p.prompt, schema: p.schema, timeoutMs: 420_000 });
+  return { text: out.text };
+}
+
 async function handleJob({ id, type, payload }: { id: string; type: string; payload: Record<string, string> }) {
   console.log(`${new Date().toISOString()} travail ${type}${payload?.agent ? ` ${payload.agent}` : ''}`);
   // une réponse d'agent compte comme du travail tant qu'elle s'écrit (le chantier s'inscrit lui-même, plus longtemps)
-  const actif = type === 'reply' && payload?.agent ? track({ agent: payload.agent, text: payload.text, step: REPOND }) : null;
+  const actif = (type === 'reply' || type === 'local') && payload?.agent ? track({ agent: payload.agent, text: payload.text ?? payload.label, step: REPOND }) : null;
   let body: unknown;
   try {
-    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p: { model: string; system: string; prompt: string; agent?: string }) => think({ ...p, agent: p.agent ?? 'standard' }), launch, transcribe, reply, notify, develop: startDevelop };
+    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p: { model: string; system: string; prompt: string; agent?: string }) => think({ ...p, agent: p.agent ?? 'standard' }), launch, transcribe, reply, notify, develop: startDevelop, local: forApp };
     const data = run[type] ? await run[type]!(payload as never) : null;
     if (data === null) throw new Error(`Travail inconnu : ${type}`);
     body = { ok: true, data };

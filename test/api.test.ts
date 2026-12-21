@@ -9,7 +9,7 @@ let server: ChildProcess;
 
 before(async () => {
   server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.ts'], {
-    env: { ...process.env, PORT: String(PORT), DB_FILE: ':memory:', NO_PROBES: '1', MOTEUR_TOKEN: 'y'.repeat(32) }, stdio: 'ignore',
+    env: { ...process.env, PORT: String(PORT), DB_FILE: ':memory:', NO_PROBES: '1', MOTEUR_TOKEN: 'y'.repeat(32), AGENT_TOKEN: 'a'.repeat(32) }, stdio: 'ignore',
   });
   for (let i = 0; i < 50; i++) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch { /* pas encore prêt */ }
@@ -72,6 +72,16 @@ test('parler à un agent : inconnu → 404, sans moteur → erreur claire', asyn
   const post = (id: string) => fetch(`${base}/api/agents/${id}/talk`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'bonjour', mode: 'reply' }) });
   assert.equal((await post('pirate')).status, 404);
   const r = await post('coach');
+  assert.equal(r.status, 503);
+  assert.match((await r.json() as { error: string }).error, /moteur/);
+});
+
+test('applis de la maison → leur agent : sans la clé 401, sans moteur 503, demande incomplète 400', async () => {
+  const post = (headers: Record<string, string>, body: unknown) => fetch(`${base}/api/agent/secretaire`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  assert.equal((await post({}, { system: 's', prompt: 'p' })).status, 401);
+  assert.equal((await post({ authorization: 'Bearer ' + 'y'.repeat(32) }, { system: 's', prompt: 'p' })).status, 401);
+  assert.equal((await post({ authorization: 'Bearer ' + 'a'.repeat(32) }, { system: 's' })).status, 400);
+  const r = await post({ authorization: 'Bearer ' + 'a'.repeat(32) }, { system: 's', prompt: 'p' });
   assert.equal(r.status, 503);
   assert.match((await r.json() as { error: string }).error, /moteur/);
 });

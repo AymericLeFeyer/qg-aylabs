@@ -101,6 +101,8 @@ type Fetch = typeof fetch;
 export async function localAgent(o: {
   system: string; prompt: string; model?: string; mcp?: McpClient | null; allow?: string[]; readOnly?: boolean; params?: Record<string, string[]>;
   maxSteps?: number; timeoutMs?: number; fetch?: Fetch; onCall?: (c: LocalCall) => void;
+  /** Schéma JSON imposé à la réponse (`format` d'Ollama), comme `output_config.format` chez Claude. */
+  schema?: Record<string, unknown>;
 }): Promise<LocalRun> {
   const f = o.fetch ?? longFetch;
   const deadline = Date.now() + (o.timeoutMs ?? 240_000);
@@ -121,7 +123,7 @@ export async function localAgent(o: {
       method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(left),
       body: JSON.stringify({
         model: o.model ?? LOCAL_MODEL, messages, stream: false, think: THINK, keep_alive: '30m',
-        options: { num_ctx: CTX, temperature: 0.3 }, ...(spec.length && !last ? { tools: spec } : {}),
+        options: { num_ctx: CTX, temperature: 0.3 }, ...(spec.length && !last ? { tools: spec } : {}), ...(o.schema ? { format: o.schema } : {}),
       }),
     });
     if (!res.ok) throw new Error(`Ollama ${res.status} : ${(await res.text()).slice(0, 200)}`);

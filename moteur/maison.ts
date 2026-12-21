@@ -39,7 +39,7 @@ export async function openMcp(server: string): Promise<McpClient> {
 let file: Promise<unknown> = Promise.resolve();
 const unParUn = <T,>(f: () => Promise<T>): Promise<T> => { const p = file.then(f, f); file = p.catch(() => {}); return p; };
 
-export function thinkLocal(o: { agent: string; system: string; prompt: string; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> }; readOnly?: boolean; maxSteps?: number; timeoutMs?: number }): Promise<{ text: string; cost: number; writes: number }> {
+export function thinkLocal(o: { agent: string; system: string; prompt: string; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> }; readOnly?: boolean; maxSteps?: number; timeoutMs?: number; schema?: Record<string, unknown> }): Promise<{ text: string; cost: number; writes: number }> {
   return unParUn(() => thinkLocalNow(o));
 }
 
@@ -50,7 +50,7 @@ async function thinkLocalNow(o: Parameters<typeof thinkLocal>[0]): Promise<{ tex
   let writes = 0;
   try {
     const r = await localAgent({
-      system: o.system, prompt: o.prompt, mcp, allow: o.mcp?.tools, params: o.mcp?.params, readOnly: o.readOnly, maxSteps: o.maxSteps, timeoutMs: o.timeoutMs,
+      system: o.system, prompt: o.prompt, mcp, allow: o.mcp?.tools, params: o.mcp?.params, readOnly: o.readOnly, maxSteps: o.maxSteps, timeoutMs: o.timeoutMs, schema: o.schema,
       onCall: (c) => { if (c.write) writes++; journal(o.agent, c); },
     });
     return { text: r.text, cost: 0, writes };

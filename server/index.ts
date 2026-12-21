@@ -11,7 +11,7 @@ import './routes.ts';
 import './video.ts';
 import './chiffres.ts';
 import { moteurRoute } from './asks.ts';
-import { attach, authorized, settle } from './moteur.ts';
+import { appAuthorized, attach, authorized, call, settle } from './moteur.ts';
 
 const STATIC = path.resolve(process.env.STATIC_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 
@@ -73,6 +73,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
     throw notFound();
   }
 
+
+  // une appli de la maison confie une tâche à son agent (la boîte mail de Creator Studio → la Secrétaire, en local)
+  const app = /^\/api\/agent\/([\w-]{1,40})$/.exec(url.pathname);
+  if (app && method === 'POST') {
+    if (!appAuthorized(req)) throw new HttpError(401, 'Clé refusée');
+    const b = await readBody(req) as { system?: unknown; prompt?: unknown; schema?: unknown; label?: unknown };
+    if (typeof b.system !== 'string' || typeof b.prompt !== 'string' || !b.prompt.trim()) throw new HttpError(400, 'system et prompt attendus');
+    const schema = b.schema && typeof b.schema === 'object' ? b.schema : undefined;
+    const out = await call<{ text: string }>('local', { agent: app[1], system: b.system.slice(0, 20_000), prompt: b.prompt.slice(0, 200_000), schema, label: typeof b.label === 'string' ? b.label.slice(0, 200) : undefined }, 15 * 60_000);
+    return send(200, out);
+  }
 
   if (url.pathname.startsWith('/api/')) {
     for (const r of routes) {

@@ -297,9 +297,13 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **Une demande locale à la fois** (`thinkLocal`, file dans `moteur/maison.ts`) : la réunion du matin en lance plusieurs ; le délai
   de chacune court à partir de son tour. Le QG attend une réponse locale jusqu'à 15 min (`server/asks.ts`).
 - **Agents locaux (21/12)** : le Domoticien, le Stagiaire (`intendant` : tâches, agenda, proches ; ~20 k jetons lus), le Comptable,
-  la Secrétaire (réponses + tri des mails importants de `startMailWatch`) et le Juriste répondent avec Ollama. Restent sur Claude :
-  l'assistant de la boîte mail dans Creator Studio et la lecture des contrats dans Fine Print (autres dépôts). Le résumé Telegram
+  la Secrétaire (réponses + tri des mails importants de `startMailWatch`) et le Juriste répondent avec Ollama. Reste sur Claude :
+  la lecture des contrats dans Fine Print (autre dépôt). Le résumé Telegram
   (`brief`, Haiku) ne voit que leur réponse finale.
 - Pastilles : un LLM `where: 'local'` s'affiche « Local · qwen3 », « Local · Whisper », « Local · Piper » (Whisper et Piper sont
   des IA locales, pas des modèles de langage).
+- **La boîte mail de Creator Studio = la Secrétaire** (21/12) : `POST /api/agent/secretaire {system, prompt, schema?, label?}`
+  (clé `AGENT_TOKEN` de la stack, = `QG_AGENT_TOKEN` de Creator Studio, qui appelle `http://192.168.68.87:3280`) → travail
+  `local` du moteur (`forApp`, seulement les agents de `POUR_APPLI`) : ses consignes + celles de l'appli, Ollama, `schema` →
+  `format` d'Ollama. Bulle dans le labo pendant qu'elle écrit. Plus aucun fournisseur cloud pour les mails.
 - Sonde de Home Assistant : connexion TCP au port de ha-mcp (`HOSTS.ha`, `HA_HOST`, 192.168.68.65:9583), sans rien lire.

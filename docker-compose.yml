@@ -13,6 +13,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       # Clé partagée avec le moteur du Mac (même valeur que MOTEUR_TOKEN dans ~/Git/qg-aylabs/.env). Vide : moteur refusé.
       MOTEUR_TOKEN: ${MOTEUR_TOKEN:-}
+      # Clé des applis de la maison (Creator Studio : sa boîte mail confiée à la Secrétaire, en local). Même valeur que QG_AGENT_TOKEN de Creator Studio.
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
       # Machines sondées pour l'état des outils.
       HOMELAB_HOST: ${HOMELAB_HOST:-192.168.68.87}
       MAC_HOST: ${MAC_HOST:-192.168.68.97}

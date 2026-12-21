@@ -20,6 +20,8 @@ export const PUBLIC_URL = process.env.PUBLIC_URL || '';
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(here, '..', 'data'));
 /** Clé partagée avec le moteur du Mac (au moins 24 caractères) ; vide : le moteur est refusé. */
 export const MOTEUR_TOKEN = process.env.MOTEUR_TOKEN || '';
+/** Clé des applis de la maison (Creator Studio → la Secrétaire), au moins 24 caractères ; vide : refusées. */
+export const AGENT_TOKEN = process.env.AGENT_TOKEN || '';
 /** Pas de sondage des outils (tests). */
 export const NO_PROBES = process.env.NO_PROBES === '1';
 /** Adresses des machines sondées : le homelab, le Mac mini, le NAS, Home Assistant. */
