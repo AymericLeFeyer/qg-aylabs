@@ -13,7 +13,9 @@ export function stateOf(a: AgentDef): State {
 export function withOverrides(defs: AgentDef[], overrides: Record<string, Override>): Agent[] {
   return defs.map((d) => {
     const o = overrides[d.id] ?? {};
-    const name = o.name?.trim() || d.name;
+    // un nom choisi qui redit le défaut (« domoticien ») n'en est pas un : le défaut, bien écrit
+    const chosen = o.name?.trim();
+    const name = chosen && chosen.toLowerCase() !== d.name.toLowerCase() ? chosen : d.name;
     return { ...d, name, defaultName: d.name, phrase: o.phrase?.trim() || '', state: stateOf(d) };
   });
 }

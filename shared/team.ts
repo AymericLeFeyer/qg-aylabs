@@ -34,7 +34,7 @@ const AGENDA = {
       jours: (d.days ?? []).map((j: any) => ({
         date: j.date,
         heuresDeTravail: (j.windows ?? []).map((w: any) => `${hm(w.start)}-${hm(w.end)}`),
-        // l'id entre crochets : l'Intendant renomme, déplace ou supprime ce rendez-vous à la demande (agendas perso et couple)
+        // l'id entre crochets : le Stagiaire renomme, déplace ou supprime ce rendez-vous à la demande (agendas perso et couple)
         agenda: (j.events ?? []).map((e: any) => {
           const cal = e.calendarId === 'calendar.lefeyer_aymeric_gmail_com' ? 'perso' : e.calendarId === 'calendar.aymeric_emilie' ? 'couple' : null;
           const id = cal && e.uid && !String(e.uid).startsWith(`${e.calendarId}:`) ? ` [${cal}, id ${e.uid}]` : '';
@@ -97,7 +97,7 @@ export const TOOLS: Tool[] = [
   // NAS
   { id: 'nas', name: 'NAS Multimedia', what: 'rushs, assets AyLabs, charte', where: 'nas', probe: { host: 'nas', port: 445 }, mcp: 'non' },
   // ailleurs
-  { id: 'home-assistant', name: 'Home Assistant', what: 'la maison (uniquement par ha-mcp)', where: 'ailleurs', mcp: 'oui' },
+  { id: 'home-assistant', name: 'Home Assistant', what: 'la maison (uniquement par ha-mcp ; la sonde ouvre seulement le port de ha-mcp, sans rien lire)', where: 'ailleurs', probe: { host: 'ha', port: 9583 }, mcp: 'oui' },
   { id: 'mealie', name: 'Mealie / Bonap', what: 'recettes, planning des repas, courses', where: 'ailleurs', repo: 'bonap', mcp: 'prevu' },
   { id: 'plex', name: 'Plex', what: 'films et séries de la maison (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
   { id: 'radarr', name: 'Radarr', what: 'films à venir et téléchargements (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
@@ -119,11 +119,11 @@ export const LLMS: Llm[] = [
   { id: 'openai-image', name: 'OpenAI Images', short: 'GPT Image', vendor: 'OpenAI', where: 'cloud', runs: 'Cloud OpenAI, appelé par Creator Studio', color: '#10a37f', model: 'gpt-image-2.5-sunburst',
     strength: 'Génère les images : les miniatures des vidéos.', note: 'Seul OpenAI génère des images : la tâche Miniatures ne peut pas passer chez Anthropic.' },
   { id: 'whisper', name: 'Whisper large-v3-turbo', short: 'Whisper', vendor: 'OpenAI (libre)', where: 'local', runs: 'Mac mini (whisper.cpp, puce graphique)', color: '#38bdf8', model: 'large-v3-turbo',
-    strength: 'Transforme la voix en texte, sans rien envoyer hors de la maison.' },
+    strength: 'IA locale elle aussi (un réseau de neurones sur le Mac), mais pas un modèle de langage : elle ne raisonne pas, elle transforme la voix en texte, sans rien envoyer hors de la maison.' },
   { id: 'voix', name: 'Piper (synthèse vocale)', short: 'Piper', vendor: 'Piper (libre)', where: 'local', runs: 'Mac mini (service fr.aylabs.piper, port 8010)', color: '#f472b6', model: 'voix françaises siwis, tom, upmc, gilles',
-    strength: 'Transforme le texte en voix, sur le Mac, rien ne sort de la maison.', note: 'Une voix par agent (voix.json) ; sert au podcast du daily.' },
-  { id: 'local', name: 'IA locale', short: 'Local', vendor: 'Ollama', where: 'local', runs: 'Mac mini (Ollama), rien ne sort de la maison', color: '#7bd88f', model: 'qwen3:14b',
-    strength: 'Gratuite et privée : les données restent à la maison.', note: 'Le moteur du Mac fait la boucle avec les outils MCP (moteur/ollama.ts) : un agent `llm: \'local\'` avec `reply.mcp` lit et agit sans passer par le cloud.' },
+    strength: 'IA locale elle aussi (un réseau de neurones sur le Mac), mais pas un modèle de langage : elle lit le texte à voix haute, rien ne sort de la maison.', note: 'Une voix par agent (voix.json) ; sert au podcast du daily.' },
+  { id: 'local', name: 'IA locale (qwen3:14b)', short: 'qwen3', vendor: 'Ollama', where: 'local', runs: 'Mac mini (Ollama), rien ne sort de la maison', color: '#7bd88f', model: 'qwen3:14b',
+    strength: 'Gratuite et privée : les données restent à la maison. Plus lente (1 à 4 min) et moins fine que Claude : pour lire, trier, résumer et agir sur des données privées.', note: 'Le moteur du Mac fait la boucle avec les outils MCP (moteur/ollama.ts) : un agent `llm: \'local\'` avec `reply.mcp` lit et agit sans passer par le cloud. Une demande à la fois (moteur/maison.ts).' },
 ];
 
 export const AGENTS: AgentDef[] = [
@@ -258,25 +258,25 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'secretaire', name: 'Secrétaire', role: 'Mails des marques', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'carrees', color: '#7c2d12' }, shirt: { color: '#0f766e' }, neck: { kind: 'collier', color: '#facc15' }, shoes: '#111827', ring: '#e5e7eb' },
-    llm: 'claude-opus-5', internet: false,
+    llm: 'local', internet: false,
     mission: 'Résume les échanges, vérifie les dates, tient la note « Échanges » de la vidéo et prépare brouillons, relances et traductions. N’envoie jamais rien.',
     open: { url: 'https://aylabs-creator-studio.lefeyer.fr/mails', label: 'Mails' },
     // moteur/mails.ts : les fils dont le dernier message n'est pas d'Aymeric ; sa ronde prévient dans Business
     reply: { context: [{ label: 'Les mails qui attendent la réponse d’Aymeric (boîte mail de Creator Studio)', url: 'mails:' }] },
     grants: [{ tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'boîte mail : propose, n’envoie jamais' }],
-    today: 'Assistant IA de la boîte mail de Creator Studio. Dit dans News (interview du matin) et sur demande quels mails attendent ta réponse ; un mail important qui traîne depuis 2 jours, il te prévient dans le sujet Business.', running: 'appli',
+    today: 'Sur Telegram, dans « Demander » et dans News (interview du matin), répond en local (Ollama) : quels mails attendent ta réponse ; le tri des mails importants (qui traînent depuis 2 jours, alerte dans le sujet Business) se fait aussi en local. L’assistant de la boîte mail dans Creator Studio passe encore par Claude Opus 5.', running: 'appli',
     with: ['contrats'],
   },
 
   {
     id: 'contrats', name: 'Juriste', role: 'Contrats', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'cravate', color: '#7f1d1d' }, shoes: '#3b2416', ring: '#facc15' },
-    llm: 'claude-opus', internet: false,
+    llm: 'local', internet: false,
     mission: 'Lit les contrats de marque selon tes attentes, prépare les demandes de modification et le TL;DR pour la vidéo.',
     open: { url: 'https://fineprint.lefeyer.fr', label: 'Fine Print' },
     reply: { context: [] },
     grants: [{ tool: 'fineprint', access: 'ecriture', via: 'api' }],
-    today: 'Fine Print fait déjà lire chaque contrat par Claude.', running: 'appli',
+    today: 'Répond en local (Ollama) sur Telegram et dans « Demander ». Dans Fine Print, la lecture des contrats passe encore par Claude.', running: 'appli',
   },
   {
     id: 'deploiement', name: 'Déployeur', role: 'Mises en prod', kind: 'agent', team: 'infra', color: '#7bd88f',
@@ -374,19 +374,19 @@ export const AGENTS: AgentDef[] = [
     id: 'domotique', name: 'Chef maison', role: 'Mène l’équipe maison', kind: 'chef', team: 'maison', color: '#ffd166',
     look: { hat: { kind: 'casquette', color: '#0ea5e9' }, shirt: { color: '#1f2937', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#0ea5e9' },
     llm: 'claude-sonnet', internet: false,
-    mission: 'Chef de la maison : il coordonne son équipe (Rick pour la domotique, Ayko, le Cuisinier, l’Intendant et le Coach), répartit les demandes et parle pour eux. Il ne touche plus lui-même à Home Assistant : c’est Rick. Sur Telegram, sujet « Maison ».',
+    mission: 'Chef de la maison : il coordonne son équipe (le Domoticien pour la domotique, Ayko, le Cuisinier, le Stagiaire et le Coach), répartit les demandes et parle pour eux. Il ne touche plus lui-même à Home Assistant : c’est le Domoticien. Sur Telegram, sujet « Maison ».',
     launch: { cwd: '~/Git/qg-aylabs/agents/domotique' },
     reply: { context: [{ label: 'Où en est son équipe maintenant (bulles, sessions, dernier échange de chacun)', url: 'atelier:' }] },
     grants: [],
-    today: 'Coordonne l’équipe maison ; la domotique passe par Rick.', running: 'session',
+    today: 'Coordonne l’équipe maison ; la domotique passe par le Domoticien.', running: 'session',
     with: ['domoticien', 'ayko', 'cuisinier', 'intendant', 'coach'],
   },
   {
-    id: 'domoticien', name: 'Rick', role: 'Domotique et Home Assistant', kind: 'agent', team: 'maison', color: '#0ea5e9',
+    id: 'domoticien', name: 'Domoticien', role: 'Domotique et Home Assistant', kind: 'agent', team: 'maison', color: '#0ea5e9',
     look: { hat: { kind: 'casque-audio', color: '#0ea5e9' }, glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#ffd166' },
     // tout en local (décision d'Aymeric, 2026-12-20) : aucune donnée de Home Assistant ne part chez Claude
     llm: 'local', internet: false,
-    mission: 'Le domoticien de la maison : Home Assistant (lumières, chauffage, scènes, automatisations, appareils hors ligne, batteries), afficheurs AWTRIX et puces NFC. Caméras jamais. Alfred, le chef maison, lui passe les demandes.',
+    mission: 'Le domoticien de la maison : Home Assistant (lumières, chauffage, scènes, automatisations, appareils hors ligne, batteries), afficheurs AWTRIX et puces NFC. Caméras jamais. Le Chef maison lui passe les demandes.',
     // le moteur du Mac le fait répondre avec Ollama et appelle lui-même ha-mcp (moteur/maison.ts, moteur/ollama.ts)
     reply: { context: [], mcp: { server: 'home-assistant', tools: [
       // lire (un petit modèle se perd dans les 37 outils de ha-mcp : seulement l'essentiel)
@@ -509,9 +509,9 @@ export const AGENTS: AgentDef[] = [
     with: ['coach'],
   },
   {
-    id: 'intendant', name: 'Intendant', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'maison', color: '#b39ddb',
+    id: 'intendant', name: 'Stagiaire', role: 'Proches, cadeaux, tâches', kind: 'agent', team: 'maison', color: '#b39ddb',
     look: { glasses: { kind: 'carrees', color: '#4c1d95' }, shirt: { color: '#ede9fe' }, neck: { kind: 'cravate', color: '#4c1d95' }, shoes: '#111827' },
-    llm: 'claude-sonnet', internet: true,
+    llm: 'local', internet: false,
     mission: 'Organise ta vie et te remet sur le droit chemin : te dit ce que tu as à faire et ce qui remplit ta journée (ton agenda et le planning de Creator Studio), pose, renomme, déplace ou supprime tes rendez-vous dans ton agenda à ta demande (resto, appel, médecin), organise ton planning (place tes tâches Todo à une heure, déplace ou pose des créneaux de travail), ajoute, modifie et coche tes tâches dans Todo, note tes visites et nouvelles dans People, et te relance sur ce qui traîne (tâches en retard, produits reçus sans vidéo, proches pas vus depuis longtemps, anniversaires). Point du matin sur Telegram.',
     grants: [
       { tool: 'todo', access: 'ecriture', via: 'api', note: 'lire, ajouter, modifier, cocher ; jamais supprimer' },
@@ -529,7 +529,7 @@ export const AGENTS: AgentDef[] = [
     ], actions: 'todo' },
     running: 'demande',
     schedules: [{ label: 'Point du matin', when: 'chaque jour à 9 h sur Telegram : le programme du jour et une chose qui traîne' }],
-    today: 'Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; pose tes rendez-vous dans ton agenda et organise ton planning dans Creator Studio ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
+    today: 'Tourne en local (Ollama) : tes tâches, ton agenda et tes proches ne partent pas dans le cloud. Répond sur Telegram et dans « Demander » ; ajoute, modifie et coche tes tâches dans Todo ; pose tes rendez-vous dans ton agenda et organise ton planning dans Creator Studio ; lit tes proches et note tes visites dans People ; point du matin à 9 h.',
   },
   {
     id: 'diffuseur', name: 'Diffuseur', role: 'Calendrier des sorties et diffusion', kind: 'agent', team: 'video', color: '#f0782f',
@@ -596,7 +596,7 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'comptable', name: 'Comptable', role: 'Revenus et dépenses', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'noeud-pap', color: '#b45309' }, shoes: '#3b2416', ring: '#facc15' },
-    llm: 'claude-sonnet', internet: false,
+    llm: 'local', internet: false,
     mission: 'Suit le chiffre d’affaires de la chaîne (sponsos, affiliations, plateformes), les dépenses et ce qui reste à facturer ou à encaisser.',
     grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'chiffre d’affaires, dépenses, sponsos' }],
     reply: { context: [
@@ -608,7 +608,7 @@ export const AGENTS: AgentDef[] = [
       { label: 'Synthèse de Money : le grand livre d’Indy déposé par Aymeric chaque semaine (montants en euros)', url: 'compta:' },
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » à partir de Creator Studio et des exports d’Indy et de PayPal (lecture seule) ; le lundi, une tâche Todo s’il manque l’export de la semaine.',
+    today: 'Tourne en local (Ollama) : tes chiffres ne partent pas dans le cloud. Répond sur Telegram et dans « Demander » à partir de Creator Studio et des exports d’Indy et de PayPal (lecture seule) ; le lundi, une tâche Todo s’il manque l’export de la semaine.',
     with: ['secretaire', 'contrats'],
   },
   {
@@ -641,7 +641,6 @@ export const AGENTS: AgentDef[] = [
     grants: [
       { tool: 'news', access: 'ecriture', via: 'api', note: 'publie les éditions et les analyses de vidéos (/api/agent/*, jeton NEWS_TOKEN) ; lit les réglages (quel sujet quel jour) et le plan de la veille vidéo (vidéos demandées, exclusions)' },
       { tool: 'qg-aylabs', access: 'lecture', via: 'api', note: 'les échanges de la veille et de la semaine' },
-      { tool: 'home-assistant', access: 'lecture', via: 'mcp', note: 'grand bilan de la maison : outils ha-mcp de lecture seulement (les autres refusés)' },
     ],
     reply: { context: [
       { label: 'Tes derniers numéros de News (quotidiens et dossiers)', url: 'news:' },

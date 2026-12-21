@@ -5,7 +5,7 @@
 //     et écrit un récap bref (titre, résumé, chiffres, corps en markdown, sources).
 //  3. Selon le jour (réglages de News : quel sujet quel jour), il ajoute le dossier du jour :
 //     `qg` bilan de la semaine du QG, `agent` rapport approfondi d'un agent (le Coach…), `veille` recherche web sur un
-//     sujet, `maison` grand bilan de la maison, fait par Rick en local (Ollama + ha-mcp) : le Journaliste ne lit que son rapport.
+//     sujet, `maison` grand bilan de la maison, fait par le Domoticien en local (Ollama + ha-mcp) : le Journaliste ne lit que son rapport.
 // News est joint par Pangolin : seules les routes `/api/agent/*` y passent sans connexion, avec le jeton NEWS_TOKEN.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -146,7 +146,7 @@ Tu écris le DOSSIER DU JOUR de News : « ${t.label} ». Plus long et plus fouil
 ${t.kind === 'veille' ? `C'est de la veille : fais une vraie recherche web sur les 7 derniers jours (6 à 15 recherches, lis les pages qui comptent). Sujet : ${t.brief}
 Couvre : les nouveautés et annonces, les mises à jour importantes, les vidéos YouTube marquantes (chaîne, titre, lien), ce qui a changé ou fait débat, et ce qui pourrait faire une vidéo pour AyLabs (« ## Idées de vidéos », 2 ou 3). Dates précises, rien d'inventé, rien de plus vieux que 2 semaines sauf pour le contexte. Ne répète pas ce que tes derniers numéros ont déjà dit.` : ''}${t.kind === 'qg' ? `C'est le bilan de la semaine du QG : ${t.brief}
 À partir des échanges, des commits et des interviews : ce que l'équipe a fait, les agents les plus sollicités, ce qui a bien marché, ce qui a coincé, les applis qui ont bougé, et les priorités proposées pour la semaine qui vient. Pas de recherche web.` : ''}${t.kind === 'agent' ? `Le rapport vient d'un agent du QG (ci-dessous) : mets-le en forme en article, garde ses chiffres et ses conseils, cite-le, n'invente rien. Sujet : ${t.brief} Pas de recherche web.` : ''}${t.kind === 'maison' ? `C'est le grand bilan de la maison (Home Assistant) : ${t.brief}
-Le rapport vient de Rick, le domoticien, qui a lu Home Assistant sur le Mac (ci-dessous) : mets-le en forme, garde ses chiffres, n'invente rien, une liste d'actions concrètes à la fin (« ## À faire »). Pas de recherche web.` : ''}
+Le rapport vient du Domoticien, qui a lu Home Assistant sur le Mac (ci-dessous) : mets-le en forme, garde ses chiffres, n'invente rien, une liste d'actions concrètes à la fin (« ## À faire »). Pas de recherche web.` : ''}
 ${FORMAT}`;
 
 /** Le JSON du bloc ```edition``` (ou, à défaut, le premier objet JSON de la réponse). */
@@ -186,10 +186,10 @@ export function projetsBrief(projects: { id: string; name: string; archived: boo
 export const withoutBlocks = (t: string) => t.replace(/```[a-z]*\s*[\s\S]*?```/gi, '').trim();
 
 // --- Claude avec outils (web) ---
-/** Ce que Rick vérifie pour le bilan de la maison (en local, lecture seule ; voir moteur/maison.ts). */
+/** Ce que le Domoticien vérifie pour le bilan de la maison (en local, lecture seule ; voir moteur/maison.ts). */
 export const MAISON_BILAN = `C'est le grand bilan de la maison : lis Home Assistant avec tes outils (lecture seule) : appareils hors ligne ou indisponibles, batteries faibles (< 25 %, triées), mises à jour en attente, intégrations en erreur, automatisations en échec, journaux d'erreurs, ce qu'il faudrait changer ou ranger. Chiffres précis, une liste d'actions concrètes à la fin (« À faire »). N'agis sur rien.`;
 
-/** Claude sans autre outil que le web s'il le faut. Jamais Home Assistant : c'est Rick, en local, qui le lit. */
+/** Claude sans autre outil que le web s'il le faut. Jamais Home Assistant : c'est le Domoticien, en local, qui le lit. */
 export function runClaude(bin: string, cwd: string, o: { model: string; system: string; prompt: string; web?: boolean }, ms: number): Promise<{ text: string; cost: number | null }> {
   const args = ['-p', '--model', o.model, '--output-format', 'json', '--system-prompt', o.system, '--tools', o.web ? 'WebSearch,WebFetch' : '',
     ...(o.web ? ['--allowedTools', 'WebSearch,WebFetch'] : [])];

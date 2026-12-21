@@ -22,11 +22,13 @@ export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(here, '..
 export const MOTEUR_TOKEN = process.env.MOTEUR_TOKEN || '';
 /** Pas de sondage des outils (tests). */
 export const NO_PROBES = process.env.NO_PROBES === '1';
-/** Adresses des machines sondées : le homelab, le Mac mini, le NAS. */
+/** Adresses des machines sondées : le homelab, le Mac mini, le NAS, Home Assistant. */
 export const HOSTS: Record<ProbeHost, string> = {
   homelab: process.env.HOMELAB_HOST || '192.168.68.87',
   mac: process.env.MAC_HOST || '192.168.68.97',
   nas: process.env.NAS_HOST || '192.168.68.99',
+  /** Home Assistant OS (ha-mcp en module complémentaire). */
+  ha: process.env.HA_HOST || '192.168.68.65',
 };
 /** Machine où tourne le QG : le Mac en développement, le homelab dans Docker. */
 export const HERE: ProbeHost = (process.env.QG_HOST as ProbeHost) || (process.platform === 'darwin' ? 'mac' : 'homelab');

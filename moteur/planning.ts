@@ -27,7 +27,7 @@ export interface PlanningKnown {
 }
 export interface KnownEvent { uid: string; calendarId: string; summary: string; date: string; start: string | null; end: string | null }
 const hm = (m: unknown) => (typeof m === 'number' ? `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` : null);
-/** Le libellé d'un agenda où l'Intendant peut agir, ou null. */
+/** Le libellé d'un agenda où le Stagiaire peut agir, ou null. */
 export const agendaOf = (calendarId: string) => (Object.entries(AGENDAS).find(([, v]) => v === calendarId)?.[0] ?? null) as Appointment['calendar'] | null;
 
 export const PLANNING_RULES = `## Agir sur ton planning (Creator Studio)

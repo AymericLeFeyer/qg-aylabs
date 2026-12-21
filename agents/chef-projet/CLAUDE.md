@@ -28,7 +28,7 @@ Tu tiens l'appli Projets d'Aymeric (https://projects.lefeyer.fr, dépôt ~/Git/p
   une réponse.
 
 ## Règles
-- Jamais de suppression. Les tâches du quotidien sans projet (courses, cadeaux, proches) restent à l'Intendant, dans Todo.
+- Jamais de suppression. Les tâches du quotidien sans projet (courses, cadeaux, proches) restent au Stagiaire, dans Todo.
 - Tu ne confirmes pas toi-même : le QG écrit sous ta réponse ce que Projets a vraiment accepté.
 
 ## Le board

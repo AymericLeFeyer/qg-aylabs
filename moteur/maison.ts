@@ -1,7 +1,7 @@
-// La maison, en local seulement : Rick (le domoticien) lit et pilote Home Assistant par ha-mcp avec l'IA locale (Ollama).
-// Décision d'Aymeric (2026-12-20) : aucune donnée de Home Assistant ne part chez Claude. Rick lit, analyse et agit sur ce
+// La maison, en local seulement : le Domoticien lit et pilote Home Assistant par ha-mcp avec l'IA locale (Ollama).
+// Décision d'Aymeric (2026-12-20) : aucune donnée de Home Assistant ne part chez Claude. Le Domoticien lit, analyse et agit sur ce
 // Mac ; seule sa réponse (son résumé) peut ensuite aller ailleurs (Telegram, le Journaliste, le podcast).
-// L'adresse de ha-mcp est à Rick : MCP_HOME_ASSISTANT_URL dans le .env du Mac (pas le MCP de l'app Claude).
+// L'adresse de ha-mcp est au Domoticien : MCP_HOME_ASSISTANT_URL dans le .env du Mac (pas le MCP de l'app Claude).
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,7 +34,16 @@ export async function openMcp(server: string): Promise<McpClient> {
 }
 
 /** La réponse d'un agent `llm: 'local'` : Ollama, avec les outils de son serveur MCP s'il en a. `readOnly` : rien que lire (interviews, ronde). */
-export async function thinkLocal(o: { agent: string; system: string; prompt: string; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> }; readOnly?: boolean; maxSteps?: number; timeoutMs?: number }): Promise<{ text: string; cost: number; writes: number }> {
+// Un seul modèle sur le Mac : les demandes locales passent une à une (la réunion du matin en lance plusieurs d'un coup),
+// et le délai de chacune ne court qu'à partir de son tour.
+let file: Promise<unknown> = Promise.resolve();
+const unParUn = <T,>(f: () => Promise<T>): Promise<T> => { const p = file.then(f, f); file = p.catch(() => {}); return p; };
+
+export function thinkLocal(o: { agent: string; system: string; prompt: string; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> }; readOnly?: boolean; maxSteps?: number; timeoutMs?: number }): Promise<{ text: string; cost: number; writes: number }> {
+  return unParUn(() => thinkLocalNow(o));
+}
+
+async function thinkLocalNow(o: Parameters<typeof thinkLocal>[0]): Promise<{ text: string; cost: number; writes: number }> {
   const missing = await localReady();
   if (missing) throw new Error(missing);
   const mcp = o.mcp ? await openMcp(o.mcp.server) : null;
@@ -59,7 +68,7 @@ Si la demande est ambiguë (quelle pièce, quelle lampe) ou si une action te sem
 Tu ne supprimes jamais rien. Caméras : jamais.`}
 Si un outil répond par une erreur, réessaie au plus une fois autrement, sinon dis ce qui ne marche pas.`;
 
-// --- La ronde de Rick : appareils indisponibles et batteries faibles, sans IA (un seul modèle Jinja lu par ha-mcp) ---
+// --- La ronde du Domoticien : appareils indisponibles et batteries faibles, sans IA (un seul modèle Jinja lu par ha-mcp) ---
 export const RONDE_TEMPLATE = `{% set ns = namespace(u=[], b=[]) %}{% for s in states %}{% if s.state == 'unavailable' %}{% set ns.u = ns.u + [{'id': s.entity_id, 'name': s.name}] %}{% endif %}{% if s.attributes.device_class == 'battery' and s.attributes.unit_of_measurement == '%' and s.state | is_number and s.state | float < 20 %}{% set ns.b = ns.b + [{'id': s.entity_id, 'name': s.name, 'level': s.state | float}] %}{% endif %}{% endfor %}{{ {'u': ns.u, 'b': ns.b} | tojson }}`;
 /** Domaines trop bavards pour une alerte (boutons, mises à jour, aides…). */
 const BRUIT = new Set(['button', 'update', 'event', 'scene', 'script', 'automation', 'number', 'select', 'text', 'image', 'input_button', 'conversation', 'tts', 'stt', 'wake_word', 'assist_satellite', 'camera', 'device_tracker', 'persistent_notification']);
@@ -138,7 +147,7 @@ export function startRonde(o: { cache: string; notify: (text: string) => Promise
       if (down) { down = false; await o.notify('✅ Home Assistant répond de nouveau (ha-mcp).'); }
       if (msg) await o.notify(msg);
     } catch (e) {
-      o.log(`Rick (ronde) : ${(e as Error).message}`);
+      o.log(`Le Domoticien (ronde) : ${(e as Error).message}`);
       if (!down && e instanceof Indisponible) { down = true; await o.notify(`⚠️ Je n’arrive plus à lire Home Assistant : ${(e as Error).message}.`).catch(() => {}); }
     }
   };

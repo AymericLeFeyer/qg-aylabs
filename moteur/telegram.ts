@@ -522,7 +522,7 @@ export function startTelegram(d: TelegramDeps) {
   return {
     /**
      * Un message du QG pour Aymeric (alertes, routines), signé par son agent. Avec le groupe, il part dans le sujet du
-     * domaine de l'agent (le Sysadmin dans « Tech », l'Intendant dans « Maison ») ; sinon, en privé.
+     * domaine de l'agent (le Sysadmin dans « Tech », le Stagiaire dans « Maison ») ; sinon, en privé.
      */
     notify: async (text: string, from?: string) => {
       if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');

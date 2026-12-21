@@ -31,7 +31,7 @@ function Talk({ agent }: { agent: Agent }) {
     onError: (e) => toast.error((e as Error).message),
   });
   const actions: ComposerAction[] = [];
-  if (agent.reply) actions.push({ id: 'reply', label: 'Réponds-moi ici', busyLabel: 'Il réfléchit…', icon: <MessageCircle size={14} />, primary: true, title: 'Il répond ici, sans rien modifier (sauf tes tâches pour l’Intendant)' });
+  if (agent.reply) actions.push({ id: 'reply', label: 'Réponds-moi ici', busyLabel: 'Il réfléchit…', icon: <MessageCircle size={14} />, primary: true, title: 'Il répond ici, sans rien modifier (sauf tes tâches pour le Stagiaire)' });
   if (agent.launch) actions.push({ id: 'launch', label: 'Ouvrir une session', busyLabel: 'J’ouvre…', icon: <TerminalSquare size={14} />, primary: !agent.reply, title: 'Session Claude Code sur le Mac, reprenable depuis l’appli Claude du téléphone' });
   if (!actions.length) {
     if (agent.open) return (

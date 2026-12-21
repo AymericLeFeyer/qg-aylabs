@@ -27,7 +27,7 @@ comptables, format normé), la déclaration 2035 et le bilan en PDF.
 - **Le FEC** est le meilleur format : normé (colonnes fixes : date, compte, libellé, débit, crédit), il ne casse pas
   quand Indy change son interface, et il contient tout (comptes 706 = recettes, 6xx = charges, 44x = TVA…).
 - **Pour** : aucun accès à donner, rien qui sort de la maison, zéro risque, robuste. 1 h de travail.
-- **Contre** : manuel, donc daté (le Comptable doit dire « d'après l'export du 2 décembre »). L'Intendant peut te
+- **Contre** : manuel, donc daté (le Comptable doit dire « d'après l'export du 2 décembre »). Le Stagiaire peut te
   relancer le 1er du mois (« exporte le FEC d'Indy »).
 
 ### 2. Partir de la banque, pas d'Indy
@@ -61,7 +61,7 @@ Reporter dans Creator Studio ce qui manque (charges hors chaîne, cotisations). 
 1. **Maintenant** : option 1 avec le **FEC** + l'export CSV des transactions, dans `~/Documents/Indy/`. Le Comptable
    compare Creator Studio (ce que la chaîne déclare) et Indy (ce qui est vraiment passé en compta), et signale les
    écarts (un sponso « payé » dans Creator Studio absent des recettes d'Indy).
-2. **Relance** : l'Intendant te rappelle l'export le 1er du mois si le dernier date de plus de 35 jours.
+2. **Relance** : le Stagiaire te rappelle l'export le 1er du mois si le dernier date de plus de 35 jours.
 3. **Plus tard, si le manuel pèse** : option 2 avec l'API de ta banque pro, en lecture seule, en plus de l'export
    (en direct pour les mouvements, l'export pour la compta).
 

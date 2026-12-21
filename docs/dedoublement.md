@@ -24,7 +24,7 @@ beaucoup de tâches ».
   attend qu'aucune demande, copie ni file ne reste.
 
 ## Où ça coince aujourd'hui
-- **Réponses directes** (Cuisinier, Intendant, Mécano…) : chaque demande lance déjà son propre `claude -p`. Deux
+- **Réponses directes** (Cuisinier, Stagiaire, Mécano…) : chaque demande lance déjà son propre `claude -p`. Deux
   questions au Comptable en même temps donnent deux réponses en parallèle. **Elles se dédoublent déjà**, sans le
   montrer. Rien à faire, sauf l'afficher dans le labo.
 - **Le Développeur** : `busyRepos` refuse un deuxième chantier dans le même dépôt (« le Développeur travaille déjà dans

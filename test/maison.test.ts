@@ -18,7 +18,7 @@ test('IA locale : jamais supprimer, redémarrer ni les caméras ; en lecture seu
   assert.equal(isReadOnly(T('do_it', { readOnlyHint: true })), true);
 });
 
-test('IA locale : la liste de Rick ne laisse passer ni suppression ni caméra', () => {
+test('IA locale : la liste du Domoticien ne laisse passer ni suppression ni caméra', () => {
   const rick = AGENTS.find((a) => a.id === 'domoticien')!;
   assert.equal(rick.llm, 'local');
   assert.equal(rick.reply?.mcp?.server, 'home-assistant');
@@ -81,13 +81,13 @@ test('MCP HTTP : session, SSE, outils et texte des résultats', async () => {
   assert.equal(rpcBody('', 'application/json'), null);
 });
 
-test('Rick : adresse de ha-mcp dans son .env, pas celle de l’app Claude', () => {
+test('Le Domoticien : adresse de ha-mcp dans son .env, pas celle de l’app Claude', () => {
   assert.equal(mcpEnv('home-assistant'), 'MCP_HOME_ASSISTANT_URL');
   assert.equal(mcpUrl('home-assistant', {}), null);
   assert.equal(mcpUrl('home-assistant', { MCP_HOME_ASSISTANT_URL: ' http://ha/mcp ' }), 'http://ha/mcp');
 });
 
-test('Ronde de Rick : alerte après deux rondes, une seule fois, puis « réglé »', () => {
+test('Ronde du Domoticien : alerte après deux rondes, une seule fois, puis « réglé »', () => {
   const raw = JSON.stringify({ u: [{ id: 'light.salon', name: 'Salon' }, { id: 'update.core', name: 'Mise à jour' }], b: [{ id: 'sensor.porte_battery', name: 'Porte', level: 12.4 }] });
   const now = soucis(raw);
   assert.deepEqual(now.map((s) => s.label), ['Salon est hors ligne', 'Porte : batterie à 12 %']);
@@ -129,7 +129,7 @@ test('IA locale : schémas allégés pour un petit modèle', () => {
   assert.ok(out.properties.q.description.length <= 160);
 });
 
-test('Ronde de Rick : réponse de ha-mcp (sous result) et point de départ silencieux', () => {
+test('Ronde du Domoticien : réponse de ha-mcp (sous result) et point de départ silencieux', () => {
   const raw = JSON.stringify({ success: true, template: 't', result: { u: [{ id: 'light.a', name: 'A' }], b: [{ id: 'sensor.b_battery', name: 'B', level: 5 }] } });
   const now = soucis(raw);
   assert.equal(now.length, 2);
@@ -143,7 +143,20 @@ test('IA locale : seulement les paramètres utiles d’un outil', () => {
   assert.deepEqual(out.required, ['query']);
 });
 
-test('Ronde de Rick : pas d’alerte pour la batterie d’un téléphone', () => {
+test('Ronde du Domoticien : pas d’alerte pour la batterie d’un téléphone', () => {
   const now = soucis(JSON.stringify({ result: { u: [], b: [{ id: 'sensor.iphone_emilie_battery_level', name: 'iPhone', level: 3 }, { id: 'sensor.porte_battery', name: 'Porte', level: 8 }] } }));
   assert.deepEqual(now.map((s) => s.id), ['b:sensor.porte_battery']);
+});
+
+test('IA locale : longFetch lit la réponse d’Ollama par node:http (sans le délai de 5 min de fetch)', async () => {
+  const { longFetch } = await import('../moteur/ollama.ts');
+  const http = await import('node:http');
+  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ echo: JSON.parse(b), method: req.method })); }); });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    const res = await longFetch(`http://127.0.0.1:${port}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ a: 1 }) });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { echo: { a: 1 }, method: 'POST' });
+  } finally { srv.close(); }
 });

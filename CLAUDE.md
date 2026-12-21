@@ -22,6 +22,10 @@ Tests : `npm test` (base en mémoire, sans sondes). Captures du README : prises 
 ## Ajouter un agent ou un outil
 Modifier `shared/team.ts`, lancer `npm test` (cohérence), tenir à jour la carte des projets de la mémoire globale si un outil change de port.
 
+## Noms des agents
+Seuls les chefs reçoivent un nom choisi ; les autres gardent le nom de leur métier (le Domoticien, ex-« Rick » ; le Stagiaire,
+id `intendant`, ex-Intendant). Un nom choisi qui redit le défaut (« domoticien ») est ignoré (`withOverrides`).
+
 ## Seulement les vrais agents
 L'équipe ne contient que des agents qui existent vraiment (`running` renseigné, testé : `autonome`, `appli` = vit dans une appli comme Creator Studio ou Fine Print, `session`). Les rôles imaginés au départ sont dans `docs/idees-agents.md` : on les recrée un par un quand ils sont branchés. Le labo garde toutes ses pièces, même vides.
 
@@ -39,7 +43,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **La voix** : même dictée que le brainstorming de Creator Studio (`web/src/lib/useVoiceRecorder.ts`, copie) : Espace pour parler, Espace pour envoyer, Échap pour annuler ; morceaux coupés aux pauses, transcrits par Whisper sur le Mac via le moteur (`POST /api/transcribe` → travail `transcribe` → whisper.cpp :8000). L'audio ne sort pas de la maison.
 - **Le moteur** (`moteur/moteur.ts`, launchd `fr.aylabs.qg-moteur`, `moteur/install.sh`, carte dans Mac admin) se connecte au QG (`GET /api/moteur/connect`, SSE) : jamais le QG vers le Mac. Clé `MOTEUR_TOKEN` (≥ 24 caractères) dans `.env` (non versionné) et dans l'env de la stack. Le moteur ne prend du QG que l'id de l'agent : le dossier vient de l'annuaire.
 - Depuis le Mac, le QG n'est joignable que par son domaine Pangolin : la ressource `qg.lefeyer.fr` doit laisser passer `/api/moteur/*` sans la connexion Pangolin (la clé protège).
-- Consignes des agents qui n'ont pas de dépôt à eux : `agents/<id>/CLAUDE.md` (Coach, Chef maison, Rick). Rick (`domoticien`, la domotique) tourne sur l'IA locale (voir « Rick et l'IA locale ») ; le Chef maison coordonne et ne touche plus à Home Assistant.
+- Consignes des agents qui n'ont pas de dépôt à eux : `agents/<id>/CLAUDE.md` (Coach, Chef maison, le Domoticien). Le Domoticien (`domoticien`, la domotique) tourne sur l'IA locale (voir « Le Domoticien et l'IA locale ») ; le Chef maison coordonne et ne touche plus à Home Assistant.
 - Rôles proposés (pas encore branchés) : listés dans `PROPOSES` du test ; ils dorment dans le labo et le Standardiste ne les propose qu'en dernier recours.
 
 ## Telegram et réponses directes
@@ -53,7 +57,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (`x:<id>`) qui la refait avec la conversation d'alors ; au démarrage du moteur, celles de moins de 6 h sont rappelées une fois.
 - **Notifications** : `POST /api/notify {text}` → travail `notify` → Telegram. Pour les routines et alertes (Veilleur).
 
-## L'Intendant (Todo)
+## Le Stagiaire (Todo)
 - État « À la demande » (`running: 'demande'`) : il n'a ni session ni appli, il répond sur Telegram et dans « Demander ».
 - Il lit les tâches ouvertes de Todo (`https://todo.lefeyer.fr/api/tasks`, clé `TODO_API_KEY` facultative dans `.env`).
 - Pour agir, il termine sa réponse par un bloc ```actions``` ; `moteur/actions.ts` ne garde que l'ajout et le cochage (tâches ouvertes existantes), le moteur les fait et confirme lui-même ce que Todo a accepté. Jamais de suppression ni de modification.
@@ -73,11 +77,11 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Telegram garde les 3 derniers échanges (oubliés après 12 h de silence, `/nouveau` pour repartir de zéro), dans
   `~/Library/Caches/qg-aylabs/telegram-conversation.json`. Ils vont au Standardiste (une suite reste chez le même agent)
   et à l'agent (« modifie-la »). Les alertes du Veilleur en font partie : « répare » juste après part au Mécano.
-- L'Intendant modifie une tâche (`update` → `PATCH /api/tasks/:id` de Todo) au lieu de la recréer. Toujours aucune suppression.
+- Le Stagiaire modifie une tâche (`update` → `PATCH /api/tasks/:id` de Todo) au lieu de la recréer. Toujours aucune suppression.
 - Le Mécano (`moteur/homelab.ts`) lit `homelab:` (stacks, conteneurs, 40 dernières lignes de logs de ce qui va mal) et peut
   seulement redémarrer, démarrer ou redéployer une stack existante. Le reste (code, compose) : session dans ~/Git, avec `ship`.
 - Sous une réponse d'un agent qui a aussi une session, Telegram met un bouton « Session avec … ».
-- L'Intendant relance aussi : tâches en retard et produits Creator Studio reçus sans vidéo. Point du matin sur Telegram
+- Le Stagiaire relance aussi : tâches en retard et produits Creator Studio reçus sans vidéo. Point du matin sur Telegram
   chaque jour à `INTENDANT_MATIN` (09:00 par défaut, `off` pour le couper) ; il entre dans la conversation.
 - Garde-fous du Mécano. En réponse (`vet` dans `moteur/homelab.ts`) : stacks vitales interdites (`VITALES`), action seulement
   si la demande le dit, 2 au plus, 15 min entre deux relances d'une même stack, journal `~/Library/Logs/qg-aylabs-mecano.log`.
@@ -91,7 +95,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Le Standardiste peut confier une demande à 3 agents au plus : `agent` (partie principale) + `also` (0 à 2, colonne `asks.also`). En mode réponse, ceux qui savent répondre répondent en parallèle, chacun à sa partie ; `answers` garde la réponse de chacun, `answer` les réunit (Telegram, page Demander). `others` reste « à sa place ».
 - Le labo a sa zone de demande d'une ligne (micro, texte, Demander) ; la réponse s'affiche seule (pas de boutons, sauf « Lancer la session » / « Ouvrir » si l'agent ne répond pas directement). Le Standardiste se lève, passe à chaque bureau concerné, les agents ont une bulle tant qu'ils travaillent ; ça bouge même simulation coupée.
 - Le labo est en plein cadre (`AppShell bleed`, Vibe Design 1.8.0).
-- Domaines (`TEAMS`, un chef chacun, `kind: 'chef'`) : Vidéo (Chef vidéo), Tech = `infra` (Chef tech ; Tech lead, Sysadmin, Déployeur, Archiviste, Transcripteur, Interprète), Business (Chef business ; Analyste, Comptable, Juriste, Secrétaire, Journaliste), Maison (Chef maison = `domotique` ; Rick = `domoticien` pour Home Assistant, Ayko, Cuisinier, Intendant, Coach), Projets (Cheffe de projet ; Améliorateur), Loisirs (Chef loisirs ; Vidéothécaire, Éclaireur = veille gaming/animes, Voyagiste). Aymeric reste le chef des chefs ; le champ `chef` n'est pas utilisé.
+- Domaines (`TEAMS`, un chef chacun, `kind: 'chef'`) : Vidéo (Chef vidéo), Tech = `infra` (Chef tech ; Tech lead, Sysadmin, Déployeur, Archiviste, Transcripteur, Interprète), Business (Chef business ; Analyste, Comptable, Juriste, Secrétaire, Journaliste), Maison (Chef maison = `domotique` ; le Domoticien (`domoticien`) pour Home Assistant, Ayko, Cuisinier, Stagiaire, Coach), Projets (Cheffe de projet ; Améliorateur), Loisirs (Chef loisirs ; Vidéothécaire, Éclaireur = veille gaming/animes, Voyagiste). Aymeric reste le chef des chefs ; le champ `chef` n'est pas utilisé.
 
 ## Le Développeur (modifie les applis, tout seul)
 - `work: 'code'` dans l'annuaire, « À la demande ». Le Standardiste lui confie toute modif d'appli (code, interface, le
@@ -133,8 +137,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Dépiler : une demande au Développeur qui parle de tâches (`WANTS_TASKS`) reçoit les tâches ouvertes du projet du dépôt (projet dont `folder` = `~/Git/<repo>`). Il termine par `TACHES_FAITES: <id>, …` ; s'il y a eu un commit, le moteur passe ces tâches « fait » dans Projets (étapes « Cheffe de projet » dans le labo et le journal).
 - Bureau : salle business, à côté du Comptable et de l'Analyste.
 
-## Agenda et planning (Intendant seul)
-- `moteur/planning.ts` : bloc ```planning``` (place, unplace, move, work, **rdv**), seulement pour l'Intendant (le Diffuseur lit le planning sans y écrire).
+## Agenda et planning (Stagiaire seul)
+- `moteur/planning.ts` : bloc ```planning``` (place, unplace, move, work, **rdv**), seulement pour le Stagiaire (le Diffuseur lit le planning sans y écrire).
 - `rdv` : un rendez-vous dans l'agenda via `POST /api/planning/appointments` de Creator Studio (création seulement), agenda « perso » (`calendar.lefeyer_aymeric_gmail_com`) ou « couple » (`calendar.aymeric_emilie`). Un rendez-vous ne va jamais dans Todo.
 
 ## Relais entre agents
@@ -155,10 +159,10 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 
 ## Le Journaliste (News)
 - `journaliste` (business, Opus, internet) écrit News (`~/Git/news`, stack `news` :3300, https://news.lefeyer.fr) : `moteur/journaliste.ts` + `writeNews()` dans `moteur/moteur.ts`.
-- Chaque jour à l'heure des réglages de News (07:00 par défaut, `JOURNALISTE=off` pour couper, drapeau `journaliste-matin.txt` dans le cache) : réunion des chefs : chaque chef consulte d'abord son équipe (`equipeDe`, `teamAsk` : membres avec `reply`, `running`, hors `PAS_INTERVIEW`), puis lui seul est interviewé (`chefAsk` : le plus important, 2 à 4 points) ; les membres ne paraissent pas dans News ; tout en `dry` (réponse sans aucune action, blocs retirés), échanges et commits de la veille, petite veille web (`claude -p --tools WebSearch,WebFetch`), puis `POST /api/agent/editions` ; dossier du jour selon `schedule[jour]` : `qg`, `agent` (rapport approfondi d'un agent, ex. Coach), `veille` (web), `maison` (bilan fait par Rick en local, `MAISON_BILAN` ; le Journaliste ne lit que son rapport). Un mot sur Telegram avec le lien.
+- Chaque jour à l'heure des réglages de News (07:00 par défaut, `JOURNALISTE=off` pour couper, drapeau `journaliste-matin.txt` dans le cache) : réunion des chefs : chaque chef consulte d'abord son équipe (`equipeDe`, `teamAsk` : membres avec `reply`, `running`, hors `PAS_INTERVIEW`), puis lui seul est interviewé (`chefAsk` : le plus important, 2 à 4 points) ; les membres ne paraissent pas dans News ; tout en `dry` (réponse sans aucune action, blocs retirés), échanges et commits de la veille, petite veille web (`claude -p --tools WebSearch,WebFetch`), puis `POST /api/agent/editions` ; dossier du jour selon `schedule[jour]` : `qg`, `agent` (rapport approfondi d'un agent, ex. Coach), `veille` (web), `maison` (bilan fait par le Domoticien en local, `MAISON_BILAN` ; le Journaliste ne lit que son rapport). Un mot sur Telegram avec le lien.
 - News est joint par Pangolin : `/api/agent/*` doit passer sans la connexion Pangolin ; jeton `NEWS_TOKEN` dans le `.env` du Mac et dans l'env de la stack `news`.
 - L'édition porte `interviews[].summary` (1 ou 2 phrases du Journaliste, fusionnées par id d'agent, '' sinon ; le texte complet reste) et `actions` (5 au plus, projet = id de Projets donné en matière et vérifié dans `parseEdition`, story « Depuis News » par défaut) : bouton « Ajouter une tâche » de News.
-- **Podcast du daily** (`moteur/podcast.ts`, `makeDailyPodcast()` dans `moteur/moteur.ts`, rendu `podcast/`) : après chaque quotidienne, en parallèle du dossier, le Journaliste fait une vidéo de 5 min au plus « en mode daily » : il ouvre avec l'essentiel, puis le point du jour (météo par Rick, le domoticien, rendez-vous et tâches du jour puis anniversaires à 7 jours par l'Intendant : `podcastJour()` lit Creator Studio, People, et la météo lue par Rick en local, ha-mcp + Ollama en lecture seule — jamais une API météo externe), chaque chef donne son récap (du plus important au moins important), il conclut. Script par Claude (bloc ```podcast```), voix Piper du Mac (`fr.aylabs.piper` :8010, Mac admin), **une voix par agent retenue dans `~/Library/Application Support/qg-aylabs/voix.json`** (le Journaliste = siwis ; modifier ce fichier pour changer une voix, ids dans `VOICES`), phrases synthétisées une à une (sous-titres), hauteur décalée par ffmpeg, au-delà de 5 min les dernières prises de parole sautent (`fitToDuration`). Vidéo Remotion (`podcast/`, projet à part avec ses node_modules, hors image Docker) : **tournée dans la salle de réunion du labo** (plan et décor de `web/src/lib/laboCarte.tsx`, partagé avec la page Labo ; alias `@`/`@shared`/React/react-query dans `podcast/remotion.config.ts`), plan large puis gros plan sur chacun à son tour (il se lève, les autres s'estompent), titre animé, infos importantes écrites à l'écran (`cards` du script, placées à la phrase qui contient leurs mots `quand`), encarts météo / tâches / anniversaires avec les vraies données, sous-titres karaoké, `CharacterArt` du QG importé tel quel, animé par variables CSS (`podcast/src/chr.css`) car Remotion ne rend pas les animations CSS ; bouche = enveloppe du son. Envoi `PUT /api/agent/podcast` de News (seule la dernière vidéo est gardée), rien ne reste sur le Mac. À la main : `curl -X POST 127.0.0.1:3290/podcast -d '{"date":"AAAA-MM-JJ"}'`. Aperçu : `cd podcast && npm run studio`.
+- **Podcast du daily** (`moteur/podcast.ts`, `makeDailyPodcast()` dans `moteur/moteur.ts`, rendu `podcast/`) : après chaque quotidienne, en parallèle du dossier, le Journaliste fait une vidéo de 5 min au plus « en mode daily » : il ouvre avec l'essentiel, puis le point du jour (météo par le Domoticien, rendez-vous et tâches du jour puis anniversaires à 7 jours par le Stagiaire : `podcastJour()` lit Creator Studio, People, et la météo lue par le Domoticien en local, ha-mcp + Ollama en lecture seule — jamais une API météo externe), chaque chef donne son récap (du plus important au moins important), il conclut. Script par Claude (bloc ```podcast```), voix Piper du Mac (`fr.aylabs.piper` :8010, Mac admin), **une voix par agent retenue dans `~/Library/Application Support/qg-aylabs/voix.json`** (le Journaliste = siwis ; modifier ce fichier pour changer une voix, ids dans `VOICES`), phrases synthétisées une à une (sous-titres), hauteur décalée par ffmpeg, au-delà de 5 min les dernières prises de parole sautent (`fitToDuration`). Vidéo Remotion (`podcast/`, projet à part avec ses node_modules, hors image Docker) : **tournée dans la salle de réunion du labo** (plan et décor de `web/src/lib/laboCarte.tsx`, partagé avec la page Labo ; alias `@`/`@shared`/React/react-query dans `podcast/remotion.config.ts`), plan large puis gros plan sur chacun à son tour (il se lève, les autres s'estompent), titre animé, infos importantes écrites à l'écran (`cards` du script, placées à la phrase qui contient leurs mots `quand`), encarts météo / tâches / anniversaires avec les vraies données, sous-titres karaoké, `CharacterArt` du QG importé tel quel, animé par variables CSS (`podcast/src/chr.css`) car Remotion ne rend pas les animations CSS ; bouche = enveloppe du son. Envoi `PUT /api/agent/podcast` de News (seule la dernière vidéo est gardée), rien ne reste sur le Mac. À la main : `curl -X POST 127.0.0.1:3290/podcast -d '{"date":"AAAA-MM-JJ"}'`. Aperçu : `cd podcast && npm run studio`.
 - À la main : `curl -X POST 127.0.0.1:3290/journal -d '{"theme":"homelab"}'` (`{"daily":true,"theme":null}` = récap seul).
 - Quand on lui parle : contexte spécial `news:` (ses 7 derniers numéros).
 - **Veille vidéo** (`moteur/veille-video.ts`, onglet « Vidéos » de News) : toutes les 5 min, `GET /api/agent/videos/plan` →
@@ -199,7 +203,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **Sysadmin** (id `mecano`, ex-Veilleur + Mécano) : rondes du Veilleur (veille 10 min, CI 30 min) ; une alerte
   « Ça ne va pas » part aussitôt en réponse au Sysadmin, qui répare s'il le peut (`veilleAlert`, une tentative au plus
   toutes les 20 min, garde-fous de `vet`), puis Telegram dit l'alerte et ce qu'il a fait. `AUTO_REPARE=off` pour couper.
-- Domotique s'appelle **Chef maison** (id `domotique` inchangé) ; depuis le 2026-12-20, il coordonne et **Rick** (`domoticien`) fait la domotique. Le Chef de projet est **une cheffe** (« Cheffe de projet », voix siwis-grave).
+- Domotique s'appelle **Chef maison** (id `domotique` inchangé) ; depuis le 2026-12-20, il coordonne et le **Domoticien** (`domoticien`) fait la domotique. Le Chef de projet est **une cheffe** (« Cheffe de projet », voix siwis-grave).
 
 ## Le labo vivant (19/12)
 - `web/src/pages/Labo.tsx` : bâtiment 48 × 22 + terrasse (x 34–48, y 22–29). Nouvelles pièces : **Espace détente**
@@ -267,12 +271,12 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **Sysadmin et sauvegardes** (`moteur/intervention.ts`) : une intervention avec GO ne part pas pendant un vzdump sur ses
   machines ; elle attend (`interventions-attente.json` du cache, revérifie toutes les 10 min, 3 h au plus) puis reprend
   avec le même GO. Claude peut aussi s'arrêter avec `ATTENTE_SAUVEGARDE: …` : même attente, puis reprise.
-- **Agenda de l'Intendant** : actions `edit` (renommer, déplacer) et `remove` (supprimer) d'un rendez-vous des agendas
+- **Agenda du Stagiaire** : actions `edit` (renommer, déplacer) et `remove` (supprimer) d'un rendez-vous des agendas
   perso et couple, par son uid (donné entre crochets dans l'agenda) ; le moteur ne les fait que si la demande le dit
   (`askedFor`). Routes `PATCH` / `DELETE /api/planning/appointments` de Creator Studio.
 
-## Rick et l'IA locale (20/12)
-- **Décision d'Aymeric : aucune donnée de Home Assistant ne part chez Claude.** Rick (`domoticien`, `llm: 'local'`) lit, analyse
+## Le Domoticien et l'IA locale (20/12)
+- **Décision d'Aymeric : aucune donnée de Home Assistant ne part chez Claude.** Le Domoticien (`domoticien`, `llm: 'local'`) lit, analyse
   et pilote HA sur le Mac avec Ollama (qwen3:14b, `OLLAMA_MODEL`) ; seule sa réponse en sort (Telegram et son résumé Haiku,
   Standardiste, Journaliste). Plus de session Claude Code pour lui (elle enverrait HA au cloud), état « À la demande ».
 - Réutilisable : tout agent `llm: 'local'` répond par `thinkLocal` (`moteur/maison.ts`) au lieu de `think` ; avec
@@ -281,12 +285,21 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Garde-fous (testés, `test/maison.test.ts`) : jamais supprimer, redémarrer, sauvegardes, HACS, caméras (`pickTools`) ; en `dry`
   (interviews, bilan, météo) seulement les outils qui lisent ; une action ne vise qu'un `entity_id` déjà lu dans un résultat
   d'outil (`entityIds`). La demande d'Aymeric vaut accord ; il demande si c'est ambigu. Journal : `~/Library/Logs/qg-aylabs-local.log`.
-- ha-mcp éteint : Rick répond « je ne peux pas lire la maison » sans faire échouer la demande (`Indisponible`).
+- ha-mcp éteint : le Domoticien répond « je ne peux pas lire la maison » sans faire échouer la demande (`Indisponible`).
 - Ronde (`startRonde`, `RICK_RONDE=off`) : toutes les 30 min, un modèle Jinja par `ha_eval_template` (sans IA) : hors ligne
   (domaines bavards ignorés) et batteries < 20 % (sauf téléphones, tablettes, montres : `RONDE_IGNORE`) ; alerte après deux
   rondes, « réglé » quand ça revient, état dans `maison-ronde.json` du cache ; la première ronde prend ce qui est déjà hors
   ligne comme point de départ (pas d'alerte). HA injoignable = un seul message. Muette tant que l'adresse n'est pas réglée.
 - `reply.mcp.params` : pour un outil, les seuls paramètres montrés au modèle (`ha_search` en a 17, qwen3 les mélangeait).
-  Réponses de Rick : 1 à 3 min (réflexion de qwen3). ha-mcp est réglé en lecture seule par Aymeric : pour qu'il pilote,
-  activer les outils d'action dans ha-mcp (la liste de Rick les prévoit déjà).
-- `OLLAMA_CTX` (24 576 par défaut, 24 Go partagés avec Whisper et Piper), `OLLAMA_THINK=off` coupe la réflexion de qwen3.
+  Réponses du Domoticien : 1 à 3 min (réflexion de qwen3). ha-mcp est réglé en lecture seule par Aymeric : pour qu'il pilote,
+  activer les outils d'action dans ha-mcp (la liste du Domoticien les prévoit déjà).
+- `OLLAMA_CTX` (32 768 par défaut, ~14,5 Go avec le modèle ; 24 Go partagés avec Whisper et Piper), `OLLAMA_THINK=off` coupe la réflexion de qwen3.
+- **Une demande locale à la fois** (`thinkLocal`, file dans `moteur/maison.ts`) : la réunion du matin en lance plusieurs ; le délai
+  de chacune court à partir de son tour. Le QG attend une réponse locale jusqu'à 15 min (`server/asks.ts`).
+- **Agents locaux (21/12)** : le Domoticien, le Stagiaire (`intendant` : tâches, agenda, proches ; ~20 k jetons lus), le Comptable,
+  la Secrétaire (réponses + tri des mails importants de `startMailWatch`) et le Juriste répondent avec Ollama. Restent sur Claude :
+  l'assistant de la boîte mail dans Creator Studio et la lecture des contrats dans Fine Print (autres dépôts). Le résumé Telegram
+  (`brief`, Haiku) ne voit que leur réponse finale.
+- Pastilles : un LLM `where: 'local'` s'affiche « Local · qwen3 », « Local · Whisper », « Local · Piper » (Whisper et Piper sont
+  des IA locales, pas des modèles de langage).
+- Sonde de Home Assistant : connexion TCP au port de ha-mcp (`HOSTS.ha`, `HA_HOST`, 192.168.68.65:9583), sans rien lire.

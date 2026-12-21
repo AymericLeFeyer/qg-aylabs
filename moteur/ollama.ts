@@ -3,12 +3,28 @@
 // le modèle demande un outil, le moteur l'appelle, renvoie le résultat, jusqu'à la réponse.
 
 import type { McpClient, McpTool } from './mcp-http.ts';
+import http from 'node:http';
+
+/** fetch par node:http, sans le délai de 5 min de fetch (undici) avant les en-têtes : Ollama, sans streaming,
+ *  n'envoie rien avant d'avoir fini, et une grosse demande (le Stagiaire, ~20 k jetons) dépasse 5 min. Seul `signal` arrête. */
+export const longFetch = ((url: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}) =>
+  new Promise<Response>((resolve, reject) => {
+    const req = http.request(url, { method: init.method ?? 'GET', headers: init.headers, signal: init.signal }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 500 })));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end(init.body);
+  })) as unknown as typeof fetch;
 
 export const OLLAMA_URL = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
 /** Le modèle par défaut de l'IA locale (choisi le 2026-12-20 : appelle bien les outils, tient dans la mémoire du Mac mini). */
 export const LOCAL_MODEL = process.env.OLLAMA_MODEL || 'qwen3:14b';
-/** Fenêtre de contexte demandée à Ollama : 24 k jetons ≈ 4 Go de cache en plus du modèle (24 Go partagés avec Whisper et Piper). */
-const CTX = Number(process.env.OLLAMA_CTX) || 24_576;
+/** Fenêtre de contexte demandée à Ollama : 32 k jetons ≈ 5 Go de cache en plus du modèle (24 Go partagés avec Whisper et Piper) ;
+ *  le Stagiaire lit ~20 k jetons (agenda, proches, tâches, produits). */
+const CTX = Number(process.env.OLLAMA_CTX) || 32_768;
 /** La réflexion de qwen3 : plus lente, mais il se trompe moins d'outil (OLLAMA_THINK=off pour la couper). */
 const THINK = process.env.OLLAMA_THINK !== 'off';
 
@@ -86,7 +102,7 @@ export async function localAgent(o: {
   system: string; prompt: string; model?: string; mcp?: McpClient | null; allow?: string[]; readOnly?: boolean; params?: Record<string, string[]>;
   maxSteps?: number; timeoutMs?: number; fetch?: Fetch; onCall?: (c: LocalCall) => void;
 }): Promise<LocalRun> {
-  const f = o.fetch ?? fetch;
+  const f = o.fetch ?? longFetch;
   const deadline = Date.now() + (o.timeoutMs ?? 240_000);
   const tools = o.mcp ? pickTools(o.mcp.tools, { allow: o.allow, readOnly: o.readOnly }) : [];
   const byName = new Map(tools.map((t) => [t.name, t]));

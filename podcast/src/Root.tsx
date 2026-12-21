@@ -13,7 +13,7 @@ const sample: PodcastProps = {
     { agent: 'journaliste', name: 'Journaliste', role: 'Animateur', color: '#f5b14c' },
     { agent: 'chef-tech', name: 'Tony', role: 'Chef tech', color: '#7bd88f', look: { hat: { kind: 'casquette', color: '#1f2937' } } },
     { agent: 'domotique', name: 'Alfred', role: 'Domotique', color: '#38bdf8' },
-    { agent: 'intendant', name: 'Intendant', role: 'Intendant', color: '#f48fb1' },
+    { agent: 'intendant', name: 'Stagiaire', role: 'Stagiaire', color: '#f48fb1' },
   ],
   turns: [
     turn('journaliste', 75, 220, 'Bonjour Aymeric !', 'Bonjour Aymeric, voici le daily du QG, en direct de la salle de réunion.'),

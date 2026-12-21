@@ -352,7 +352,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
   let planning: PlanningKnown | null = null;
   if (agent.reply.actions === 'todo') {
     for (const { c, tasks } of raw) {
-      // seul l'Intendant organise le planning et pose les rendez-vous ; les autres (Diffuseur) le lisent seulement
+      // seul le Stagiaire organise le planning et pose les rendez-vous ; les autres (Diffuseur) le lisent seulement
       if (!c.url.includes('/api/planning/board') || agent.id !== 'intendant') continue;
       try { planning = knownFrom(JSON.parse(tasks)); } catch { /* page illisible */ }
     }
@@ -372,9 +372,10 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
   let out: { text: string; cost: number | null };
   if (local) {
     // ses outils MCP éteints : il le dit, sans rien inventer (et sans faire échouer la demande)
-    try { out = await thinkLocal({ agent: agent.id, ...ask, mcp: agent.reply.mcp, readOnly: dry, timeoutMs: 300_000 }); } catch (e) {
+    try { out = await thinkLocal({ agent: agent.id, ...ask, mcp: agent.reply.mcp, readOnly: dry, timeoutMs: 420_000 }); } catch (e) {
       if (!(e instanceof Indisponible)) throw e;
-      return { text: `Je ne peux pas lire la maison pour l’instant : ${e.message}.`, cost: null };
+      const quoi = agent.reply.mcp?.server === 'home-assistant' ? 'lire la maison' : `joindre ${agent.reply.mcp?.server}`;
+      return { text: `Je ne peux pas ${quoi} pour l’instant : ${e.message}.`, cost: null };
     }
   } else out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', ...ask }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG
@@ -539,7 +540,7 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;
-// le point du matin de l'Intendant : chaque jour à INTENDANT_MATIN (9 h par défaut, « off » pour le couper)
+// le point du matin du Stagiaire : chaque jour à INTENDANT_MATIN (9 h par défaut, « off » pour le couper)
 const MATIN = process.env.INTENDANT_MATIN ?? '09:00';
 if (telegram && /^\d{2}:\d{2}$/.test(MATIN)) {
   const flag = path.join(CACHE, 'intendant-matin.txt');
@@ -739,7 +740,7 @@ async function podcastJour(date: string): Promise<Jour> {
   const [board, contacts, meteo] = await Promise.all([
     get(`https://aylabs-creator-studio.lefeyer.fr/api/planning/board?from=${date}&to=${date}&today=${date}`).catch(warn('agenda')),
     get(`${PEOPLE_URL}/api/contacts`).catch(warn('People')),
-    // Rick la lit en local (ha-mcp + Ollama) : seul le petit bloc météo en sort
+    // Le Domoticien la lit en local (ha-mcp + Ollama) : seul le petit bloc météo en sort
     thinkLocal({ agent: RICK, system: METEO_SYSTEM, prompt: `La météo d'aujourd'hui (${date}) à la maison.`, mcp: { server: 'home-assistant', tools: ['ha_search*', 'ha_get_*', 'ha_eval_template'] }, readOnly: true, timeoutMs: 4 * 60_000 })
       .then((o) => parseMeteo(o.text)).catch(warn('météo')),
   ]);
@@ -816,7 +817,7 @@ async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<strin
   } else if (t.kind === 'veille') {
     web = true;
   } else if (t.kind === 'maison') {
-    // Rick fait le bilan en local (lecture seule) ; le Journaliste ne reçoit que son rapport, jamais les données brutes
+    // Le Domoticien fait le bilan en local (lecture seule) ; le Journaliste ne reçoit que son rapport, jamais les données brutes
     const b = track({ agent: RICK, text: 'dossier du Journaliste', step: 'fait le bilan de la maison' });
     const rick = AGENTS.find((a) => a.id === RICK)!;
     const r = await reply({ agent: RICK, name: rick.name, role: rick.role, text: `${deepAsk(t, from, to)}\n\n${MAISON_BILAN}`, dry: true }).finally(() => b.done());
@@ -938,7 +939,7 @@ async function veilleAlert(text: string) {
 // la ronde teste aussi la lecture des dossiers du Comptable (~/Documents peut être bloqué par macOS) : une alerte, une seule fois
 if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`), 10 * 60_000,
   { compta: { state: path.join(CACHE, 'compta-acces.txt'), notify: (t) => telegram.notify(t, 'comptable') } });
-// la ronde de Rick (en local, sans IA : un modèle Jinja lu par ha-mcp) : hors ligne et batteries faibles, toutes les 30 min
+// la ronde du Domoticien (en local, sans IA : un modèle Jinja lu par ha-mcp) : hors ligne et batteries faibles, toutes les 30 min
 if (telegram && process.env.RICK_RONDE !== 'off') startRonde({ cache: CACHE, notify: (t) => telegram.notify(t, RICK), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
@@ -1266,9 +1267,10 @@ if (telegram && process.env.MAILS_ALERTES !== 'off') startMailWatch({
   cache: CACHE,
   notify: (text) => telegram.notify(text, 'secretaire'),
   triage: async (list) => {
-    const out = await think({ model: 'claude-haiku-5-5', agent: 'secretaire',
+    // en local : les mails ne partent pas dans le cloud pour être triés
+    const out = await thinkLocal({ agent: 'secretaire', timeoutMs: 300_000,
       system: `Tu es la Secrétaire d'AyLabs (chaîne YouTube domotique d'Aymeric). Parmi ces mails qui attendent sa réponse, garde seulement ceux qui comptent vraiment : une marque ou un partenaire en discussion, un paiement, une facture, une date ou un délai, une vraie personne qui attend une réponse. Écarte les promos, newsletters, invitations automatiques à des programmes et prospections de masse. Réponds uniquement par les id gardés, un par ligne (rien si aucun).`,
-      prompt: JSON.stringify(list.map((w) => ({ id: w.id, de: w.de, marque: w.marque, video: w.video, sujet: w.sujet, jours: w.jours, apercu: w.apercu }))) }, 60_000);
+      prompt: JSON.stringify(list.map((w) => ({ id: w.id, de: w.de, marque: w.marque, video: w.video, sujet: w.sujet, jours: w.jours, apercu: w.apercu }))) });
     const ids = new Set(list.map((w) => w.id));
     return out.text.split(/\s+/).map((s) => s.trim()).filter((s) => ids.has(s));
   },

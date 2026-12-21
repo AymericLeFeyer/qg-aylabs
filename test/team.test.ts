@@ -103,10 +103,10 @@ test('checkTeam repère un LLM inconnu', () => {
   assert.ok(errors.some((e) => e.includes('LLM inconnu gpt')));
 });
 
-test('en local : Ayko, la voix (Whisper, synthèse) et Rick (Home Assistant) ; le reste passe par le cloud', () => {
+test('en local : Ayko, la voix (Whisper, synthèse), le Domoticien, le Stagiaire, le Comptable, la Secrétaire et le Juriste ; le reste passe par le cloud', () => {
   for (const a of AGENTS) {
     const llm = LLMS.find((l) => l.id === a.llm)!;
-    assert.equal(llm.where, ['ayko', 'transcripteur', 'interprete', 'domoticien'].includes(a.id) ? 'local' : 'cloud', a.id);
+    assert.equal(llm.where, ['ayko', 'transcripteur', 'interprete', 'domoticien', 'intendant', 'comptable', 'secretaire', 'contrats'].includes(a.id) ? 'local' : 'cloud', a.id);
   }
 });
 

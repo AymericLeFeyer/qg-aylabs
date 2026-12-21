@@ -3,7 +3,7 @@
 /** Où vit un outil. */
 export type Where = 'homelab' | 'mac' | 'nas' | 'cloud' | 'ailleurs';
 /** Hôte sondé pour savoir si l'outil répond (adresse lue dans la configuration du serveur). */
-export type ProbeHost = 'homelab' | 'mac' | 'nas';
+export type ProbeHost = 'homelab' | 'mac' | 'nas' | 'ha';
 
 export interface Tool {
   id: string;
@@ -120,7 +120,7 @@ export interface AgentDef {
    * `context: []` : il répond avec ce qu'il sait (idées, titres, brouillons), sans données.
    * `actions: 'todo'` : il peut aussi ajouter ou cocher des tâches dans Todo ; c'est le moteur qui les fait, après vérification.
    */
-  /** actions : 'todo' (Intendant), 'homelab' (Mécano : redémarrer, redéployer), 'repas' (Cuisinier : planning de Bonap), 'montage' (Chef vidéo, Monteur), 'memoire' (Archiviste : « souviens-toi ») */
+  /** actions : 'todo' (Stagiaire), 'homelab' (Mécano : redémarrer, redéployer), 'repas' (Cuisinier : planning de Bonap), 'montage' (Chef vidéo, Monteur), 'memoire' (Archiviste : « souviens-toi ») */
   /** relay : les collègues à qui il peut passer la main (le QG les lance sur la même demande) */
   /** `mcp` : les outils d'un serveur MCP, seulement pour un agent `llm: 'local'` (le moteur les appelle sur le Mac, moteur/ollama.ts) ;
    * adresse dans MCP_<SERVEUR>_URL du .env du Mac ; `tools` = noms permis (exacts ou préfixes `ha_get_*`), jamais supprimer ;
