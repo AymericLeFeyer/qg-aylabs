@@ -412,12 +412,12 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'coach', name: 'Coach', role: 'Coach sportif', kind: 'agent', team: 'maison', color: '#34d399',
     look: { hat: { kind: 'casquette', color: '#ef4444' }, shirt: { color: '#ef4444', motif: 'coeur', motifColor: '#f4f6fb' }, neck: { kind: 'collier', color: '#d1d5db' }, shoes: '#f4f6fb' },
-    llm: 'claude-sonnet', internet: false,
+    llm: 'local', internet: false,
     mission: 'Lit toutes tes données de santé (bague, sorties, sommeil, alimentation, poids) et te conseille : entraînement, récupération, objectifs.',
     launch: { cwd: '~/Git/qg-aylabs/agents/coach' },
     reply: { context: [{ label: 'Health, 30 derniers jours', url: 'https://health.lefeyer.fr/api/ai/context?days=30' }] },
     grants: [{ tool: 'health', access: 'lecture', via: 'api', note: 'toutes tes données (/api/ai/context) ; lecture seule' }],
-    today: 'Health fait déjà des analyses IA (bilan, sommeil, plan pour bouger) ; en session, il lit tout le contexte de Health (consignes : agents/coach).', running: 'session',
+    today: 'Répond en local (Ollama) sur Telegram et dans « Demander » : tes données de santé ne partent pas dans le cloud. Health fait aussi ses analyses IA (bilan, sommeil, plan pour bouger) ; la session Claude Code (consignes : agents/coach) reste sur Claude.', running: 'session',
   },
   {
     id: 'transcripteur', name: 'Transcripteur', role: 'La voix en texte', kind: 'agent', team: 'infra', color: '#38bdf8',
@@ -467,7 +467,7 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'voyagiste', name: 'Voyagiste', role: 'Prépare tes voyages', kind: 'agent', team: 'loisirs', color: '#a855f7',
     look: { hat: { kind: 'chapeau', color: '#d97706' }, glasses: { kind: 'soleil', color: '#111827' }, shirt: { color: '#0e7490', motif: 'uni' }, neck: { kind: 'echarpe', color: '#f59e0b' }, shoes: '#78350f' },
-    llm: 'claude-sonnet', internet: true,
+    llm: 'local', internet: true,
     mission: 'Prépare tes voyages : itinéraire, trains (Interrail), étapes, hébergements à regarder, budget et liste de choses à ne pas oublier. Il ne réserve et ne paie jamais rien : il te prépare tout, c’est toi qui réserves.',
     launch: { cwd: '~/Git/qg-aylabs/agents/voyagiste' },
     reply: { context: [] },
@@ -475,7 +475,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'interrail', access: 'lecture', via: 'fichiers', note: 'l’itinéraire du voyage en cours' },
       { tool: 'searxng', access: 'lecture', via: 'api', note: 'en session' },
     ],
-    today: 'Nouveau : répond de ce qu’il sait, et prépare un vrai voyage en session (recherches web, Interrail planner).', running: 'session',
+    today: 'Répond en local (Ollama) de ce qu’il sait ; un vrai voyage se prépare en session (recherches web, Interrail planner), qui reste sur Claude.', running: 'session',
     with: ['intendant'],
   },
   {
@@ -493,7 +493,7 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'maison', color: '#f48fb1',
     look: { hat: { kind: 'bonnet', color: '#f4f6fb' }, shirt: { color: '#f4f6fb' }, neck: { kind: 'echarpe', color: '#ef4444' }, shoes: '#1f2937' },
-    llm: 'claude-sonnet', internet: false,
+    llm: 'local', internet: false,
     mission: 'Te dit ce qu’on mange, repère les repas pas encore prévus, propose des idées tirées de tes recettes Bonap et modifie le planning quand tu le demandes (inverser, décaler, ajouter un repas).',
     grants: [
       { tool: 'mealie', access: 'ecriture', via: 'api', note: 'lit le planning et les recettes ; déplace, change ou ajoute un repas planifié ; jamais supprimer (jeton de Bonap, sur le Mac)' },
@@ -505,7 +505,7 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => (d.items ?? []).map((r: any) => r.name) },
     ], actions: 'repas' },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : lit ton planning de repas et tes recettes dans Bonap, et le modifie quand tu le demandes (jamais de suppression).',
+    today: 'Tourne en local (Ollama). Répond sur Telegram et dans « Demander » : lit ton planning de repas et tes recettes dans Bonap, et le modifie quand tu le demandes (jamais de suppression).',
     with: ['coach'],
   },
   {
@@ -615,7 +615,7 @@ export const AGENTS: AgentDef[] = [
     id: 'ameliorateur', name: 'Améliorateur', role: 'Tes retours sur l’équipe', kind: 'agent', team: 'projets', color: '#38bdf8',
     look: { glasses: { kind: 'rondes', color: '#0f172a' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#7dd3fc' }, neck: { kind: 'echarpe', color: '#f59e0b' }, shoes: '#1f2937' },
     llm: 'claude-opus', internet: false,
-    mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par la Cheffe de projet. De lui-même, toutes les heures, il relit les nouveaux échanges, repère les freins et te propose des améliorations dans la story « Suggestions d’amélioration » ; chaque soir, récap et analyse de toute la journée.',
+    mission: 'Relit tous tes échanges avec les agents (labo, « Demander », Telegram). Quand une réponse ne te plaît pas, te paraît bizarre, ou que tu aurais préféré autre chose (« j’aurais préféré que… », « pourquoi il a fait ça ? », « fais attention à… »), c’est à lui qu’il faut le dire : il retrouve l’échange, explique ce qui a coincé et fait noter la correction en tâche par la Cheffe de projet. De lui-même, toutes les heures, il relit les nouveaux échanges, repère les freins et te propose des améliorations dans la story « Suggestions d’amélioration » ; chaque soir, récap et analyse de toute la journée. Il surveille aussi comment les agents en IA locale s’en sortent (lenteur, échecs, réponses à côté) et propose d’en repasser un sur Claude s’il galère.',
     grants: [
       { tool: 'qg-aylabs', access: 'lecture', via: 'api', note: 'tous les échanges avec les agents, les 5 derniers en entier' },
       { tool: 'projets', access: 'ecriture', via: 'api', note: 'par la Cheffe de projet : ajoute des tâches au QG ; jamais de suppression' },
@@ -624,13 +624,14 @@ export const AGENTS: AgentDef[] = [
       { label: 'Les échanges d’Aymeric avec les agents : tous ceux du jour, et au moins les 5 derniers en entier (heure de Paris)', url: 'echanges:' },
       { label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' },
       { label: 'Ce qui a changé dans les applis ces 2 derniers jours (commits) : ne propose pas ce qui vient d’être fait', url: 'changements:' },
+      { label: 'Comment les agents en IA locale s’en sortent (7 derniers jours : réponses, échecs, durées, outils en erreur ; jamais le contenu)', url: 'ia-locale:' },
     ], actions: 'projets' },
     running: 'demande',
     schedules: [
       { label: 'Ronde', when: 'toutes les heures de 8 h à 22 h, s’il y a eu des échanges : suggestions dans Projets, un mot sur Telegram s’il en a fait noter' },
       { label: 'Récap du soir', when: 'chaque jour à 22 h sur Telegram : ce qu’il a fait noter, l’analyse de la journée, ses suggestions' },
     ],
-    today: 'Répond sur Telegram, dans « Demander » et dans le labo à tes retours sur les agents ; fait noter les corrections par la Cheffe de projet ; récap et analyse chaque soir à 22 h.',
+    today: 'Répond sur Telegram, dans « Demander » et dans le labo à tes retours sur les agents ; fait noter les corrections par la Cheffe de projet ; récap et analyse chaque soir à 22 h, avec un point sur l’IA locale (qui galère, qui repasser sur Claude).',
     with: ['chef-projet', 'standard', 'developpeur'],
   },
   {

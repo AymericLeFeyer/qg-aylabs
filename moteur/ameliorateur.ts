@@ -99,6 +99,7 @@ export function eveningAsk(noted: Noted[], now = new Date()): string {
   return `Le récap du soir, sans que je le demande.
 1. Ce que tu as fait noter aujourd'hui : ${today.length ? `\n${today.join('\n')}` : 'rien.'}
 2. Ton analyse de TOUS les échanges d'aujourd'hui (dans « Les échanges ») : ce qui a bien marché, puis ce qui a coincé (mauvais agent, réponse à côté ou trop longue, erreur, lenteur, action pas faite, consigne pas suivie), avec à chaque fois l'échange précis et ce qui aurait été mieux.
-3. Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par la Cheffe de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (titre clair, description : le constat, l'exemple, la correction proposée). Pas de doublon avec une tâche déjà ouverte.
+3. L'IA locale (dans « Comment les agents en IA locale s'en sortent », et leurs réponses dans « Les échanges ») : pour chaque agent local, en une ligne, s'il s'en sort ou s'il galère (lent, échecs, outils en erreur, réponses vides, à côté ou fausses). S'il galère vraiment et de façon répétée, propose de le repasser sur Claude (lequel, pourquoi, avec l'exemple) ; un seul mauvais jour ne suffit pas.
+4. Pour chaque amélioration qui vaut vraiment le coup, fais noter UNE tâche par la Cheffe de projet dans la story « Suggestions d'amélioration » du projet QG AyLabs (titre clair, description : le constat, l'exemple, la correction proposée). Pas de doublon avec une tâche déjà ouverte.
 S'il n'y a eu aucun échange aujourd'hui, dis-le en une ligne et ne fais rien noter.`;
 }

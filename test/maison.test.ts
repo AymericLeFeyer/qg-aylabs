@@ -160,3 +160,21 @@ test('IA locale : longFetch lit la réponse d’Ollama par node:http (sans le d�
     assert.deepEqual(await res.json(), { echo: { a: 1 }, method: 'POST' });
   } finally { srv.close(); }
 });
+
+test('IA locale : bilan par agent pour l’Améliorateur (sans contenu), le plus sollicité d’abord', async () => {
+  const { localRunsBrief } = await import('../moteur/maison.ts');
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  const runs = [
+    { at: at(1), agent: 'cuisinier', ms: 40_000, ok: true, calls: 0, failed: 0, writes: 0, chars: 300 },
+    { at: at(2), agent: 'domoticien', ms: 90_000, ok: true, calls: 3, failed: 1, writes: 0, chars: 20 },
+    { at: at(3), agent: 'domoticien', ms: 420_000, ok: false, calls: 6, failed: 2, writes: 0, chars: 0, error: 'l’IA locale n’a pas fini à temps' },
+    { at: at(30 * 24), agent: 'coach', ms: 1000, ok: true, calls: 0, failed: 0, writes: 0, chars: 100 },
+  ];
+  const b = localRunsBrief(runs, new Map([['domoticien', 'Domoticien'], ['cuisinier', 'Cuisinier']]), now);
+  assert.ok(b.indexOf('Domoticien') < b.indexOf('Cuisinier'));
+  assert.match(b, /Domoticien : 2 réponses, 1 échec, durée médiane 90 s \(max 90 s\), 9 appels d'outils dont 3 en erreur, 1 réponse presque vide/);
+  assert.match(b, /erreurs : l’IA locale n’a pas fini à temps/);
+  assert.doesNotMatch(b, /coach/);
+  assert.match(localRunsBrief([], new Map(), now), /Aucune réponse/);
+});

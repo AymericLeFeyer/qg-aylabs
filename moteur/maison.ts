@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { connectMcp, type McpClient } from './mcp-http.ts';
-import { localAgent, localReady, type LocalCall } from './ollama.ts';
+import { LOCAL_MODEL, localAgent, localReady, type LocalCall } from './ollama.ts';
 
 export const RICK = 'domoticien';
 
@@ -44,17 +44,58 @@ export function thinkLocal(o: { agent: string; system: string; prompt: string; m
 }
 
 async function thinkLocalNow(o: Parameters<typeof thinkLocal>[0]): Promise<{ text: string; cost: number; writes: number }> {
-  const missing = await localReady();
-  if (missing) throw new Error(missing);
-  const mcp = o.mcp ? await openMcp(o.mcp.server) : null;
-  let writes = 0;
+  const start = Date.now();
+  let writes = 0, calls = 0, failed = 0;
+  const run = (r: Partial<LocalRun>) => logRun({ at: new Date(start).toISOString(), agent: o.agent, ms: Date.now() - start, ok: false, calls, failed, writes, chars: 0, ...r });
   try {
-    const r = await localAgent({
-      system: o.system, prompt: o.prompt, mcp, allow: o.mcp?.tools, params: o.mcp?.params, readOnly: o.readOnly, maxSteps: o.maxSteps, timeoutMs: o.timeoutMs, schema: o.schema,
-      onCall: (c) => { if (c.write) writes++; journal(o.agent, c); },
-    });
-    return { text: r.text, cost: 0, writes };
-  } finally { await mcp?.close(); }
+    const missing = await localReady();
+    if (missing) throw new Error(missing);
+    const mcp = o.mcp ? await openMcp(o.mcp.server) : null;
+    try {
+      const r = await localAgent({
+        system: o.system, prompt: o.prompt, mcp, allow: o.mcp?.tools, params: o.mcp?.params, readOnly: o.readOnly, maxSteps: o.maxSteps, timeoutMs: o.timeoutMs, schema: o.schema,
+        onCall: (c) => { calls++; if (!c.ok) failed++; if (c.write) writes++; journal(o.agent, c); },
+      });
+      run({ ok: true, chars: r.text.length });
+      return { text: r.text, cost: 0, writes };
+    } finally { await mcp?.close(); }
+  } catch (e) {
+    run({ error: (e as Error).message.slice(0, 200) });
+    throw e;
+  }
+}
+
+// --- Comment s'en sort l'IA locale : une ligne par réponse (durée, outils, échec), jamais le contenu. Lu par l'Améliorateur.
+export interface LocalRun { at: string; agent: string; ms: number; ok: boolean; calls: number; failed: number; writes: number; chars: number; error?: string }
+export const RUNS = path.join(os.homedir(), 'Library/Logs/qg-aylabs-local-runs.jsonl');
+function logRun(r: LocalRun) { if (r.agent === 'essai') return; try { fs.appendFileSync(RUNS, JSON.stringify(r) + '\n'); } catch { /* journal facultatif */ } }
+
+export function readRuns(file = RUNS): LocalRun[] {
+  try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l) as LocalRun]; } catch { return []; } }); } catch { return []; }
+}
+
+/** Le bilan de l'IA locale par agent, sur `days` jours : nombre, échecs, durées, outils en erreur, dernières erreurs. */
+export function localRunsBrief(runs: LocalRun[], names: Map<string, string>, now = Date.now(), days = 7): string {
+  const since = now - days * 86_400_000;
+  const recent = runs.filter((r) => Date.parse(r.at) >= since);
+  if (!recent.length) return `Aucune réponse en IA locale ces ${days} derniers jours.`;
+  const by = new Map<string, LocalRun[]>();
+  for (const r of recent) by.set(r.agent, [...(by.get(r.agent) ?? []), r]);
+  const s = (ms: number) => `${Math.round(ms / 1000)} s`;
+  const lines = [...by.entries()].sort((a, b) => b[1].length - a[1].length).map(([agent, rs]) => {
+    const ok = rs.filter((r) => r.ok), ko = rs.filter((r) => !r.ok);
+    const ms = ok.map((r) => r.ms).sort((a, b) => a - b);
+    const med = ms.length ? ms[Math.floor(ms.length / 2)]! : 0, max = ms.length ? ms[ms.length - 1]! : 0;
+    const calls = rs.reduce((n, r) => n + r.calls, 0), failed = rs.reduce((n, r) => n + r.failed, 0);
+    const empty = ok.filter((r) => r.chars < 40).length;
+    const errs = [...new Set(ko.map((r) => r.error ?? 'échec'))].slice(-3);
+    return `- ${names.get(agent) ?? agent} : ${rs.length} réponse${rs.length > 1 ? 's' : ''}, ${ko.length} échec${ko.length > 1 ? 's' : ''}` +
+      (ms.length ? `, durée médiane ${s(med)} (max ${s(max)})` : '') +
+      (calls ? `, ${calls} appel${calls > 1 ? 's' : ''} d'outils dont ${failed} en erreur` : '') +
+      (empty ? `, ${empty} réponse${empty > 1 ? 's' : ''} presque vide${empty > 1 ? 's' : ''}` : '') +
+      (errs.length ? `\n  erreurs : ${errs.join(' | ')}` : '');
+  });
+  return `IA locale (Ollama, ${LOCAL_MODEL}) sur ${days} jours, une demande à la fois :\n${lines.join('\n')}`;
 }
 
 /** Ce que l'agent local sait de ses outils (ajouté à sa consigne). */

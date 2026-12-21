@@ -302,6 +302,11 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (`brief`, Haiku) ne voit que leur réponse finale.
 - Pastilles : un LLM `where: 'local'` s'affiche « Local · qwen3 », « Local · Whisper », « Local · Piper » (Whisper et Piper sont
   des IA locales, pas des modèles de langage).
+- **Coach, Cuisinier, Voyagiste en local aussi** (21/12) : leurs réponses directes ; les sessions Claude Code du Coach et du
+  Voyagiste restent sur Claude (recherches web, contexte complet).
+- **L'Améliorateur surveille l'IA locale** : chaque réponse locale ajoute une ligne à `~/Library/Logs/qg-aylabs-local-runs.jsonl`
+  (agent, durée, échec, appels d'outils en erreur, longueur ; jamais le contenu). Contexte `ia-locale:` (`localRunsBrief`,
+  7 jours) ; son récap du soir dit qui galère et propose de repasser un agent sur Claude (jamais le Domoticien).
 - **La boîte mail de Creator Studio = la Secrétaire** (21/12) : `POST /api/agent/secretaire {system, prompt, schema?, label?}`
   (clé `AGENT_TOKEN` de la stack, = `QG_AGENT_TOKEN` de Creator Studio, qui appelle `http://192.168.68.87:3280`) → travail
   `local` du moteur (`forApp`, seulement les agents de `POUR_APPLI`) : ses consignes + celles de l'appli, Ollama, `schema` →

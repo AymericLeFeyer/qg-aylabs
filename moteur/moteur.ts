@@ -51,7 +51,7 @@ import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
 import { startRelance } from './relance.ts';
-import { Indisponible, LOCAL_TOOLS_RULES, RICK, startRonde, thinkLocal } from './maison.ts';
+import { Indisponible, LOCAL_TOOLS_RULES, RICK, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { PROJETS_RULES, WANTS_TASKS, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, tasksNamedElsewhere, type ProjetItem, type Report } from './projets.ts';
@@ -299,6 +299,7 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
       return { c, body: qui.length > 1 ? parts.join('\n\n') : await etatDe(agent.id), tasks: '' };
     }
     if (c.url === 'changements:') return { c, body: recentChanges(GIT), tasks: '' };
+    if (c.url === 'ia-locale:') return { c, body: localRunsBrief(readRuns(), new Map(AGENTS.map((a) => [a.id, NAMES.get(a.id) ?? a.name]))), tasks: '' };
     if (c.url === 'news:') return { c, body: await lastEditions(7), tasks: '' };
     if (c.url === 'homelab:') { const b = JSON.stringify(await homelabReport()); return { c, body: b, tasks: b }; }
     if (c.url === 'compta:') return { c, body: await comptaBrief(Date.now(), MONEY_SHA), tasks: '' };
