@@ -414,10 +414,10 @@ export const AGENTS: AgentDef[] = [
     look: { hat: { kind: 'casquette', color: '#ef4444' }, shirt: { color: '#ef4444', motif: 'coeur', motifColor: '#f4f6fb' }, neck: { kind: 'collier', color: '#d1d5db' }, shoes: '#f4f6fb' },
     llm: 'local', internet: false,
     mission: 'Lit toutes tes données de santé (bague, sorties, sommeil, alimentation, poids) et te conseille : entraînement, récupération, objectifs.',
-    launch: { cwd: '~/Git/qg-aylabs/agents/coach' },
+    // plus de session Claude Code : elle enverrait tes données de santé au cloud (décision du 2026-12-21)
     reply: { context: [{ label: 'Health, 30 derniers jours', url: 'https://health.lefeyer.fr/api/ai/context?days=30' }] },
     grants: [{ tool: 'health', access: 'lecture', via: 'api', note: 'toutes tes données (/api/ai/context) ; lecture seule' }],
-    today: 'Répond en local (Ollama) sur Telegram et dans « Demander » : tes données de santé ne partent pas dans le cloud. Health fait aussi ses analyses IA (bilan, sommeil, plan pour bouger) ; la session Claude Code (consignes : agents/coach) reste sur Claude.', running: 'session',
+    today: 'Tourne uniquement en local (Ollama) : sur Telegram et dans « Demander », il lit Health sur 30 jours et te conseille ; tes données de santé ne partent jamais dans le cloud (plus de session Claude Code). Health fait aussi ses propres analyses IA.', running: 'demande',
   },
   {
     id: 'transcripteur', name: 'Transcripteur', role: 'La voix en texte', kind: 'agent', team: 'infra', color: '#38bdf8',

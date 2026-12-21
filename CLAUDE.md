@@ -43,7 +43,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - **La voix** : même dictée que le brainstorming de Creator Studio (`web/src/lib/useVoiceRecorder.ts`, copie) : Espace pour parler, Espace pour envoyer, Échap pour annuler ; morceaux coupés aux pauses, transcrits par Whisper sur le Mac via le moteur (`POST /api/transcribe` → travail `transcribe` → whisper.cpp :8000). L'audio ne sort pas de la maison.
 - **Le moteur** (`moteur/moteur.ts`, launchd `fr.aylabs.qg-moteur`, `moteur/install.sh`, carte dans Mac admin) se connecte au QG (`GET /api/moteur/connect`, SSE) : jamais le QG vers le Mac. Clé `MOTEUR_TOKEN` (≥ 24 caractères) dans `.env` (non versionné) et dans l'env de la stack. Le moteur ne prend du QG que l'id de l'agent : le dossier vient de l'annuaire.
 - Depuis le Mac, le QG n'est joignable que par son domaine Pangolin : la ressource `qg.lefeyer.fr` doit laisser passer `/api/moteur/*` sans la connexion Pangolin (la clé protège).
-- Consignes des agents qui n'ont pas de dépôt à eux : `agents/<id>/CLAUDE.md` (Coach, Chef maison, le Domoticien). Le Domoticien (`domoticien`, la domotique) tourne sur l'IA locale (voir « Le Domoticien et l'IA locale ») ; le Chef maison coordonne et ne touche plus à Home Assistant.
+- Consignes des agents qui n'ont pas de dépôt à eux : `agents/<id>/CLAUDE.md` (Coach, Chef maison, le Domoticien…). Le Domoticien (`domoticien`, la domotique) tourne sur l'IA locale (voir « Le Domoticien et l'IA locale ») ; le Chef maison coordonne et ne touche plus à Home Assistant.
 - Rôles proposés (pas encore branchés) : listés dans `PROPOSES` du test ; ils dorment dans le labo et le Standardiste ne les propose qu'en dernier recours.
 
 ## Telegram et réponses directes
@@ -302,8 +302,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (`brief`, Haiku) ne voit que leur réponse finale.
 - Pastilles : un LLM `where: 'local'` s'affiche « Local · qwen3 », « Local · Whisper », « Local · Piper » (Whisper et Piper sont
   des IA locales, pas des modèles de langage).
-- **Coach, Cuisinier, Voyagiste en local aussi** (21/12) : leurs réponses directes ; les sessions Claude Code du Coach et du
-  Voyagiste restent sur Claude (recherches web, contexte complet).
+- **Coach, Cuisinier, Voyagiste en local aussi** (21/12) : leurs réponses directes. Le Coach n'a plus de session Claude Code
+  (elle enverrait Health au cloud, « À la demande ») ; celle du Voyagiste reste sur Claude (recherches web).
 - **L'Améliorateur surveille l'IA locale** : chaque réponse locale ajoute une ligne à `~/Library/Logs/qg-aylabs-local-runs.jsonl`
   (agent, durée, échec, appels d'outils en erreur, longueur ; jamais le contenu). Contexte `ia-locale:` (`localRunsBrief`,
   7 jours) ; son récap du soir dit qui galère et propose de repasser un agent sur Claude (jamais le Domoticien).
