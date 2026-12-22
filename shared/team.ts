@@ -82,6 +82,7 @@ export const TOOLS: Tool[] = [
   { id: 'todo', name: 'Todo', what: 'tâches du quotidien et de la chaîne (API REST par tags)', where: 'homelab', probe: { host: 'homelab', port: 3333 }, repo: 'todo', mcp: 'non' },
   { id: 'awtrix', name: 'AWTRIX Manager', what: 'afficheurs AWTRIX par MQTT', where: 'homelab', probe: { host: 'homelab', port: 4444 }, repo: 'awtrix-manager', mcp: 'non' },
   { id: 'nfc', name: 'NFC Manager', what: 'puces NFC qui déclenchent des actions', where: 'homelab', probe: { host: 'homelab', port: 3240 }, repo: 'nfc-manager', mcp: 'non' },
+  { id: 'watched', name: 'Watched', what: 'journal de films : notes /10, visionnages (Plex), sagas, tier lists, export Letterboxd', where: 'homelab', probe: { host: 'homelab', port: 3320 }, url: 'https://watched.lefeyer.fr', repo: 'watched', mcp: 'non' },
   { id: 'dofus-kamas', name: 'Dofus Kamas', what: 'farm, brisage, hôtel des ventes', where: 'homelab', probe: { host: 'homelab', port: 3270 }, repo: 'dofus-farm', mcp: 'non' },
   // Mac mini (services natifs, logiciels, fichiers)
   { id: 'mac-admin', name: 'Mac admin', what: 'services natifs du Mac (launchd)', where: 'mac', probe: { host: 'mac', port: 8090 }, repo: 'mac-admin', mcp: 'non' },
@@ -99,7 +100,7 @@ export const TOOLS: Tool[] = [
   // ailleurs
   { id: 'home-assistant', name: 'Home Assistant', what: 'la maison (uniquement par ha-mcp ; la sonde ouvre seulement le port de ha-mcp, sans rien lire)', where: 'ailleurs', probe: { host: 'ha', port: 9583 }, mcp: 'oui' },
   { id: 'mealie', name: 'Mealie / Bonap', what: 'recettes, planning des repas, courses', where: 'ailleurs', repo: 'bonap', mcp: 'prevu' },
-  { id: 'plex', name: 'Plex', what: 'films et séries de la maison (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
+  { id: 'plex', name: 'Plex', what: 'films et séries de la maison (LXC 120, 192.168.68.86 ; webhook vers Watched)', where: 'ailleurs', mcp: 'non' },
   { id: 'radarr', name: 'Radarr', what: 'films à venir et téléchargements (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
   { id: 'sonarr', name: 'Sonarr', what: 'séries, épisodes à venir et téléchargements (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
   { id: 'proxmox', name: 'Proxmox', what: 'hyperviseur du homelab : nœud, VM, LXC, stockage (token en lecture seule, docs/proxmox.md)', where: 'ailleurs', mcp: 'non' },
@@ -482,13 +483,15 @@ export const AGENTS: AgentDef[] = [
     id: 'videothecaire', name: 'Vidéothécaire', role: 'Plex, films et séries', kind: 'agent', team: 'loisirs', color: '#e5a00d',
     look: { glasses: { kind: 'soleil', color: '#111827' }, shirt: { color: '#111827', motif: 'rayures', motifColor: '#e5a00d' }, shoes: '#e5a00d' },
     llm: 'claude-haiku', internet: true,
-    mission: 'Suit les sorties (Radarr, Sonarr), ajoute un film ou une série quand tu le demandes, te dit ce qui est prêt à regarder et ce qui bloque au téléchargement.',
+    mission: 'Quand tu finis un film sur Plex, te demande ta note sur 10 dans Telegram (Loisirs) et la range dans Watched. Plus tard : les sorties (Radarr, Sonarr).',
     grants: [
-      { tool: 'plex', access: 'lecture', via: 'a-faire', note: 'API Plex : bibliothèque, à regarder' },
+      { tool: 'watched', access: 'ecriture', via: 'api', note: 'Watched prévient le QG à chaque film fini (webhook Plex) ; la note choisie sur Telegram repart vers Watched par le QG' },
+      { tool: 'plex', access: 'lecture', via: 'api', note: 'webhook media.scrobble de Plex vers Watched (pas d’accès direct à l’API Plex)' },
       { tool: 'radarr', access: 'ecriture', via: 'a-faire', note: 'API Radarr : ajouter, file d’attente' },
       { tool: 'sonarr', access: 'ecriture', via: 'a-faire', note: 'API Sonarr : ajouter, épisodes à venir' },
     ],
-    today: 'Proposé : il faut d’abord savoir où tournent Plex et les *arr, puis leurs clés API.',
+    today: 'Demande la note de chaque film fini sur Plex (boutons 1 à 10 dans Loisirs), sans IA : c’est le moteur qui envoie le message. Radarr et Sonarr restent à brancher.',
+    running: 'autonome',
   },
   {
     id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'maison', color: '#f48fb1',

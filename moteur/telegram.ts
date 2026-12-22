@@ -30,11 +30,13 @@ export interface TelegramDeps {
   brief?: (text: string) => Promise<string>;
   /** la photo du groupe (PNG), posée une fois */
   photo?: string;
+  /** Range la note d'un film dans Watched (par le QG) : 1 à 10, ou « à revoir » ; rend le titre du film. */
+  noter?: (workId: string, note: number | 'a_revoir') => Promise<{ title: string }>;
   log: (msg: string) => void;
 }
 
 interface TgUser { id: number; username?: string; first_name?: string }
-interface TgMessage { message_id: number; chat: { id: number; type?: string; is_forum?: boolean; title?: string }; message_thread_id?: number; is_topic_message?: boolean; reply_to_message?: TgMessage; forum_topic_created?: { name: string }; forum_topic_edited?: { name?: string }; from?: TgUser; text?: string; voice?: { file_id: string; mime_type?: string; duration: number }; audio?: { file_id: string; mime_type?: string } }
+interface TgMessage { message_id: number; caption?: string; photo?: unknown[]; chat: { id: number; type?: string; is_forum?: boolean; title?: string }; message_thread_id?: number; is_topic_message?: boolean; reply_to_message?: TgMessage; forum_topic_created?: { name: string }; forum_topic_edited?: { name?: string }; from?: TgUser; text?: string; voice?: { file_id: string; mime_type?: string; duration: number }; audio?: { file_id: string; mime_type?: string } }
 interface TgCallback { id: string; from: TgUser; data?: string; message?: TgMessage }
 interface TgUpdate { update_id: number; message?: TgMessage; callback_query?: TgCallback }
 
@@ -96,6 +98,21 @@ export function keepFailed(list: Failed[], f: Failed, now = Date.now()): Failed[
 export function toRecall(list: Failed[], now = Date.now(), hours = 6): Failed[] {
   return list.filter((x) => !x.recalled && now - Date.parse(x.at) < hours * 3600_000);
 }
+/** Un film fini sur Plex : ce que Watched envoie au Vidéothécaire. */
+export interface FilmVu { workId: string; title: string; year: number | null; rating: number | null; poster: string | null; viewings: number }
+/** Les boutons de note d'un film : 1 à 10 sur deux lignes, et « à revoir » quand le souvenir est trop flou. */
+export const noteButtons = (workId: string) => ({ inline_keyboard: [
+  [1, 2, 3, 4, 5].map((n) => ({ text: String(n), callback_data: `n:${workId}:${n}` })),
+  [6, 7, 8, 9, 10].map((n) => ({ text: String(n), callback_data: `n:${workId}:${n}` })),
+  [{ text: 'Pas en état de noter : à revoir', callback_data: `n:${workId}:r` }],
+] });
+/** Le texte du message : le film, et la note d'avant quand c'est un revisionnage. */
+export const filmVuText = (f: FilmVu) => `🎬 Tu viens de finir <b>${esc(f.title)}</b>${f.year ? ` (${f.year})` : ''}.\n`
+  + (f.rating !== null ? `Ta note d'avant : ${f.rating}/10. Elle tient toujours ?` : 'Ta note sur 10 ?');
+/** Ce que devient le message une fois noté. */
+export const filmNoteText = (title: string, note: number | 'a_revoir') =>
+  note === 'a_revoir' ? `🎬 <b>${esc(title)}</b> : à revoir, noté plus tard.` : `🎬 <b>${esc(title)}</b> : ${note}/10 ✓`;
+
 const retryButton = (id: string) => ({ reply_markup: { inline_keyboard: [[{ text: 'Relancer', callback_data: `x:${id}` }]] } });
 
 /** Le groupe Telegram du QG (forum à sujets) : un sujet par domaine, où parle son chef. */
@@ -394,11 +411,30 @@ export function startTelegram(d: TelegramDeps) {
     writeFailed(list.map((x) => (due.includes(x) ? { ...x, recalled: true } : x)));
   }
 
+  /** Une note choisie sous un film : rangée dans Watched, puis le message garde la note et perd ses boutons. */
+  async function note(c: TgCallback, workId: string, n: number | 'a_revoir', api: Api) {
+    if (!d.noter) { await api('answerCallbackQuery', { callback_query_id: c.id, text: 'Watched n’est pas branché.' }).catch(() => {}); return; }
+    try {
+      const { title } = await d.noter(workId, n);
+      await api('answerCallbackQuery', { callback_query_id: c.id, text: n === 'a_revoir' ? 'À revoir' : `${n}/10 rangé dans Watched` }).catch(() => {});
+      if (c.message) {
+        const where = { chat_id: c.message.chat.id, message_id: c.message.message_id, parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } };
+        const text = filmNoteText(title, n);
+        await (c.message.photo ? api('editMessageCaption', { ...where, caption: text }) : api('editMessageText', { ...where, text })).catch(() => {});
+      }
+    } catch (e) {
+      // les boutons restent : on peut recliquer quand Watched répond de nouveau
+      await api('answerCallbackQuery', { callback_query_id: c.id, text: `Pas rangé : ${(e as Error).message}`.slice(0, 190), show_alert: true }).catch(() => {});
+    }
+  }
+
   async function onCallback(c: TgCallback, own: Api = api) {
     const api = own;
     if (!mine(c.from)) return;
     const x = /^x:([a-z0-9]{1,12})$/.exec(c.data ?? '');
     if (x) { await retry(c, x[1]!, own); return; }
+    const n = /^n:([\w-]{1,40}):(10|[1-9]|r)$/.exec(c.data ?? '');
+    if (n) { await note(c, n[1]!, n[2] === 'r' ? 'a_revoir' : Number(n[2]), own); return; }
     const m = /^s:([\w-]{1,40}):([\w-]{1,40})$/.exec(c.data ?? '');
     if (!m) return;
     const [, askId, agent] = m;
@@ -532,6 +568,19 @@ export function startTelegram(d: TelegramDeps) {
       for (const [i, part] of chunks(w.key === 'prive' ? signe(brief, nameOf(from)) : brief).entries()) await send((i === 0 ? head : '') + md(part), {}, w);
       // une alerte fait partie de la conversation de son sujet : « répare-le » juste après sait de quoi on parle
       if (from) keep('(message spontané)', text, from, w);
+      return { sent: true };
+    },
+    /** Un film fini sur Plex : le Vidéothécaire demande la note dans son sujet, sans résumé (les boutons font tout). */
+    filmVu: async (f: FilmVu, from = 'videothecaire') => {
+      if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');
+      const w = whereFor(domainOf(d.teams ?? [], from) ?? 'general');
+      const text = by(w, from) + filmVuText(f);
+      const markup = { reply_markup: noteButtons(f.workId) };
+      if (f.poster) {
+        try { await apiFor(w)('sendPhoto', { ...at(w), photo: f.poster, caption: text, parse_mode: 'HTML', ...markup }); return { sent: true }; }
+        catch { /* affiche refusée par Telegram : le texte seul */ }
+      }
+      await send(text, markup, w);
       return { sent: true };
     },
   };

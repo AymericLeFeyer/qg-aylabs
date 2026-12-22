@@ -26,7 +26,7 @@ import { METEO_SYSTEM, jourFrom, makePodcast, parseMeteo, type CastInfo, type Fe
 import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
-import { startTelegram } from './telegram.ts';
+import { startTelegram, type FilmVu } from './telegram.ts';
 import { VEILLE_SYSTEM, budgetVideos, costEach, decide, mcpConfig, readJournal, runNote, runVeille, veilleArgs, veillePrompt, type Trigger, type VideoPlan } from './veille-video.ts';
 import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, news, commitsSince, daysBefore, deepAsk, MAISON_BILAN, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
@@ -538,6 +538,8 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       // un bot par domaine, si son jeton est dans .env (TELEGRAM_BOT_VIDEO, TELEGRAM_BOT_TECH…) : le chef y parle sous son nom
       voices: Object.fromEntries(TEAMS.flatMap((key) => { const v = process.env[`TELEGRAM_BOT_${VOICE_ENV[key]}`]?.trim(); return v ? [[key, v]] : []; })),
       photo: path.join(ROOT, 'moteur/assets/groupe.png'),
+      // la note d'un film repart vers Watched par le QG (le Mac n'atteint pas le homelab en direct)
+      noter: (workId, note) => qg<{ title: string }>('/api/moteur/watched/note', { workId, note }),
       log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
     })
   : null;
@@ -942,6 +944,11 @@ if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(
   { compta: { state: path.join(CACHE, 'compta-acces.txt'), notify: (t) => telegram.notify(t, 'comptable') } });
 // la ronde du Domoticien (en local, sans IA : un modèle Jinja lu par ha-mcp) : hors ligne et batteries faibles, toutes les 30 min
 if (telegram && process.env.RICK_RONDE !== 'off') startRonde({ cache: CACHE, notify: (t) => telegram.notify(t, RICK), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+/** Watched : un film vient d'être fini sur Plex → le Vidéothécaire demande la note. */
+async function filmVu(f: FilmVu) {
+  if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
+  return telegram.filmVu(f, 'videothecaire');
+}
 async function notify({ text }: { text: string }) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
   return telegram.notify(String(text));
@@ -1232,7 +1239,7 @@ async function handleJob({ id, type, payload }: { id: string; type: string; payl
   const actif = (type === 'reply' || type === 'local') && payload?.agent ? track({ agent: payload.agent, text: payload.text ?? payload.label, step: REPOND }) : null;
   let body: unknown;
   try {
-    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p: { model: string; system: string; prompt: string; agent?: string }) => think({ ...p, agent: p.agent ?? 'standard' }), launch, transcribe, reply, notify, develop: startDevelop, local: forApp };
+    const run: Record<string, (p: never) => Promise<unknown>> = { think: (p: { model: string; system: string; prompt: string; agent?: string }) => think({ ...p, agent: p.agent ?? 'standard' }), launch, transcribe, reply, notify, develop: startDevelop, local: forApp, film_vu: filmVu };
     const data = run[type] ? await run[type]!(payload as never) : null;
     if (data === null) throw new Error(`Travail inconnu : ${type}`);
     body = { ok: true, data };

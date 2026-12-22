@@ -73,7 +73,7 @@ test('état : ce qui tourne l’emporte, sinon un branchement à faire rend l’
 });
 
 // Seuls les rôles qu'Aymeric a demandés peuvent exister avant d'être branchés.
-const PROPOSES = ['interprete', 'videothecaire'];
+const PROPOSES = ['interprete'];
 test('l’équipe ne compte que des agents qui existent vraiment (sauf les rôles demandés par Aymeric)', () => {
   for (const a of AGENTS) assert.ok(a.running || PROPOSES.includes(a.id), a.id);
 });

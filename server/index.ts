@@ -12,6 +12,7 @@ import './video.ts';
 import './chiffres.ts';
 import { moteurRoute } from './asks.ts';
 import { appAuthorized, attach, authorized, call, settle } from './moteur.ts';
+import { filmVu } from './watched.ts';
 
 const STATIC = path.resolve(process.env.STATIC_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 
@@ -73,6 +74,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
     throw notFound();
   }
 
+
+  // Watched : un film fini sur Plex → le Vidéothécaire demande la note sur Telegram (le moteur envoie les boutons)
+  if (url.pathname === '/api/agent/videothecaire/vu' && method === 'POST') {
+    if (!appAuthorized(req)) throw new HttpError(401, 'Clé refusée');
+    return send(200, await call('film_vu', filmVu(await readBody(req)), 60_000));
+  }
 
   // une appli de la maison confie une tâche à son agent (la boîte mail de Creator Studio → la Secrétaire, en local)
   const app = /^\/api\/agent\/([\w-]{1,40})$/.exec(url.pathname);

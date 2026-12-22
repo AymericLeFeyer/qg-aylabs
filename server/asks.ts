@@ -1,6 +1,7 @@
 // Le Standardiste : une demande (page « Demander » ou Telegram) part au moteur du Mac, qui la fait lire
 // à Claude Haiku avec l'annuaire ; puis Aymeric choisit : réponse directe, session, ou page de l'appli.
 // Choisir un autre agent que le sien corrige le Standardiste (exemples des demandes suivantes).
+import { noteWatched } from './watched.ts';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { route, fields, notFound, bad } from './http.ts';
@@ -324,6 +325,7 @@ export async function moteurRoute(method: string, pathname: string, body: Record
     return { ok: true };
   }
   if (method === 'POST' && pathname === '/api/moteur/salaires') return recevoir(body);
+  if (method === 'POST' && pathname === '/api/moteur/watched/note') return noteWatched(body);
   if (method === 'POST' && pathname === '/api/moteur/chantiers') {
     const C = z.object({ dossier: z.string().max(300), depot: z.string().max(120), session: z.string().max(64), depuis: z.number().min(0).max(86400), quoi: z.string().max(200) });
     const { list } = fields({ list: z.array(C).max(30) }, body);

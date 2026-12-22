@@ -22,6 +22,8 @@ export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(here, '..
 export const MOTEUR_TOKEN = process.env.MOTEUR_TOKEN || '';
 /** Clé des applis de la maison (Creator Studio → la Secrétaire), au moins 24 caractères ; vide : refusées. */
 export const AGENT_TOKEN = process.env.AGENT_TOKEN || '';
+/** Watched (journal de films), joint en réseau local : le Vidéothécaire y range les notes choisies sur Telegram. */
+export const WATCHED_URL = (process.env.WATCHED_URL || 'http://192.168.68.87:3320').replace(/\/$/, '');
 /** Pas de sondage des outils (tests). */
 export const NO_PROBES = process.env.NO_PROBES === '1';
 /** Adresses des machines sondées : le homelab, le Mac mini, le NAS, Home Assistant. */

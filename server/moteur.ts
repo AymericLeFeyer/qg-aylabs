@@ -45,7 +45,7 @@ export function attach(req: IncomingMessage, res: ServerResponse): void {
 }
 
 /** Confie un travail au moteur et attend son résultat. */
-export function call<T>(type: 'think' | 'launch' | 'transcribe' | 'reply' | 'notify' | 'develop' | 'local', payload: unknown, ms = 90_000): Promise<T> {
+export function call<T>(type: 'think' | 'launch' | 'transcribe' | 'reply' | 'notify' | 'develop' | 'local' | 'film_vu', payload: unknown, ms = 90_000): Promise<T> {
   if (!conn) return Promise.reject(new HttpError(503, 'Le moteur du Mac n’est pas connecté.'));
   const id = crypto.randomUUID();
   const job = JSON.stringify({ id, type, payload });

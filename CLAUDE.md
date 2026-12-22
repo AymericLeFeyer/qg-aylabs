@@ -71,7 +71,11 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   `PROXMOX_FINGERPRINT` dans le `.env` du Mac), éteint tant qu'il manque. La ronde du Veilleur y ajoute nœud, VM/LXC
   arrêtées (sauf `PROXMOX_IGNORE`), stockage et RAM/disque à 90 % ; contexte spécial `proxmox:` quand on lui parle.
   Le Mécano lit `proxmox-detail:` (en plus : snapshots de chaque VM/LXC, tâches Proxmox en échec), sans aucune action.
-- Encore proposés : Vidéothécaire (Plex/Radarr/Sonarr introuvables sur le homelab) et Interprète (pas de synthèse vocale installée).
+- Vidéothécaire (Loisirs, sans IA) : Plex (LXC 120, 192.168.68.86) prévient Watched (webhook `media.scrobble`), Watched appelle
+  `POST /api/agent/videothecaire/vu` (AGENT_TOKEN) → travail `film_vu` → le moteur envoie l'affiche et les boutons 1–10 / « à revoir »
+  (`n:<workId>:<note>`) dans Loisirs ; le clic repart par `POST /api/moteur/watched/note` → le QG fait le PATCH vers Watched
+  (`WATCHED_URL`, réseau local : le Mac n'atteint pas le homelab en direct). Radarr/Sonarr : pas encore branchés (`server/watched.ts`).
+- Encore proposé : Interprète (pas de synthèse vocale installée).
 
 ## Conversation, modifications, Mécano
 - Telegram garde les 3 derniers échanges (oubliés après 12 h de silence, `/nouveau` pour repartir de zéro), dans
