@@ -217,3 +217,10 @@ test('Domoticien sur Claude : seul ha-mcp, sa liste plus le guide, jamais suppri
   assert.deepEqual(args.slice(0, 3), ['--mcp-config', '/c/mcp.json', '--strict-mcp-config']);
   assert.ok(args[args.indexOf('--disallowedTools') + 1]!.split(',').includes('Bash'));
 });
+
+test('jsonOnly : le JSON d’une réponse de Claude, sans ```json ni phrase autour', async () => {
+  const { jsonOnly } = await import('../moteur/ollama.ts');
+  assert.equal(jsonOnly('```json\n{"a":1}\n```'), '{"a":1}');
+  assert.equal(jsonOnly('Voici : {"a":[1,2]} voilà'), '{"a":[1,2]}');
+  assert.equal(jsonOnly('[1]'), '[1]');
+});

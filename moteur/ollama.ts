@@ -108,6 +108,15 @@ function firstLines(d: string, max: number): string {
   return (end > max / 3 ? cut.slice(0, end + 1) : cut).trim();
 }
 
+/** Le JSON seul d'une réponse de Claude : sans ```json autour ni phrase avant ou après. */
+export function jsonOnly(s: string): string {
+  const t = s.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+  const a = t.search(/[[{]/);
+  if (a < 0) return t;
+  const end = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+  return end > a ? t.slice(a, end + 1) : t;
+}
+
 /** Retire la réflexion du modèle (`<think>…</think>` de qwen3) de sa réponse. */
 export const withoutThinking = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 

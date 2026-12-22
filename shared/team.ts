@@ -259,13 +259,14 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'secretaire', name: 'Secrétaire', role: 'Mails des marques', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'carrees', color: '#7c2d12' }, shirt: { color: '#0f766e' }, neck: { kind: 'collier', color: '#facc15' }, shoes: '#111827', ring: '#e5e7eb' },
-    llm: 'local', internet: false,
+    // sur Claude depuis le 2026-12-22 (choix d'Aymeric : l'IA locale peinait) ; avant, tout en local
+    llm: 'claude-sonnet', internet: false,
     mission: 'Résume les échanges, vérifie les dates, tient la note « Échanges » de la vidéo et prépare brouillons, relances et traductions. N’envoie jamais rien.',
     open: { url: 'https://aylabs-creator-studio.lefeyer.fr/mails', label: 'Mails' },
     // moteur/mails.ts : les fils dont le dernier message n'est pas d'Aymeric ; sa ronde prévient dans Business
     reply: { context: [{ label: 'Les mails qui attendent la réponse d’Aymeric (boîte mail de Creator Studio)', url: 'mails:' }] },
     grants: [{ tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'boîte mail : propose, n’envoie jamais' }],
-    today: 'Sur Telegram, dans « Demander » et dans News (interview du matin), répond en local (Ollama) : quels mails attendent ta réponse ; le tri des mails importants (qui traînent depuis 2 jours, alerte dans le sujet Business) se fait aussi en local. Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo), en local aussi : aucun mail ne part dans le cloud.', running: 'appli',
+    today: 'Sur Claude (Sonnet) depuis le 22/12 : sur Telegram, dans « Demander » et dans News (interview du matin), elle dit quels mails attendent ta réponse et trie les importants (qui traînent depuis 2 jours, alerte dans le sujet Business). Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo) : ces mails passent donc par le cloud.', running: 'appli',
     with: ['contrats'],
   },
 

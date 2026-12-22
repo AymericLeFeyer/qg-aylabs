@@ -51,6 +51,7 @@ import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
 import { startRelance } from './relance.ts';
+import { jsonOnly } from './ollama.ts';
 import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, triPrompt } from './nuit.ts';
 import { Indisponible, LOCAL_TOOLS_RULES, RICK, claudeMcpArgs, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
@@ -1230,16 +1231,20 @@ TACHE_PAS_FAITE: <id> | <pourquoi, en une phrase>   (aucun commit ni texte ne la
   return readReport(out.text, new Set(tasks.map((t) => t.id)));
 }
 
-// Une appli de la maison confie une tâche à son agent local (la boîte mail de Creator Studio → la Secrétaire) :
-// les consignes de l'agent d'abord, puis celles de l'appli ; Ollama sur ce Mac, rien ne part dans le cloud.
+// Une appli de la maison confie une tâche à son agent (la boîte mail de Creator Studio → la Secrétaire) :
+// les consignes de l'agent d'abord, puis celles de l'appli ; avec le modèle de l'agent (Ollama ou Claude, depuis le 22/12).
 const POUR_APPLI = new Set(['secretaire']);
 async function forApp(p: { agent: string; label?: string; system: string; prompt: string; schema?: Record<string, unknown> }): Promise<{ text: string }> {
   const agent = AGENTS.find((a) => a.id === p.agent);
-  if (!agent || !POUR_APPLI.has(agent.id) || agent.llm !== 'local') throw new Error(`Agent non ouvert aux applis : ${p.agent}`);
+  if (!agent || !POUR_APPLI.has(agent.id)) throw new Error(`Agent non ouvert aux applis : ${p.agent}`);
   const persona = path.join(ROOT, 'agents', agent.id, 'CLAUDE.md');
   const rules = fs.existsSync(persona) ? fs.readFileSync(persona, 'utf8') : `Tu es ${agent.name} (${agent.role}) : ${agent.mission}`;
-  const out = await thinkLocal({ agent: agent.id, system: `${rules}\n\n## La tâche que te confie l'appli\n${p.system}`, prompt: p.prompt, schema: p.schema, timeoutMs: 420_000 });
-  return { text: out.text };
+  const system = `${rules}\n\n## La tâche que te confie l'appli\n${p.system}`;
+  if (agent.llm === 'local') return { text: (await thinkLocal({ agent: agent.id, system, prompt: p.prompt, schema: p.schema, timeoutMs: 420_000 })).text };
+  // Claude n'a pas le `format` d'Ollama : le schéma passe dans la consigne, et la réponse est débarrassée d'un éventuel ```json
+  const out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', prompt: p.prompt,
+    system: p.schema ? `${system}\n\nRéponds UNIQUEMENT par un objet JSON valide qui suit ce schéma JSON, sans texte autour :\n${JSON.stringify(p.schema)}` : system }, 300_000);
+  return { text: p.schema ? jsonOnly(out.text) : out.text };
 }
 
 async function handleJob({ id, type, payload }: { id: string; type: string; payload: Record<string, string> }) {
@@ -1296,10 +1301,12 @@ if (telegram && process.env.MAILS_ALERTES !== 'off') startMailWatch({
   cache: CACHE,
   notify: (text) => telegram.notify(text, 'secretaire'),
   triage: async (list) => {
-    // en local : les mails ne partent pas dans le cloud pour être triés
-    const out = await thinkLocal({ agent: 'secretaire', timeoutMs: 300_000,
+    // avec le modèle de la Secrétaire (Claude depuis le 22/12 : l'IA locale peinait)
+    const sec = AGENTS.find((a) => a.id === 'secretaire')!;
+    const ask = {
       system: `Tu es la Secrétaire d'AyLabs (chaîne YouTube domotique d'Aymeric). Parmi ces mails qui attendent sa réponse, garde seulement ceux qui comptent vraiment : une marque ou un partenaire en discussion, un paiement, une facture, une date ou un délai, une vraie personne qui attend une réponse. Écarte les promos, newsletters, invitations automatiques à des programmes et prospections de masse. Réponds uniquement par les id gardés, un par ligne (rien si aucun).`,
-      prompt: JSON.stringify(list.map((w) => ({ id: w.id, de: w.de, marque: w.marque, video: w.video, sujet: w.sujet, jours: w.jours, apercu: w.apercu }))) });
+      prompt: JSON.stringify(list.map((w) => ({ id: w.id, de: w.de, marque: w.marque, video: w.video, sujet: w.sujet, jours: w.jours, apercu: w.apercu }))) };
+    const out = sec.llm === 'local' ? await thinkLocal({ agent: 'secretaire', timeoutMs: 300_000, ...ask }) : await think({ agent: 'secretaire', model: MODELS[sec.llm] ?? 'claude-sonnet-5-5', ...ask }, 180_000);
     const ids = new Set(list.map((w) => w.id));
     return out.text.split(/\s+/).map((s) => s.trim()).filter((s) => ids.has(s));
   },
