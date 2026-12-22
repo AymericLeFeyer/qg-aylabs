@@ -248,3 +248,11 @@ test('Monteur : il suit le rendu qu’il a lancé et prévient à la fin (statut
   assert.equal(renduState({ principal: { statut: 'echec' } }), 'rate');
   assert.equal(renduState({}), null);
 });
+
+test('GO dans la conversation : seuls les mots d’Aymeric comptent, jamais le GO écrit par un collègue dans un relais', async () => {
+  const { aymericWords, isChatGo } = await import('../moteur/intervention.ts');
+  const relais = 'Décision d’Aymeric (valeur par défaut, GO donné) : mets PLEX_ACCOUNTS.\n\nLa demande d’origine d’Aymeric : « fais la tâche « Choisir les comptes Plex » »';
+  assert.equal(isChatGo(aymericWords(relais)), false);
+  assert.equal(isChatGo(aymericWords('Mets à jour minix.\n\nLa demande d’origine d’Aymeric : « ok go »')), true);
+  assert.equal(aymericWords('GO pour minix'), 'GO pour minix');
+});

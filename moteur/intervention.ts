@@ -342,7 +342,14 @@ const pending = (items: ProjetItem[]) => items.filter((i) => (i.status === 'a_ve
 export function isChatGo(text: string): boolean {
   return /(^|[\s,.!])go([\s,.!]|$)/i.test(text) && /^\s*(oui|ok|vas[- ]y|c'?est bon|d'accord)?[\s,!.]*go\b|\bGO\b|\b(go|fais[- ]le|lance)\b.*\b(maintenant|tout de suite|direct)/i.test(text);
 }
-export async function goFromChat(text: string): Promise<string | null> {
+/** Les mots d'Aymeric seuls : dans un relais d'un collègue, sa demande d'origine (le GO d'un agent ne vaut jamais le sien :
+ *  le 22/12, « GO donné » écrit par la Cheffe de projet a été noté au nom d'Aymeric sur une intervention Proxmox). */
+export function aymericWords(text: string): string {
+  const m = /La demande d’origine d’Aymeric : « ([\s\S]*) »\s*$/.exec(text);
+  return m ? m[1]! : text;
+}
+export async function goFromChat(raw: string): Promise<string | null> {
+  const text = aymericWords(raw);
   if (!isChatGo(text)) return null;
   const list = pending(await projets<ProjetItem[]>('GET', '/api/items?status=open'));
   if (!list.length) return null;
