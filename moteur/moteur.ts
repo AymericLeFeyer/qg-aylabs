@@ -51,6 +51,7 @@ import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
 import { startRelance } from './relance.ts';
+import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, triPrompt } from './nuit.ts';
 import { Indisponible, LOCAL_TOOLS_RULES, RICK, claudeMcpArgs, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
@@ -1357,6 +1358,52 @@ async function recoverCut() {
 void recoverCut();
 
 // Relance sur le nouveau code de qg-aylabs, dès qu'aucun chantier ne tourne (moteur/relance.ts), puis un mot sur Telegram
+// le dépilage de la nuit (moteur/nuit.ts) : à NUIT_TACHES (1 h, « off » pour couper), les tâches « à faire » pas critiques
+// partent une à une chez la Cheffe de projet, comme le bouton « Lancer » de Projets ; rien ne démarre après NUIT_FIN (6 h)
+const NUIT = process.env.NUIT_TACHES ?? '01:00', NUIT_FIN = process.env.NUIT_FIN ?? '06:00', NUIT_MAX = Number(process.env.NUIT_MAX) || 6;
+if (/^\d{2}:\d{2}$/.test(NUIT)) {
+  const file = path.join(CACHE, 'nuit-taches.json');
+  const read = (): { day: string; tried: Record<string, number> } => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { day: '', tried: {} }; } };
+  const save = (st: { day: string; tried: Record<string, number> }) => { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(file, JSON.stringify(st)); };
+  const devBusy = () => devAsks.size > 0 || mains.size > 0 || copies.size > 0;
+  const log = (m: string) => console.log(`${new Date().toISOString()} nuit : ${m}`);
+  const paris = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ') as [string, string];
+  let running = false;
+  setInterval(() => {
+    const [day, time] = paris();
+    if (running || !inWindow(time, NUIT, NUIT_FIN) || read().day === day) return;
+    running = true;
+    void (async () => {
+      const st = read();
+      // la nuit est notée dès le départ : une nuit ratée ne repart pas toutes les minutes
+      st.day = day; save(st);
+      const [projects, items] = await Promise.all([listProjets(), projetItems('status=open')]);
+      const list = candidates(projects, items, st.tried);
+      if (!list.length) return log('aucune tâche à faire');
+      const ask = triPrompt(list, NUIT_MAX);
+      const tri = parseTri((await think({ model: 'claude-sonnet-5-5', agent: 'chef-projet', ...ask }, 180_000)).text, new Set(list.map((c) => c.id)), NUIT_MAX);
+      const parties = tri.nuit.map((id) => list.find((c) => c.id === id)!);
+      log(`${parties.length} tâche(s) lancée(s), ${list.length - parties.length} gardée(s)`);
+      const msg = departMessage(parties, list.length - parties.length);
+      if (msg && telegram) await telegram.notify(msg, 'chef-projet').catch((e: Error) => log(`Telegram : ${e.message}`));
+      for (const c of parties) {
+        // une à la fois : on attend que le Développeur ait fini la précédente, et rien ne démarre après la fin de la nuit
+        while (devBusy()) await new Promise((r) => setTimeout(r, 60_000));
+        if (!inWindow(paris()[1], NUIT, NUIT_FIN)) { log('fin de la nuit : le reste attend'); break; }
+        st.tried[c.id] = Date.now(); save(st);
+        log(`lance « ${c.title} » (${c.projectName})`);
+        const res = await fetch(`${QG_URL}/api/agents/chef-projet/talk`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ text: launchText(c), mode: 'reply' }), signal: AbortSignal.timeout(15 * 60_000) })
+          .catch((e: Error) => { log(`« ${c.title} » pas lancée : ${e.message}`); return null; });
+        if (res && !res.ok) log(`« ${c.title} » refusée par le QG (${res.status})`);
+        // le Développeur prend la main juste après la réponse de la Cheffe de projet
+        await new Promise((r) => setTimeout(r, 120_000));
+      }
+      // les tentatives de plus de 7 jours sont oubliées
+      for (const [id, at] of Object.entries(st.tried)) if (Date.now() - at > RETENTE_MS) delete st.tried[id];
+      save(st);
+    })().catch((e: Error) => log(e.message)).finally(() => { running = false; });
+  }, 60_000).unref();
+}
 void startRelance({ root: ROOT, cache: CACHE, busy: () => devAsks.size > 0 || mains.size > 0 || copies.size > 0, log: (m) => console.log(`${new Date().toISOString()} ${m}`) })
   .then(async ({ head, previous }) => {
     if (!previous || !telegram) return;
