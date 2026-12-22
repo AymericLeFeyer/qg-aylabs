@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compactSchema, entityIds, onlyParams, isReadOnly, localAgent, pickTools, withoutThinking } from '../moteur/ollama.ts';
 import { connectMcp, rpcBody, toolText, type McpClient } from '../moteur/mcp-http.ts';
-import { baseline, compare, mcpEnv, mcpUrl, rondeMessage, soucis } from '../moteur/maison.ts';
+import { baseline, claudeMcpArgs, claudeMcpTools, compare, mcpEnv, mcpUrl, rondeMessage, soucis } from '../moteur/maison.ts';
 import { AGENTS } from '../shared/team.ts';
 
 const T = (name: string, annotations?: { readOnlyHint?: boolean }) => ({ name, ...(annotations ? { annotations } : {}) });
@@ -20,9 +20,8 @@ test('IA locale : jamais supprimer, redémarrer ni les caméras ; en lecture seu
 
 test('IA locale : la liste du Domoticien ne laisse passer ni suppression ni caméra', () => {
   const rick = AGENTS.find((a) => a.id === 'domoticien')!;
-  assert.equal(rick.llm, 'local');
   assert.equal(rick.reply?.mcp?.server, 'home-assistant');
-  assert.equal(rick.launch, undefined, 'pas de session Claude Code : elle enverrait les données de Home Assistant au cloud');
+  assert.equal(rick.launch, undefined, 'pas de session Claude Code : seulement des réponses avec ha-mcp');
   const offered = pickTools(['ha_get_state', 'ha_call_service', 'ha_config_remove_automation', 'ha_remove_device', 'ha_get_camera_snapshot', 'ha_manage_hacs'].map((n) => T(n)), { allow: rick.reply!.mcp!.tools });
   assert.deepEqual(offered.map((t) => t.name), ['ha_get_state', 'ha_call_service']);
 });
@@ -204,4 +203,17 @@ test('IA locale : la clé des bonnes pratiques de ha-mcp est ajoutée par le mot
   assert.deepEqual(Object.keys(spec.function.parameters.properties), ['entity_id', 'enabled']);
   assert.deepEqual(called.map(([n]) => n), ['ha_search', 'ha_get_skill_guide', 'ha_config_set_automation']);
   assert.deepEqual(called[2]![1], { entity_id: 'automation.chauffage', enabled: false, BestPracticeKey: 'I-HAVE-READ-THE-BEST-PRACTICES-GUIDE-ab12' });
+});
+
+test('Domoticien sur Claude : seul ha-mcp, sa liste plus le guide, jamais supprimer ni Bash ; en interview, rien qui écrit', () => {
+  const rick = AGENTS.find((a) => a.id === 'domoticien')!;
+  const all = claudeMcpTools('home-assistant', [...rick.reply!.mcp!.tools!, 'ha_config_remove_automation', 'ha_get_camera_image']);
+  assert.ok(all.includes('mcp__home-assistant__ha_config_set_automation'));
+  assert.ok(all.includes('mcp__home-assistant__ha_get_skill_guide'));
+  assert.ok(!all.some((t) => /remove|camera/.test(t)));
+  const ro = claudeMcpTools('home-assistant', rick.reply!.mcp!.tools!, true);
+  assert.ok(ro.includes('mcp__home-assistant__ha_search') && !ro.some((t) => /set_|call_service|bulk/.test(t)));
+  const args = claudeMcpArgs({ file: '/c/mcp.json', server: 'home-assistant', tools: ['ha_search'] });
+  assert.deepEqual(args.slice(0, 3), ['--mcp-config', '/c/mcp.json', '--strict-mcp-config']);
+  assert.ok(args[args.indexOf('--disallowedTools') + 1]!.split(',').includes('Bash'));
 });

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { connectMcp, type McpClient } from './mcp-http.ts';
-import { LOCAL_MODEL, localAgent, localReady, type LocalCall } from './ollama.ts';
+import { LOCAL_MODEL, localAgent, localReady, pickTools, type LocalCall } from './ollama.ts';
 
 export const RICK = 'domoticien';
 
@@ -98,16 +98,43 @@ export function localRunsBrief(runs: LocalRun[], names: Map<string, string>, now
   return `IA locale (Ollama, ${LOCAL_MODEL}) sur ${days} jours, une demande à la fois :\n${lines.join('\n')}`;
 }
 
-/** Ce que l'agent local sait de ses outils (ajouté à sa consigne). */
-export const LOCAL_TOOLS_RULES = (server: string, readOnly: boolean) => `## Tes outils
-Tu as les outils du serveur ${server}, appelés sur ce Mac (rien ne sort de la maison). Tu tutoies Aymeric (jamais « vous »). Lis toujours l'état réel avant de répondre : n'invente jamais un état, une valeur ni un entity_id.
+// --- Un agent Claude avec les outils d'un serveur MCP (le Domoticien depuis le 2026-12-22 : qwen3 était trop lent et se perdait).
+// `claude -p` ne reçoit que ce serveur (--strict-mcp-config) et la liste de l'agent ; aucun outil de Claude Code (Bash, fichiers, web).
+const CLAUDE_INTERDITS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Task', 'Agent'];
+
+/** Les outils MCP permis à Claude pour un agent : sa liste (sans les interdits), plus le guide des bonnes pratiques de ha-mcp
+ *  (il donne la clé que ses écritures exigent) ; en lecture seule, seulement ceux qui lisent. */
+export function claudeMcpTools(server: string, tools: string[], readOnly = false): string[] {
+  const names = [...new Set([...tools.filter((t) => !t.includes('*')), ...(server === 'home-assistant' ? ['ha_get_skill_guide'] : [])])];
+  return pickTools(names.map((name) => ({ name })), { readOnly }).map((t) => `mcp__${server}__${t.name}`);
+}
+
+/** Les arguments de `claude -p` pour un agent avec un serveur MCP (fichier de configuration écrit par `claudeMcpFile`). */
+export const claudeMcpArgs = (o: { file: string; server: string; tools: string[]; readOnly?: boolean }) => [
+  '--mcp-config', o.file, '--strict-mcp-config',
+  '--allowedTools', claudeMcpTools(o.server, o.tools, o.readOnly).join(','), '--disallowedTools', CLAUDE_INTERDITS.join(','),
+];
+
+/** Écrit la configuration MCP (adresse de ha-mcp du .env, fichier 0600 du cache) ; `Indisponible` si l'adresse manque. */
+export function claudeMcpFile(server: string, dir: string): string {
+  const url = mcpUrl(server);
+  if (!url) throw new Indisponible(`l’adresse de ${server} n’est pas réglée (${mcpEnv(server)} dans le .env du Mac)`);
+  const file = path.join(dir, `mcp-${server}.json`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { [server]: { type: 'http', url } } }), { mode: 0o600 });
+  return file;
+}
+
+/** Ce que l'agent sait de ses outils MCP (ajouté à sa consigne). `local` : IA du Mac, sinon Claude. */
+export const LOCAL_TOOLS_RULES = (server: string, readOnly: boolean, local = true) => `## Tes outils
+Tu as les outils du serveur ${server}${local ? ', appelés sur ce Mac (rien ne sort de la maison)' : ''}. Tu tutoies Aymeric (jamais « vous »). Lis toujours l'état réel avant de répondre : n'invente jamais un état, une valeur ni un entity_id.
 Les pièces et les appareils ont des noms FRANÇAIS : cherche en français, un seul mot court à la fois (« salon », « chambre », « température », « lumière »), sans filtre d'abord ; ne traduis jamais en anglais. La recherche donne aussi l'état : souvent, une recherche suffit.
 Avant d'agir, utilise l'entity_id exact lu dans un résultat.
 Ne dis qu'une action est faite que si l'outil l'a confirmée ; sinon dis ce qui a échoué.
 ${readOnly ? 'Cette fois tu ne fais QUE lire : aucune action, aucun changement.' : `La demande d'Aymeric vaut accord : s'il te demande d'allumer, d'éteindre, de régler, d'afficher ou de créer une automatisation, fais-le, puis dis ce que tu as fait.
 Si la demande est ambiguë (quelle pièce, quelle lampe) ou si une action te semble utile sans qu'il l'ait demandée, ne fais rien : propose-la et demande.
 Tu ne supprimes jamais rien. Caméras : jamais.
-Pour changer une automatisation : cherche-la (« chauffage »), puis lis-la EN ENTIER (ha_config_get_automation sans hash_only) pour voir tous ses déclencheurs et actions. Ne change QUE ce qu'Aymeric demande : si elle fait aussi autre chose (par ex. allumer à 8 h ET éteindre à 21 h), ne la désactive pas, retire seulement le déclencheur ou l'action visé avec python_transform et le config_hash lu. N'active ni ne modifie aucune autre automatisation. Le moteur s'occupe de la clé des bonnes pratiques : ne la demande jamais à Aymeric.`}
+Pour changer une automatisation : cherche-la (« chauffage »), puis lis-la EN ENTIER (ha_config_get_automation sans hash_only) pour voir tous ses déclencheurs et actions. Ne change QUE ce qu'Aymeric demande : si elle fait aussi autre chose (par ex. allumer à 8 h ET éteindre à 21 h), ne la désactive pas, retire seulement le déclencheur ou l'action visé avec python_transform et le config_hash lu. N'active ni ne modifie aucune autre automatisation. ${local ? "Le moteur s'occupe de la clé des bonnes pratiques" : "Avant d'écrire une automatisation, un script ou une scène, lis le guide (ha_get_skill_guide) : il donne la clé BestPracticeKey à passer telle quelle"} : ne la demande jamais à Aymeric.`}
 Si un outil répond par une erreur, réessaie au plus une fois autrement, sinon dis ce qui ne marche pas.`;
 
 // --- La ronde du Domoticien : appareils indisponibles et batteries faibles, sans IA (un seul modèle Jinja lu par ha-mcp) ---

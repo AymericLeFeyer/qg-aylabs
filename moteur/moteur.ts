@@ -51,7 +51,7 @@ import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
 import { startRelance } from './relance.ts';
-import { Indisponible, LOCAL_TOOLS_RULES, RICK, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
+import { Indisponible, LOCAL_TOOLS_RULES, RICK, claudeMcpArgs, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { PROJETS_RULES, WANTS_TASKS, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, tasksNamedElsewhere, type ProjetItem, type Report } from './projets.ts';
@@ -104,9 +104,11 @@ function claudeBin(): string {
 }
 
 /** Un appel à Claude sans outils : la consigne, la demande, le texte de la réponse. */
-function think({ model, system, prompt, agent }: { model: string; system: string; prompt: string; agent?: string }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
+/** `mcp` : les outils d'un serveur MCP pour cet appel (le Domoticien et ha-mcp), rien d'autre. */
+function think({ model, system, prompt, agent, mcp }: { model: string; system: string; prompt: string; agent?: string; mcp?: { server: string; tools?: string[]; readOnly?: boolean } }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
+  const tools = mcp ? claudeMcpArgs({ file: claudeMcpFile(mcp.server, CACHE), server: mcp.server, tools: mcp.tools ?? [], readOnly: mcp.readOnly }) : [];
   return new Promise((resolve, reject) => {
-    const child = spawn(claudeBin(), ['-p', '--model', model, '--output-format', 'json', '--tools', '', '--system-prompt', system], {
+    const child = spawn(claudeBin(), ['-p', '--model', model, '--output-format', 'json', '--tools', '', ...tools, '--system-prompt', system], {
       cwd: CACHE, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-moteur' },
     });
     let out = '', err = '';
@@ -365,7 +367,7 @@ Nous sommes le ${day.long} (${day.iso}), heure de Paris.
 Tu réponds en un seul message, lu sur un téléphone (Telegram) ou dans le QG. Donne directement la réponse :
 ne te présente pas, ne reformule pas la question, pas de formule d'introduction ni de conclusion. Aéré, sans tableau,
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
-${local && agent.reply.mcp ? LOCAL_TOOLS_RULES(agent.reply.mcp.server, dry) : `Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.`}
+${agent.reply.mcp ? LOCAL_TOOLS_RULES(agent.reply.mcp.server, dry, local) : `Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.`}
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
 Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.reply.actions === 'montage' ? `\n\n${MONTAGE_RULES}` : ''}${agent.reply.actions === 'memoire' ? `\n\n${MEMOIRE_RULES}` : ''}${notesFor(agent.id) ? `\n\n${notesFor(agent.id)}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
@@ -377,6 +379,12 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
       if (!(e instanceof Indisponible)) throw e;
       const quoi = agent.reply.mcp?.server === 'home-assistant' ? 'lire la maison' : `joindre ${agent.reply.mcp?.server}`;
       return { text: `Je ne peux pas ${quoi} pour l’instant : ${e.message}.`, cost: null };
+    }
+  } else if (agent.reply.mcp) {
+    // un agent Claude avec ses outils MCP (le Domoticien) : plus de temps, il fait plusieurs allers-retours
+    try { out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', ...ask, mcp: { ...agent.reply.mcp, readOnly: dry } }, 300_000); } catch (e) {
+      if (!(e instanceof Indisponible)) throw e;
+      return { text: `Je ne peux pas lire la maison pour l’instant : ${e.message}.`, cost: null };
     }
   } else out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', ...ask }, agent.reply.actions === 'script' || agent.id === AMELIORATEUR ? 400_000 : 160_000);
   // un relais vers un collègue : retiré de la réponse, suivi par le QG

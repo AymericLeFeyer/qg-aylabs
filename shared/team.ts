@@ -385,12 +385,12 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'domoticien', name: 'Domoticien', role: 'Domotique et Home Assistant', kind: 'agent', team: 'maison', color: '#0ea5e9',
     look: { hat: { kind: 'casque-audio', color: '#0ea5e9' }, glasses: { kind: 'carrees', color: '#111827' }, shirt: { color: '#0c4a6e', motif: 'eclair', motifColor: '#ffd166' }, shoes: '#ffd166' },
-    // tout en local (décision d'Aymeric, 2026-12-20) : aucune donnée de Home Assistant ne part chez Claude
-    llm: 'local', internet: false,
+    // sur Claude depuis le 2026-12-22 (choix d'Aymeric : qwen3 en local mettait 6 min et se perdait) ; avant, tout en local (2026-12-20)
+    llm: 'claude-sonnet', internet: false,
     mission: 'Le domoticien de la maison : Home Assistant (lumières, chauffage, scènes, automatisations, appareils hors ligne, batteries), afficheurs AWTRIX et puces NFC. Caméras jamais. Le Chef maison lui passe les demandes.',
-    // le moteur du Mac le fait répondre avec Ollama et appelle lui-même ha-mcp (moteur/maison.ts, moteur/ollama.ts)
+    // le moteur du Mac lance `claude -p` avec ha-mcp pour seul serveur MCP et cette liste d'outils (moteur/maison.ts, claudeMcpArgs)
     reply: { context: [], mcp: { server: 'home-assistant', tools: [
-      // lire (un petit modèle se perd dans les 37 outils de ha-mcp : seulement l'essentiel)
+      // lire (seulement l'essentiel des outils de ha-mcp ; le guide des bonnes pratiques est ajouté d'office)
       'ha_search', 'ha_get_state', 'ha_get_entity', 'ha_get_overview', 'ha_get_history', 'ha_list_floors_areas', 'ha_eval_template',
       'ha_get_device', 'ha_config_get_automation', 'ha_config_get_script', 'ha_config_get_scene', 'ha_get_automation_traces',
       // agir (absents tant que ha-mcp est réglé en lecture seule)
@@ -403,11 +403,11 @@ export const AGENTS: AgentDef[] = [
       ha_get_entity: ['entity_id'],
     } } },
     grants: [
-      { tool: 'home-assistant', access: 'ecriture', via: 'mcp', note: 'ha-mcp appelé par le moteur du Mac pour l’IA locale (MCP_HOME_ASSISTANT_URL) ; jamais supprimer, jamais les caméras' },
+      { tool: 'home-assistant', access: 'ecriture', via: 'mcp', note: 'ha-mcp donné à Claude par le moteur du Mac (MCP_HOME_ASSISTANT_URL) ; jamais supprimer, jamais les caméras' },
       { tool: 'awtrix', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
       { tool: 'nfc', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
     ],
-    today: 'Tourne uniquement sur l’IA locale (Ollama, qwen3:14b) : il lit et pilote Home Assistant par ha-mcp sur le Mac, rien ne part dans le cloud. Ta demande vaut accord ; il demande si c’est ambigu. Ronde toutes les 30 min (hors ligne, batteries < 20 %), alerte sur Telegram. Il lit aussi la météo du podcast et fait le bilan maison de News.', running: 'demande',
+    today: 'Tourne sur Claude (Sonnet) depuis le 22/12 : il lit et pilote Home Assistant par ha-mcp, ses lectures passent donc par le cloud. La météo du podcast reste en local. Ta demande vaut accord ; il demande si c’est ambigu. Ronde toutes les 30 min (hors ligne, batteries < 20 %), alerte sur Telegram. Il lit aussi la météo du podcast et fait le bilan maison de News.', running: 'demande',
     with: ['domotique', 'ayko'],
   },
   {
