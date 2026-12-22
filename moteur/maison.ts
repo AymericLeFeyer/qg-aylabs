@@ -106,7 +106,8 @@ Avant d'agir, utilise l'entity_id exact lu dans un résultat.
 Ne dis qu'une action est faite que si l'outil l'a confirmée ; sinon dis ce qui a échoué.
 ${readOnly ? 'Cette fois tu ne fais QUE lire : aucune action, aucun changement.' : `La demande d'Aymeric vaut accord : s'il te demande d'allumer, d'éteindre, de régler, d'afficher ou de créer une automatisation, fais-le, puis dis ce que tu as fait.
 Si la demande est ambiguë (quelle pièce, quelle lampe) ou si une action te semble utile sans qu'il l'ait demandée, ne fais rien : propose-la et demande.
-Tu ne supprimes jamais rien. Caméras : jamais.`}
+Tu ne supprimes jamais rien. Caméras : jamais.
+Pour changer une automatisation : cherche-la (« chauffage »), puis lis-la EN ENTIER (ha_config_get_automation sans hash_only) pour voir tous ses déclencheurs et actions. Ne change QUE ce qu'Aymeric demande : si elle fait aussi autre chose (par ex. allumer à 8 h ET éteindre à 21 h), ne la désactive pas, retire seulement le déclencheur ou l'action visé avec python_transform et le config_hash lu. N'active ni ne modifie aucune autre automatisation. Le moteur s'occupe de la clé des bonnes pratiques : ne la demande jamais à Aymeric.`}
 Si un outil répond par une erreur, réessaie au plus une fois autrement, sinon dis ce qui ne marche pas.`;
 
 // --- La ronde du Domoticien : appareils indisponibles et batteries faibles, sans IA (un seul modèle Jinja lu par ha-mcp) ---

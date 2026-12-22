@@ -80,6 +80,26 @@ export function onlyParams(schema: unknown, keep?: string[]): unknown {
   return { ...o, properties: Object.fromEntries(Object.entries(o.properties ?? {}).filter(([k]) => keep.includes(k))), ...(o.required ? { required: o.required.filter((k) => keep.includes(k)) } : {}) };
 }
 
+/** Le « mode bonnes pratiques strict » de ha-mcp : ses outils d'écriture de configuration (automatisations, scripts, scènes…)
+ *  veulent la clé d'accusé de lecture publiée en tête de son guide (ha_get_skill_guide), qui change chaque heure.
+ *  Un petit modèle ne sait pas faire cet aller-retour (le 22/12 il a demandé à Aymeric de « lancer » l'outil dans son terminal) :
+ *  le moteur lit le guide et ajoute la clé lui-même ; le modèle ne voit jamais ces paramètres. */
+const RECEIPT = 'BestPracticeKey';
+const RECEIPT_PARAMS = [RECEIPT, 'MandatoryBPS'];
+export const needsReceipt = (t: Pick<McpTool, 'inputSchema'>) => !!(t.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties?.[RECEIPT];
+export function withoutReceipt(schema: unknown): unknown {
+  const o = schema as { properties?: Record<string, unknown>; required?: string[] } | undefined;
+  if (!o?.properties || !RECEIPT_PARAMS.some((k) => k in o.properties!)) return schema;
+  return { ...o, properties: Object.fromEntries(Object.entries(o.properties).filter(([k]) => !RECEIPT_PARAMS.includes(k))), ...(o.required ? { required: o.required.filter((k) => !RECEIPT_PARAMS.includes(k)) } : {}) };
+}
+/** La clé d'accusé de lecture du guide de ha-mcp (null si le serveur n'en publie pas). */
+export async function readReceipt(mcp: McpClient): Promise<string | null> {
+  const guide = mcp.tools.find((t) => /skill_guide$/.test(t.name));
+  if (!guide) return null;
+  const text = await mcp.call(guide.name, {});
+  return /Acknowledgment key:\s*([A-Za-z0-9_-]+)/i.exec(text)?.[1] ?? null;
+}
+
 /** Le début d'une description, coupé à la fin d'une phrase. */
 function firstLines(d: string, max: number): string {
   if (d.length <= max) return d;
@@ -108,7 +128,7 @@ export async function localAgent(o: {
   const deadline = Date.now() + (o.timeoutMs ?? 240_000);
   const tools = o.mcp ? pickTools(o.mcp.tools, { allow: o.allow, readOnly: o.readOnly }) : [];
   const byName = new Map(tools.map((t) => [t.name, t]));
-  const spec = tools.map((t) => ({ type: 'function', function: { name: t.name, description: firstLines(t.description ?? '', 400), parameters: compactSchema(onlyParams(t.inputSchema ?? { type: 'object', properties: {} }, o.params?.[t.name])) } }));
+  const spec = tools.map((t) => ({ type: 'function', function: { name: t.name, description: firstLines(t.description ?? '', 400), parameters: compactSchema(withoutReceipt(onlyParams(t.inputSchema ?? { type: 'object', properties: {} }, o.params?.[t.name]))) } }));
   const messages: Msg[] = [{ role: 'system', content: o.system }, { role: 'user', content: o.prompt }];
   const calls: LocalCall[] = [];
   // ce que les outils ont déjà rendu : une action ne vise qu'une entité lue là (un petit modèle invente sinon « light.saloon »)
@@ -149,7 +169,13 @@ export async function localAgent(o: {
       if (!tool || !o.mcp) content = `ERREUR : outil inconnu ou refusé (${name}). Outils permis : ${[...byName.keys()].join(', ')}`;
       else if (unknown.length) content = `ERREUR : rien n'a été fait. ${unknown.join(', ')} n'a été vu dans aucun résultat : cherche d'abord l'entité avec un outil de recherche, puis utilise son entity_id exact.`;
       else {
-        try { content = await o.mcp.call(name, args); ok = !content.startsWith('ERREUR'); } catch (e) { content = `ERREUR : ${(e as Error).message}`; }
+        try {
+          for (const k of RECEIPT_PARAMS) delete args[k];
+          // la clé change chaque heure : relue à chaque écriture concernée (le guide est sur ha-mcp, en local)
+          const key = needsReceipt(tool) ? await readReceipt(o.mcp) : null;
+          content = await o.mcp.call(name, key ? { ...args, [RECEIPT]: key } : args);
+          ok = !content.startsWith('ERREUR');
+        } catch (e) { content = `ERREUR : ${(e as Error).message}`; }
       }
       if (ok) read += `\n${content}`;
       const call = { tool: name, args, ok, write: !!tool && !isReadOnly(tool) };

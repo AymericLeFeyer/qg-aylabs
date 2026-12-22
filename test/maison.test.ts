@@ -178,3 +178,30 @@ test('IA locale : bilan par agent pour l’Améliorateur (sans contenu), le plus
   assert.doesNotMatch(b, /coach/);
   assert.match(localRunsBrief([], new Map(), now), /Aucune réponse/);
 });
+
+test('IA locale : la clé des bonnes pratiques de ha-mcp est ajoutée par le moteur, jamais montrée au modèle', async () => {
+  const called: [string, Record<string, unknown>][] = [];
+  const gated = { type: 'object', properties: { entity_id: { type: 'string' }, enabled: { type: 'boolean' }, BestPracticeKey: { type: 'string' }, MandatoryBPS: { type: 'boolean' } } };
+  const mcp: McpClient = {
+    tools: [{ name: 'ha_search' }, { name: 'ha_get_skill_guide' }, { name: 'ha_config_set_automation', inputSchema: gated }],
+    call: async (n, a) => {
+      called.push([n, a]);
+      if (n === 'ha_get_skill_guide') return '{"content":"Acknowledgment key: I-HAVE-READ-THE-BEST-PRACTICES-GUIDE-ab12 — strict mode is ON"}';
+      return n === 'ha_search' ? '[{"entity_id":"automation.chauffage"}]' : '{"success":true}';
+    },
+    close: async () => {},
+  };
+  const replies = [
+    { tool_calls: [{ function: { name: 'ha_search', arguments: { query: 'chauffage' } } }] },
+    { tool_calls: [{ function: { name: 'ha_config_set_automation', arguments: { entity_id: 'automation.chauffage', enabled: false, BestPracticeKey: 'inventée' } } }] },
+    { content: 'Désactivée.' },
+  ];
+  const bodies: any[] = [];
+  const fake = (async (_u: string, init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ message: { role: 'assistant', content: '', ...replies.shift() } })); }) as typeof fetch;
+  const r = await localAgent({ system: 's', prompt: 'p', mcp, fetch: fake, allow: ['ha_search', 'ha_config_set_automation'] });
+  assert.equal(r.text, 'Désactivée.');
+  const spec = bodies[0].tools.find((t: any) => t.function.name === 'ha_config_set_automation');
+  assert.deepEqual(Object.keys(spec.function.parameters.properties), ['entity_id', 'enabled']);
+  assert.deepEqual(called.map(([n]) => n), ['ha_search', 'ha_get_skill_guide', 'ha_config_set_automation']);
+  assert.deepEqual(called[2]![1], { entity_id: 'automation.chauffage', enabled: false, BestPracticeKey: 'I-HAVE-READ-THE-BEST-PRACTICES-GUIDE-ab12' });
+});
