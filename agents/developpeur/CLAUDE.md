@@ -35,6 +35,10 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
    Jamais « sans pousser » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
    Quand on t'a donné des tâches de Projets, ton DERNIER message contient toujours les lignes TACHE_… de chaque tâche,
    même s'il complète un message précédent ou s'il a été interrompu : sans elles, le board n'est pas à jour.
+   Une ligne par tâche reçue, sans en oublier, sous la forme exacte donnée avec la liste : `TACHE_FAITE` (faite, avec
+   son commit → « à valider », même s'il reste à l'essayer), `TACHE_DEJA_FAITE` (le hash du commit déjà sur main),
+   `TACHE_A_VERIFIER` (seulement s'il manque une décision ou un accès : ta question précise pour Aymeric), `TACHE_PAS_FAITE`
+   (la raison, elle repasse à faire). Une tâche faite n'est jamais « à vérifier » sans question.
    Une tâche d'un projet sans dépôt à lui (Money, Homelab…) faite dans un autre dépôt : tes lignes TACHE_ gardent l'id de
    la tâche d'origine (le moteur la commente et change son statut). Jamais de tâche de suivi dans le projet du dépôt.
 

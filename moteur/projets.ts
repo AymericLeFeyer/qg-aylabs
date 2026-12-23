@@ -286,14 +286,66 @@ export async function followUp(all: { project: ProjetProject; open: ProjetItem[]
     await comment(prev.id, author, said, 'a_faire');
     return { task: { ...prev, status: 'a_faire', comments: [...(prev.comments ?? []), { author, text: said, at: new Date().toISOString() }] }, how: `rouvre la tâche « ${prev.title} » (une suite)` };
   }
-  const item = await addTask({ projectId: all.project.id, title: titleFromAsk(text), description: text.slice(0, 4000) });
+  // une tâche de suivi va dans la story de la tâche d'origine quand la demande en nomme une (jamais une tâche sans story à côté)
+  const parentId = storyOfOrigin(text, all.open);
+  const item = await addTask({ projectId: all.project.id, title: titleFromAsk(text), description: text.slice(0, 4000), ...(parentId ? { parentId } : {}) });
   return { task: { ...item, status: 'a_faire' }, how: `note la demande comme une tâche de ${all.project.name}` };
 }
+
+/** La story où ranger une tâche de suivi : celle de la tâche d'origine que la demande nomme (id, titre entre guillemets),
+ *  sinon la story nommée. null = on ne sait pas. */
+export function storyOfOrigin(text: string, items: ProjetItem[]): string | null {
+  const origin = namedTasks(text, items.filter((i) => i.kind === 'tache'))[0];
+  if (origin?.parentId) return origin.parentId;
+  return namedStory(text, items.filter((i) => i.kind === 'story'))?.id ?? null;
+}
+
+/** Un commentaire qui pose vraiment une question à Aymeric (un « ? » hors des adresses et du code, « dis-moi », « à toi de
+ *  choisir »…). Sans question, « à vérifier » ne dit pas « ses questions t'y attendent ». */
+export function hasQuestion(text: string): boolean {
+  const t = text.replace(/`[^`]*`/g, ' ').replace(/\bhttps?:\/\/\S+/g, ' ');
+  return /\?/.test(t) || /\b(dis[- ]moi|à toi de (choisir|trancher|décider|me dire)|à trancher|tu préfères|tu veux que|confirme[- ]moi|ton choix|ta réponse)\b/i.test(t);
+}
+
+/** Les auteurs de commentaires qui ne sont pas Aymeric : les agents du moteur (sous leur nom), Claude, les relais. */
+const AGENT_AUTHORS = ['Tech lead', 'Développeur', 'Cheffe de projet', 'Chef de projet', 'Sysadmin', 'Mécano', 'Veilleur', 'Déployeur', 'Domoticien', 'Le Domoticien', 'Stagiaire', 'Améliorateur'];
+export function byAymeric(author: string, agents: string[] = []): boolean {
+  const a = author.trim().toLowerCase();
+  if (a === 'aymeric') return true;
+  return !!a && !/claude|relay[ée]/i.test(a) && ![...AGENT_AUTHORS, ...agents].some((n) => n.toLowerCase() === a);
+}
+
+/**
+ * Une tâche livrée qu'Aymeric a repassée « à faire » pour demander pourquoi elle n'est pas à valider, ou juste dire « ok go » :
+ * son dernier commentaire (le dernier du fil) est d'Aymeric et ne fait que ça, et le dernier compte rendu d'un agent avant lui
+ * cite un commit (« Fait dans le commit 719ffac », « Commit c7aba3f : … »). Elle ne repart pas au Tech lead : elle passe
+ * « à valider » avec une réponse d'une ligne. Rend le commit, ou null. « ok go » sous un compte rendu qui posait une question
+ * est une réponse à cette question : la tâche repart.
+ */
+export function deliveredCommit(task: Pick<ProjetItem, 'comments'>, agents: string[] = []): string | null {
+  const cs = task.comments ?? [];
+  const last = cs.at(-1);
+  if (!last || !byAymeric(last.author, agents)) return null;
+  const said = last.text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, "'").replace(/["«»“”]/g, ' ').replace(/\s+/g, ' ').trim();
+  // seulement le statut : « pourquoi le tri n'est pas fait ? » est un reproche, la tâche repart
+  const why = /\bpourquoi\b.*\b(pas|plus)\b.*\b(a valider|validee?s?)\b/.test(said);
+  const ok = /^(ok|okay|oki|go|oui|d'accord|dac|ca marche|parfait|top|super|merci|vu|valide)( (ok|go|merci|top|oui|c'est bon|parfait))*[ !.]*$/.test(said);
+  if (!why && !ok) return null;
+  // le dernier compte rendu d'un agent avant lui (pas un « Je m'y mets » ni un « Pas faite cette fois »)
+  const report = cs.slice(0, -1).reverse().find((c) => !byAymeric(c.author, agents) && !/^\s*(je m'y mets|pas faite cette fois)/i.test(c.text.replace(/[’]/g, "'")));
+  if (!report || (ok && hasQuestion(report.text))) return null;
+  const hit = /\bcommits?\b[^0-9a-f\n]{0,20}`?([0-9a-f]{7,40})\b/i.exec(report.text);
+  return hit ? hit[1]!.toLowerCase() : null;
+}
+/** La réponse posée dans la tâche quand elle passe « à valider » sans repartir au Tech lead. */
+export const deliveredReply = (commit: string) => `Livrée par le commit ${commit} : elle aurait dû passer à valider, c'est corrigé.`;
 
 /** Les tâches que la demande nomme : par leur id, sinon par leur titre entre guillemets (« fais la tâche « … » »).
  *  Rien de nommé = []. Le 19/12, une seule tâche demandée, les 3 de sa story données (deux étaient « à valider »). */
 export function namedTasks<T extends { id: string; title: string }>(text: string, tasks: T[]): T[] {
-  const byId = tasks.filter((t) => text.includes(t.id));
+  // l'id entier, ou ses 8 premiers caractères (« la tâche fb735fa1 », comme Projets et la Cheffe de projet l'abrègent)
+  const short = new Set([...text.matchAll(/\b([0-9a-f]{8})\b/g)].map((m) => m[1]!));
+  const byId = tasks.filter((t) => text.includes(t.id) || (/^[0-9a-f]{8}-/.test(t.id) && short.has(t.id.slice(0, 8))));
   if (byId.length) return byId;
   const out: T[] = [];
   for (const m of text.matchAll(/[«“"]\s*([^«»“”"]{2,300}?)\s*[»”"]/g)) {
@@ -306,16 +358,33 @@ export function namedTasks<T extends { id: string; title: string }>(text: string
 
 /** Le dépôt que la demande désigne par Projets : une story qu'elle nomme, sinon le nom d'un projet (« le projet QG AyLabs »). */
 export async function repoFromProjets(text: string, repos: string[]): Promise<string | null> {
-  const repoOf = (p: ProjetProject) => { const r = p.folder?.replace(/^~\/Git\//, ''); return r && repos.includes(r) ? r : null; };
-  const projets = (await listProjets()).filter((p) => !p.archived && repoOf(p));
+  return pickRepo(text, repos, await listProjets(), await listItems('status=open'));
+}
+
+/** Le mot « projet » de tous les jours (« Dans le projet « Money » », « Cheffe de projet », « les projets ») retiré :
+ *  seul « Projets », le nom propre de l'appli, reste. Le 20/12, « Dans le projet « Money » » ouvrait ~/Git/projets. */
+export const withoutProjetWord = (text: string) =>
+  text.replace(/(\b(?:les|des|mes|tes|ses|nos|vos|ces|aux|leurs|tous)\s+)?\b([Pp]rojets?)\b/g, (_m, art: string | undefined, w: string) => (!art && w === 'Projets' ? w : ' '));
+
+/**
+ * Le dépôt d'un projet de Projets nommé par la demande, dans l'ordre : le projet entre guillemets (bouton « Lancer »),
+ * une tâche nommée (id, titre entre guillemets), une story nommée, puis le nom d'un projet. Le dépôt d'un projet :
+ * son `folder` (~/Git/<repo>), sinon le dépôt qui porte son id (Money : pas de `folder`, mais ~/Git/money).
+ */
+export function pickRepo(text: string, repos: string[], all: ProjetProject[], items: ProjetItem[]): string | null {
+  const repoOf = (p: ProjetProject) => { const r = p.folder?.replace(/^~\/Git\//, '') ?? p.id; return r && repos.includes(r) ? r : null; };
+  const projets = all.filter((p) => !p.archived && repoOf(p));
+  const of = (projectId: string) => { const p = projets.find((x) => x.id === projectId); return p ? repoOf(p) : null; };
   // « le projet « Projets » » (bouton Lancer de Projets, demande relayée) : le projet nommé entre guillemets l'emporte sur tout
   const named = byQuotedProject(text, projets);
   if (named) return repoOf(named);
-  const stories = (await listItems('status=open&kind=story')).filter((s) => projets.some((p) => p.id === s.projectId));
-  const story = namedStory(text, stories);
-  if (story) return repoOf(projets.find((p) => p.id === story.projectId)!);
+  // une tâche nommée (« fais la tâche « … » (id fb735fa1) ») : le dépôt de son projet
+  const task = namedTasks(text, items.filter((i) => i.kind === 'tache' && of(i.projectId)))[0];
+  if (task) return of(task.projectId);
+  const story = namedStory(text, items.filter((s) => s.kind === 'story' && of(s.projectId)));
+  if (story) return of(story.projectId);
   // le projet au nom le plus long que la demande contient ; à égalité (« une todo dans Bonap »), c'est au modèle de trancher
-  const said = new Set(stems(text));
+  const said = new Set(stems(withoutProjetWord(text)));
   const hits = projets.map((p) => ({ p, n: stems(p.name).length })).filter(({ p, n }) => n && stems(p.name).every((w) => said.has(w))).sort((a, b) => b.n - a.n);
   return hits.length && (hits.length === 1 || hits[0]!.n > hits[1]!.n) ? repoOf(hits[0]!.p) : null;
 }
@@ -398,8 +467,8 @@ export async function startTasks(ids: string[], author = 'Développeur', ask = '
  * `extra` : la ligne commune ajoutée à chaque tâche finie (commits, Déployeur). Rien n'échoue en silence : `failed` liste
  * les tâches que Projets n'a pas pu mettre à jour.
  */
-export async function settleTasks(r: Report, taken: string[], author: string, extra = '', before: Map<string, ProjetItem['status']> = new Map()): Promise<{ done: string[]; check: string[]; left: string[]; failed: string[] }> {
-  const done: string[] = [], check: string[] = [], left: string[] = [], failed: string[] = [];
+export async function settleTasks(r: Report, taken: string[], author: string, extra = '', before: Map<string, ProjetItem['status']> = new Map()): Promise<{ done: string[]; check: string[]; asked: string[]; left: string[]; failed: string[] }> {
+  const done: string[] = [], check: string[] = [], asked: string[] = [], left: string[] = [], failed: string[] = [];
   const tail = extra ? `\n\n${extra}` : '';
   for (const id of r.done) {
     const old = r.already.find((a) => a.id === id);
@@ -407,7 +476,8 @@ export async function settleTasks(r: Report, taken: string[], author: string, ex
     await comment(id, author, `${text}${old ? '' : tail}\n\nÀ toi de regarder, puis de la passer en fait.`, 'a_valider').then((i) => done.push(i.title), () => failed.push(id));
   }
   for (const c of r.check) {
-    await comment(c.id, author, c.text, 'a_verifier').then((i) => check.push(i.title), () => failed.push(c.id));
+    // `asked` : celles dont le commentaire pose vraiment une question (les autres attendent un regard, pas une réponse)
+    await comment(c.id, author, c.text, 'a_verifier').then((i) => (hasQuestion(c.text) ? asked : check).push(i.title), () => failed.push(c.id));
   }
   // pas faites : leur statut d'avant (« à faire », ou « à vérifier » si elle y était), avec la raison donnée, ou « sans compte
   // rendu » s'il n'en a rien dit ; jamais un recul d'une tâche « à valider »
@@ -417,5 +487,5 @@ export async function settleTasks(r: Report, taken: string[], author: string, ex
     const back = before.get(id) === 'a_verifier' || before.get(id) === 'a_valider' ? before.get(id)! : 'a_faire';
     await comment(id, author, `Pas faite cette fois : ${why}.`, back).then((i) => left.push(`${i.title} (${why})`), () => failed.push(id));
   }
-  return { done, check, left, failed };
+  return { done, check, asked, left, failed };
 }

@@ -75,6 +75,8 @@ export function listRepos(root = GIT): string[] {
 export function repoPrompt(repos: string[], carte: string, text: string, history: Turn[] = []): { system: string; prompt: string } {
   const system = `Tu aides le Développeur du QG AyLabs : il doit modifier une appli d'Aymeric. Chaque appli est un dépôt dans ~/Git.
 Le labo, l'organigramme, l'annuaire des agents, le Standardiste, Telegram et le moteur du QG sont tous dans le dépôt qg-aylabs.
+Les demandes viennent souvent de l'appli Projets (« Dans le projet « Money » : fais la tâche … ») : le dépôt est celui de
+ce projet (Money → money), jamais projets. Le dépôt projets seulement si la demande parle de l'appli Projets elle-même (son code, ses écrans).
 
 Carte des projets :
 ${carte.slice(0, 8000)}
