@@ -88,7 +88,7 @@ test('Le Domoticien : adresse de ha-mcp dans son .env, pas celle de l’app Clau
 
 test('Ronde du Domoticien : alerte après deux rondes, une seule fois, puis « réglé »', () => {
   const raw = JSON.stringify({ u: [{ id: 'light.salon', name: 'Salon' }, { id: 'update.core', name: 'Mise à jour' }], b: [{ id: 'sensor.porte_battery', name: 'Porte', level: 12.4 }] });
-  const now = soucis(raw);
+  const now = soucis(raw, true);
   assert.deepEqual(now.map((s) => s.label), ['Salon est hors ligne', 'Porte : batterie à 12 %']);
   const r1 = compare({ seen: [], reported: {} }, now);
   assert.equal(r1.nouveaux.length, 0, 'vu une fois : pas encore d’alerte');
@@ -130,7 +130,7 @@ test('IA locale : schémas allégés pour un petit modèle', () => {
 
 test('Ronde du Domoticien : réponse de ha-mcp (sous result) et point de départ silencieux', () => {
   const raw = JSON.stringify({ success: true, template: 't', result: { u: [{ id: 'light.a', name: 'A' }], b: [{ id: 'sensor.b_battery', name: 'B', level: 5 }] } });
-  const now = soucis(raw);
+  const now = soucis(raw, true);
   assert.equal(now.length, 2);
   const r = compare(baseline(now), now);
   assert.deepEqual(r.nouveaux.map((s) => s.label), ['B : batterie à 5 %'], 'déjà hors ligne au départ : pas d’alerte ; la batterie, si');
@@ -140,6 +140,11 @@ test('IA locale : seulement les paramètres utiles d’un outil', () => {
   const out = onlyParams({ type: 'object', properties: { query: {}, registry_type: {}, result_fields: {} }, required: ['query', 'registry_type'] }, ['query']) as any;
   assert.deepEqual(Object.keys(out.properties), ['query']);
   assert.deepEqual(out.required, ['query']);
+});
+
+test('Ronde du Domoticien : hors ligne coupé par défaut, batteries gardées', () => {
+  const now = soucis(JSON.stringify({ u: [{ id: 'media_player.plex_salon', name: 'Plex' }], b: [{ id: 'sensor.porte_battery', name: 'Porte', level: 8 }] }), false);
+  assert.deepEqual(now.map((s) => s.id), ['b:sensor.porte_battery']);
 });
 
 test('Ronde du Domoticien : pas d’alerte pour la batterie d’un téléphone', () => {

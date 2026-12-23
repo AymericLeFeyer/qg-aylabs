@@ -145,8 +145,11 @@ const BRUIT = new Set(['button', 'update', 'event', 'scene', 'script', 'automati
 /** Batteries qu'on recharge soi-même (téléphones, tablettes, montres) : pas d'alerte. RONDE_IGNORE = autre motif. */
 const IGNORE = new RegExp(process.env.RONDE_IGNORE || 'iphone|ipad|phone|pixel|galaxy|watch|macbook|tablette', 'i');
 
+/** Appareils hors ligne : plus d'alerte par défaut (demande d'Aymeric, 23/12 : trop de messages, Plex surtout). RONDE_HORS_LIGNE=on pour les remettre. */
+export const HORS_LIGNE = process.env.RONDE_HORS_LIGNE === 'on';
+
 export interface Souci { id: string; label: string }
-export function soucis(raw: string): Souci[] {
+export function soucis(raw: string, horsLigne = HORS_LIGNE): Souci[] {
   const m = /\{[\s\S]*\}/.exec(raw);
   if (!m) throw new Error('réponse de la ronde illisible');
   type R = { u?: { id: string; name?: string }[]; b?: { id: string; name?: string; level?: number }[] };
@@ -154,7 +157,7 @@ export function soucis(raw: string): Souci[] {
   const j = JSON.parse(m[0]) as R & { result?: R | string };
   const o: R = typeof j.result === 'string' ? JSON.parse(j.result) : j.result ?? j;
   const out: Souci[] = [];
-  for (const u of o.u ?? []) if (!BRUIT.has(u.id.split('.')[0]!)) out.push({ id: `u:${u.id}`, label: `${u.name || u.id} est hors ligne` });
+  if (horsLigne) for (const u of o.u ?? []) if (!BRUIT.has(u.id.split('.')[0]!)) out.push({ id: `u:${u.id}`, label: `${u.name || u.id} est hors ligne` });
   for (const b of o.b ?? []) if (!IGNORE.test(`${b.id} ${b.name ?? ''}`)) out.push({ id: `b:${b.id}`, label: `${b.name || b.id} : batterie à ${Math.round(b.level ?? 0)} %` });
   return out;
 }
@@ -199,6 +202,8 @@ export async function ronde(stateFile: string): Promise<string | null> {
     // première ronde : ce qui est déjà hors ligne est connu (pas 300 alertes d'un coup) ; les batteries faibles, si
     prev = baseline(now);
   }
+  // alertes hors ligne coupées : on oublie celles déjà dites, sans envoyer de « Réglé » pour elles
+  if (!HORS_LIGNE) prev = { seen: prev.seen.filter((id) => !id.startsWith('u:')), reported: Object.fromEntries(Object.entries(prev.reported).filter(([id]) => !id.startsWith('u:'))) };
   const { next, nouveaux, regles } = compare(prev, now);
   fs.writeFileSync(stateFile, JSON.stringify(next));
   return rondeMessage(nouveaux, regles);
