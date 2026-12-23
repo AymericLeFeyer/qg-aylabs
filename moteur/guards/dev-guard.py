@@ -31,7 +31,11 @@ RULES = [
     (r"\b(ssh|scp|sftp|rsync)\b", "connexion à une autre machine"),
     (r"(192\.168\.68\.\d+|lefeyer\.fr)[^|;&]*(-X\s*(POST|PUT|DELETE|PATCH)|--request|--data|-d\s)|(-X\s*(POST|PUT|DELETE|PATCH)|--request)[^|;&]*(192\.168\.68\.\d+|lefeyer\.fr)", "écrire sur un service du homelab"),
     (r"\b(sudo|doas|shutdown|reboot|halt|diskutil|mkfs|launchctl|pkill|killall|crontab|defaults\s+write|csrutil|chflags)\b|\bdd\s+if=", "commande système"),
-    (r"\bgh\s+(repo\s+(delete|archive|edit|rename)|release\s+(delete|create)|secret|variable|workflow\s+(run|disable)|run\s+(rerun|cancel)|api\b)", "action sur GitHub"),
+    # relancer les jobs en échec d'un run (gh run rerun <id> --failed [-R owner/dépôt]) n'est pas destructif : permis
+    # (22/12, panne passagère de l'API GitHub) ; --failed obligatoire (un run réussi, une release, n'est jamais rejoué) ;
+    # toute autre forme de rerun, et le reste de gh en écriture, non
+    (r"\bgh\s+(repo\s+(delete|archive|edit|rename)|release\s+(delete|create)|secret|variable|workflow\s+(run|disable)|run\s+cancel|api\b)"
+     r"|\bgh\s+run\s+rerun\b(?!(?=[^;&|\n]*\s\d+\b)(?=[^;&|\n]*\s--failed\b)(\s+(\d+|--failed|(-R|--repo)(\s+|=)[\w.-]+/[\w.-]+))+\s*($|[;&|\n]))", "action sur GitHub"),
     (r"\bnpm\s+(publish|unpublish|deprecate)\b|\b(pnpm|yarn)\s+publish\b", "publier un paquet"),
     # en position de commande ou avec ses options : pas la classe Tailwind « truncate » ni f.truncate() d'un script
     (r"(^|[;&|(]\s*|\n\s*|\bxargs\s+)(truncate|shred)(\s|$)|\btruncate\s+(-s|--size|-r|--reference)|\bshred\s+-|>\s*/dev/(sd|disk)", "effacement de données"),

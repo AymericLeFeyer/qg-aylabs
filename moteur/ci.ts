@@ -1,6 +1,8 @@
 // La ronde CI du Veilleur : toutes les 30 minutes, regarde les GitHub Actions de chaque dépôt d'Aymeric dans ~/Git
 // (branche main ou master). Quand une pipeline casse : un message Telegram, et une tâche dans le projet de ce dépôt
 // (story « Pipelines en échec »), avec le lien et la fin du log. Quand elle repasse au vert : un message « rétabli ».
+// Une panne passagère (API GitHub, registre, réseau) : le Sysadmin relance une fois les jobs en échec, sans rien dire ;
+// la tâche et le message seulement si la relance échoue aussi.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,6 +12,8 @@ import { addTask, listItems, listProjets, commentItem } from './projets.ts';
 const GIT = path.join(os.homedir(), 'Git');
 const OWNER = 'AymericLeFeyer';
 const STATE = path.join(os.homedir(), 'Library/Caches/qg-aylabs/ci.json');
+/** Les runs déjà relancés (slug#id → date) : jamais deux relances pour un même run. */
+const RERUNS = path.join(os.homedir(), 'Library/Caches/qg-aylabs/ci-relances.json');
 const GH = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh'].find((p) => fs.existsSync(p)) ?? 'gh';
 const STORY = 'Pipelines en échec';
 const MAX_AGE_MS = 7 * 24 * 3600_000;
@@ -64,14 +68,40 @@ function repos(): Map<string, string> {
 }
 
 /** Les lignes utiles d'un log en échec : celles qui parlent d'erreur (les 20 dernières), sinon la fin du log. */
+const logLines = (out: string) => out.split('\n').map((l) => l.replace(/^[^\t]*\t[^\t]*\t/, '').replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '')).filter((l) => l.trim());
 export function errorLines(out: string): string {
-  const lines = out.split('\n').map((l) => l.replace(/^[^\t]*\t[^\t]*\t/, '').replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '')).filter((l) => l.trim());
+  const lines = logLines(out);
   const errors = lines.filter((l) => /##\[error\]|\berror\b|failed|✗|exit code [1-9]/i.test(l));
   return (errors.length ? errors.slice(-20) : lines.slice(-25)).join('\n');
 }
 
 /** Une panne passagère (registre, réseau, quota) : relancer suffit, rien à corriger dans le code. */
-export const TRANSIENT = /\b50[234]\b|bad gateway|service unavailable|gateway time-?out|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|could not resolve host|TLS handshake|rate limit|toomanyrequests|connection reset|unexpected EOF|runner .* lost communication/i;
+export const TRANSIENT = /\b50[0234]\b|no server is currently available|internal server error|bad gateway|service unavailable|gateway time-?out|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|socket hang up|could not resolve host|TLS handshake|rate limit|toomanyrequests|connection reset|unexpected EOF|runner .* lost communication/i;
+
+/**
+ * La panne passagère d'un run en échec, s'il y en a une : cherchée dans les lignes d'erreur et la fin du log (pas dans
+ * tout le log, où un « timeout » de réglage traîne parfois), et dans l'erreur de gh lui-même quand l'API ne répond pas.
+ */
+export function transientCause(log: string, ghError = ''): string | null {
+  const where = [errorLines(log), logLines(log).slice(-40).join('\n'), ghError].join('\n');
+  return TRANSIENT.exec(where)?.[0] ?? null;
+}
+
+export const rerunKey = (slug: string, run: Run) => `${slug}#${run.databaseId}`;
+export type Decision = { action: 'rerun'; cause: string } | { action: 'alert'; cause: string | null; reran: boolean };
+/**
+ * Relancer ou alerter : une panne passagère sur un run jamais relancé (ni par nous, ni à la main) se relance une fois ;
+ * le reste (vraie erreur, relance déjà faite qui échoue encore) devient une tâche et un message.
+ */
+export function decide(run: Run, slug: string, cause: string | null, reruns: Record<string, string>): Decision {
+  const reran = rerunKey(slug, run) in reruns;
+  if (cause && !reran && (run.attempt ?? 1) < 2) return { action: 'rerun', cause };
+  return { action: 'alert', cause, reran };
+}
+/** Les relances gardées : 14 jours (un run plus vieux ne revient plus dans la ronde, qui s'arrête à 7). */
+export function keepReruns(reruns: Record<string, string>, now = Date.now()): Record<string, string> {
+  return Object.fromEntries(Object.entries(reruns).filter(([, at]) => now - Date.parse(at) < 14 * 24 * 3600_000));
+}
 
 const QG = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
 /** Le Développeur reçoit la tâche (par le QG : l'échange apparaît dans le labo, la tâche suit ses commentaires). */
@@ -114,6 +144,7 @@ async function noteTask(dir: string, run: Run, log: string): Promise<{ text: str
 }
 
 export async function ciRound(send: (text: string) => Promise<unknown>, log: (s: string) => void): Promise<string> {
+  const log_ = (s: string) => log(`ronde CI : ${s}`);
   let before: Record<string, string | number> = {};
   try { before = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { /* première ronde */ }
   const all = repos();
@@ -126,21 +157,38 @@ export async function ciRound(send: (text: string) => Promise<unknown>, log: (s:
     } catch { unreachable++; }
   }
   const { broken, healed, now } = diff(before, latest);
+  let reruns: Record<string, string> = {};
+  try { reruns = keepReruns(JSON.parse(fs.readFileSync(RERUNS, 'utf8'))); } catch { /* aucune relance encore */ }
   const lines: string[] = [];
+  let rerun = 0;
   for (const { repo, run } of broken) {
     const slug = all.get(repo)!;
-    const log = await gh(['run', 'view', String(run.databaseId), '-R', slug, '--log-failed'], 60_000).then(errorLines, () => '');
+    let ghError = '';
+    const raw = await gh(['run', 'view', String(run.databaseId), '-R', slug, '--log-failed'], 60_000).catch((e: Error) => { ghError = e.message; return ''; });
+    const log = errorLines(raw);
     const head = `• ${repo} : « ${run.workflowName} » a échoué (${run.displayTitle.slice(0, 80)})`;
-    // panne passagère, premier essai : le Sysadmin relance lui-même les jobs en échec, une seule fois
-    const cause = TRANSIENT.exec(log)?.[0];
-    if (cause && (run.attempt ?? 1) < 2) {
-      const ok = await gh(['run', 'rerun', String(run.databaseId), '-R', slug, '--failed']).then(() => true, () => false);
-      if (ok) { lines.push(`${head} — souci passager (${cause}) : relancée automatiquement\n  ${run.url}`); continue; }
+    const d = decide(run, slug, transientCause(raw, ghError), reruns);
+    if (d.action === 'rerun') {
+      // panne passagère, premier essai : le Sysadmin relance lui-même les jobs en échec, une seule fois, sans rien dire
+      reruns[rerunKey(slug, run)] = new Date().toISOString();
+      const ok = await gh(['run', 'rerun', String(run.databaseId), '-R', slug, '--failed']).then(() => true, (e: Error) => { log_(`relance de ${slug} ${run.databaseId} refusée : ${e.message.slice(0, 200)}`); return false; });
+      if (ok) {
+        log_(`${repo} : « ${run.workflowName} » relancée (souci passager : ${d.cause})`);
+        rerun++;
+        // pas encore un échec : l'état d'avant reste (pas de faux « rétabli » si la relance passe)
+        const key = `${repo}/${run.workflowName}`;
+        if (key in before) now[key] = before[key]!; else delete now[key];
+        continue;
+      }
     }
+    const why = d.action === 'rerun' ? ` — souci passager (${d.cause}), relance refusée par GitHub`
+      : d.reran ? ` — relancée une fois après un souci passager, échoue encore${d.cause ? ` (${d.cause})` : ''}` : '';
     const task = await noteTask(repo, run, log).catch((e: Error) => ({ text: `tâche pas créée (${e.message})`, project: null }));
     const dev = task.project ? await launchDev(task.project, repo, slug, run).catch((e: Error) => `le Tech lead n’a pas pu partir (${e.message})`) : '';
-    lines.push(`${head} — ${[task.text, dev].filter(Boolean).join(', ')}\n  ${run.url}`);
+    lines.push(`${head}${why} — ${[task.text, dev].filter(Boolean).join(', ')}\n  ${run.url}`);
   }
+  fs.mkdirSync(path.dirname(RERUNS), { recursive: true });
+  fs.writeFileSync(RERUNS, JSON.stringify(reruns));
   for (const k of healed) { const i = k.indexOf('/'); await healTask(k.slice(0, i), k.slice(i + 1)).catch(() => {}); }
   if (lines.length || healed.length) {
     const text = [
@@ -151,7 +199,7 @@ export async function ciRound(send: (text: string) => Promise<unknown>, log: (s:
   }
   fs.mkdirSync(path.dirname(STATE), { recursive: true });
   fs.writeFileSync(STATE, JSON.stringify(now));
-  const summary = `${all.size} dépôts, ${latest.length} workflows, ${Object.keys(now).length} en échec, ${broken.length} nouveau(x), ${healed.length} rétabli(s)${unreachable ? `, ${unreachable} injoignable(s)` : ''}`;
+  const summary = `${all.size} dépôts, ${latest.length} workflows, ${Object.keys(now).length} en échec, ${broken.length - rerun} nouveau(x), ${rerun ? `${rerun} relancé(s), ` : ''}${healed.length} rétabli(s)${unreachable ? `, ${unreachable} injoignable(s)` : ''}`;
   log(`ronde CI : ${summary}`);
   return summary;
 }

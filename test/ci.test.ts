@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRANSIENT, diff, errorLines, latestByWorkflow, mark, type Run } from '../moteur/ci.ts';
+import { TRANSIENT, decide, diff, errorLines, keepReruns, latestByWorkflow, mark, rerunKey, transientCause, type Run } from '../moteur/ci.ts';
 
 const run = (id: number, wf: string, conclusion: string, at: string, branch = 'main'): Run =>
   ({ databaseId: id, workflowName: wf, headBranch: branch, status: 'completed', conclusion, displayTitle: `commit ${id}`, createdAt: at, url: `https://x/${id}` });
@@ -41,4 +41,28 @@ test('ronde CI : signale une fois, puis le retour au vert', () => {
 test('ronde CI : le log garde les lignes d’erreur', () => {
   const log = 'build\tstep\t2026-12-19T08:00:20.1Z #5 ERROR: failed to fetch\nbuild\tstep\t2026-12-19T08:00:23.2Z builder removed\nbuild\tstep\t2026-12-19T08:00:23.3Z ##[error]Process completed with exit code 1.';
   assert.equal(errorLines(log), '#5 ERROR: failed to fetch\n##[error]Process completed with exit code 1.');
+});
+
+test('ronde CI : une panne passagère de GitHub se relance une fois, sans tâche', () => {
+  // 22/12, dépôt aylabs : l'API GitHub ne répondait plus
+  const log = 'release\tPublish\t2026-12-22T08:00:20.1Z Pushing image…\nrelease\tPublish\t2026-12-22T08:00:23.2Z No server is currently available to service your request. Sorry about that.\nrelease\tPublish\t2026-12-22T08:00:23.3Z ##[error]Process completed with exit code 1.';
+  assert.match(transientCause(log) ?? '', /no server is currently available/i);
+  for (const t of ['HTTP 503: Service Unavailable', 'gh: Internal Server Error (HTTP 500)', 'API rate limit exceeded for installation', 'read ECONNRESET', 'Get "https://api.github.com": dial tcp: i/o timeout', 'error: RPC failed; HTTP 504 curl 22'])
+    assert.ok(transientCause(t), t);
+  assert.equal(transientCause("src/app.ts(12,3): error TS2322: Type 'string' is not assignable\n##[error]Process completed with exit code 2."), null);
+  assert.equal(transientCause('', 'Command failed: gh run view 1 --log-failed\nHTTP 502: Bad Gateway'), '502', 'gh lui-même en panne : passager aussi');
+  // ce qui suit une vraie panne dans le log (une ligne « timeout » de réglage tout en haut) ne compte pas
+  const long = ['x\ty\t2026-12-22T08:00:00Z timeout-minutes: 10', ...Array.from({ length: 60 }, (_, i) => `x\ty\t2026-12-22T08:00:01Z test ${i} ok`), 'x\ty\t2026-12-22T08:00:02Z ##[error]Process completed with exit code 1.'].join('\n');
+  assert.equal(transientCause(long), null);
+
+  const r: Run = { databaseId: 42, workflowName: 'Release', headBranch: 'main', status: 'completed', conclusion: 'failure', displayTitle: 'x', createdAt: '2026-12-22T08:00:00Z', url: 'u' };
+  assert.deepEqual(decide(r, 'A/aylabs', '503', {}), { action: 'rerun', cause: '503' });
+  assert.deepEqual(decide(r, 'A/aylabs', null, {}), { action: 'alert', cause: null, reran: false }, 'vraie erreur : tâche et message');
+  const done = { [rerunKey('A/aylabs', r)]: '2026-12-22T08:30:00Z' };
+  assert.deepEqual(decide({ ...r, attempt: 2 }, 'A/aylabs', '503', done), { action: 'alert', cause: '503', reran: true }, 'la relance échoue aussi : on alerte');
+  assert.deepEqual(decide(r, 'A/aylabs', '503', done), { action: 'alert', cause: '503', reran: true }, 'jamais deux relances du même run');
+  assert.equal(decide({ ...r, attempt: 2 }, 'A/aylabs', '503', {}).action, 'alert', 'déjà relancé à la main');
+  assert.equal(decide(r, 'A/autre', '503', done).action, 'rerun', 'un autre dépôt, un autre run');
+  const now = Date.parse('2026-12-23T00:00:00Z');
+  assert.deepEqual(keepReruns({ a: '2026-12-22T00:00:00Z', b: '2026-12-01T00:00:00Z' }, now), { a: '2026-12-22T00:00:00Z' });
 });

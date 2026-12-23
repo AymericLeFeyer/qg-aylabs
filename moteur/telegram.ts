@@ -52,6 +52,18 @@ export function plan(ask: Pick<Ask, 'agent' | 'status'>, cards: AskCard[]): 'rep
   return c.reply ? 'reply' : c.launch ? 'launch' : c.open ? 'open' : 'none';
 }
 
+/**
+ * Un agent sans réponse directe : une question d'état (« il en est où ? ») reçoit ce que le QG sait, puis le bouton ;
+ * une demande à un agent qui n'a qu'une session la lance tout de suite (20/12 : un « relance-le » restait « proposé,
+ * pas lancé » alors qu'Aymeric attendait) ; un agent d'appli garde son bouton « Ouvrir ».
+ */
+export function nextStep(p: 'launch' | 'open', text: string, etat = true): 'etat' | 'session' | 'ouvrir' {
+  if (etat && isStateQuestion(text)) return 'etat';
+  // « merci », « ok », « super » : rien à lancer, le bouton reste proposé
+  if (/^\s*(merci( beaucoup)?|ok|okay|super|top|parfait|cool|nickel|d'accord|ça marche|ca marche|👍|🙏)[\s!.]*$/i.test(text.replace(/’/g, "'"))) return 'ouvrir';
+  return p === 'launch' ? 'session' : 'ouvrir';
+}
+
 /** « Il en est où ? », « tu vois… », « il tourne ? » : une question sur l'état, pas une demande de travail. */
 export function isStateQuestion(text: string): boolean {
   const t = text.toLowerCase().replace(/[’']/g, "'");
@@ -358,7 +370,8 @@ export function startTelegram(d: TelegramDeps) {
       case 'launch':
       case 'open': {
         // une question d'état (« il en est où ? ») : d'abord ce que le QG sait, puis le bouton pour le vrai travail
-        const etat = isStateQuestion(text) && d.etat ? await d.etat(c!.id).catch((e: Error) => { d.log(`Telegram : état de ${c!.id} : ${e.message}`); return ''; }) : '';
+        const step = nextStep(plan(ask, cards) as 'launch' | 'open', text, !!d.etat);
+        const etat = step === 'etat' ? await d.etat!(c!.id).catch((e: Error) => { d.log(`Telegram : état de ${c!.id} : ${e.message}`); return ''; }) : '';
         const button = c!.launch
           ? { reply_markup: { inline_keyboard: [[{ text: etat ? `Session avec ${c!.name}` : 'Lancer la session', callback_data: `s:${ask.id}:${c!.id}` }]] } }
           : { reply_markup: { inline_keyboard: [[{ text: 'Ouvrir', url: c!.open!.url }]] } };
@@ -368,6 +381,22 @@ export function startTelegram(d: TelegramDeps) {
           const { ask: withAlso } = await d.qg<{ ask: Ask }>(`/api/moteur/asks/${ask.id}/also`, { history: before });
           also = withAlso.answer ?? '';
           for (const part of chunks(await short(also))) await send(md(part), {}, w);
+        }
+        if (step === 'session') {
+          // un agent qui n'a qu'une session : elle part tout de suite (même appel que le bouton), le bouton reste en secours
+          try {
+            await d.qg(`/api/moteur/asks/${ask.id}/go`, { agent: c!.id, mode: 'launch', history: before });
+          } catch (e) {
+            if (also) keep(text, `${also}\n\n(session avec ${c!.name} pas lancée)`, c!.id, w);
+            // agent occupé, moteur, QG : Aymeric le sait, et « Relancer » refait la demande
+            await failed(text, before, `la session avec ${c!.name} n’a pas pu partir (${(e as Error).message})`, w);
+            return;
+          }
+          const said = `(session de travail lancée avec ${c!.name})`;
+          keep(text, also ? `${also}\n\n${said}` : said, c!.id, w);
+          const secours = { reply_markup: { inline_keyboard: [[{ text: `Session avec ${c!.name}`, callback_data: `s:${ask.id}:${c!.id}` }]] } };
+          await send(`Session lancée avec ${esc(c!.name)} : reprends-la depuis l’appli Claude.`, secours, w);
+          return;
         }
         const said = etat ? `Ce que le QG sait de ${c!.name} :\n${etat}` : c!.launch ? `(propose une session de travail avec ${c!.name})` : `(propose ${c!.open!.label})`;
         keep(text, also ? `${also}\n\n${said}` : said, c!.id, w);
