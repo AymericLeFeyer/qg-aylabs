@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENTS, LLMS, TOOLS } from '../shared/team.ts';
+import { AGENTS, LLMS, TOOLS, euros } from '../shared/team.ts';
 import { checkTeam, initials, stateOf, withOverrides } from '../shared/org.ts';
 import { TEAMS } from '../shared/types.ts';
 
@@ -260,4 +260,22 @@ test('GO dans la conversation : seuls les mots d’Aymeric comptent, jamais le G
   assert.equal(pickGo('Dans le projet « Homelab », c’est son GO pour Watched et le compte propriétaire Plex, vas-y maintenant.', [watched]), watched);
   assert.equal(isChatGo(aymericWords('Mets à jour minix.\n\nLa demande d’origine d’Aymeric : « ok go »')), true);
   assert.equal(aymericWords('GO pour minix'), 'GO pour minix');
+});
+
+test('Comptable : tous les montants de son contexte arrivent en euros, aucun champ en centimes (bug ×100 du 23/12)', () => {
+  assert.deepEqual(euros({ amountCents: 40000, a: [{ adsenseCents: 123456, x: 'Cents' }], nul: { manualCashCents: null } }), { amount: 400, a: [{ adsense: 1234.56, x: 'Cents' }], nul: { manualCash: null } });
+  const ctx = AGENTS.find((a) => a.id === 'comptable')!.reply!.context!;
+  const analytics = { totals: { adsenseCents: 50000 }, previousTotals: { adsenseCents: 1 }, series: [{ period: '2026-12', manualCashCents: 40000, inKindCents: 50000 }], byCategory: [{ category: 'sponso', amountCents: 40000 }], byExpenseCategory: [], byChannel: [] };
+  const sponsos = [{ label: 'Kaspersky', amountCents: 40000, status: 'paye', deadline: null, paidAt: '2026-12-10' }, { label: 'Aqara', amountCents: 50000, status: 'a_facturer', deadline: null, paidAt: null }];
+  const centimes = (v: unknown): string[] => !v || typeof v !== 'object' ? [] : Object.entries(v).flatMap(([k, x]) => [...(/cents?$/i.test(k) ? [k] : []), ...centimes(x)]);
+  for (const c of ctx.filter((c) => c.pick)) {
+    assert.doesNotMatch(c.label, /centime/i, c.label);
+    const out = c.pick!(c.url.includes('sponsorships') ? sponsos : analytics);
+    assert.deepEqual(centimes(out), [], c.label);
+  }
+  const s = ctx.find((c) => c.url.includes('sponsorships'))!.pick!(sponsos) as any[];
+  assert.deepEqual(s.map((x) => [x.sponso, x.montant]), [['Kaspersky', 400], ['Aqara', 500]]);
+  const a = ctx.find((c) => c.url.includes('analytics'))!.pick!(analytics) as any;
+  assert.equal(a.parMois[0].manualCash, 400);
+  assert.equal(a.totaux.adsense, 500);
 });

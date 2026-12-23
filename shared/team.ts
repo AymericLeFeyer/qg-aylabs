@@ -127,6 +127,19 @@ export const LLMS: Llm[] = [
     strength: 'Gratuite et privée : les données restent à la maison. Plus lente (1 à 4 min) et moins fine que Claude : pour lire, trier, résumer et agir sur des données privées.', note: 'Le moteur du Mac fait la boucle avec les outils MCP (moteur/ollama.ts) : un agent `llm: \'local\'` avec `reply.mcp` lit et agit sans passer par le cloud. Une demande à la fois (moteur/maison.ts).' },
 ];
 
+/** Les montants en centimes de Creator Studio passés en euros, à toute profondeur : une clé `…Cents` (ou `…_cents`) devient
+ *  la même clé sans le suffixe, valeur / 100 (`amountCents: 40000` → `amount: 400`). Pour les agents locaux, qui ne
+ *  convertissent pas de façon sûre. */
+export function euros(v: unknown): any {
+  if (Array.isArray(v)) return v.map(euros);
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => {
+    const m = /^(.*?)_?[Cc]ents$/.exec(k);
+    if (m && (typeof x === 'number' || x === null)) return [m[1] || 'montant', x === null ? null : Math.round(x) / 100];
+    return [k, euros(x)];
+  }));
+}
+
 export const AGENTS: AgentDef[] = [
   {
     id: 'ayko', name: 'Ayko', role: 'Assistant vocal', kind: 'agent', team: 'maison', color: '#5fd4ff',
@@ -611,10 +624,12 @@ export const AGENTS: AgentDef[] = [
     mission: 'Suit le chiffre d’affaires de la chaîne (sponsos, affiliations, plateformes), les dépenses et ce qui reste à facturer ou à encaisser.',
     grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'chiffre d’affaires, dépenses, sponsos' }],
     reply: { context: [
-      { label: 'Argent de l’année, mois par mois (Creator Studio, montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={yearStart}&to={today}&granularity=month',
-        pick: (d: any) => ({ totaux: d.totals, anneePrecedente: d.previousTotals, parMois: d.series, parCategorie: d.byCategory, depensesParCategorie: d.byExpenseCategory, parChaine: d.byChannel }) },
-      { label: 'Sponsos (montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/sponsorships',
-        pick: (d: any) => d.map((s: any) => ({ sponso: s.label, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt })) },
+      // Creator Studio compte en centimes : tout passe en euros avant d'arriver au Comptable (le 23/12, qwen3 lisait
+      // 40000 centimes comme 40 000 €, Kaspersky au lieu de 400 €)
+      { label: 'Argent de l’année, mois par mois (Creator Studio, montants en euros)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={yearStart}&to={today}&granularity=month',
+        pick: (d: any) => euros({ totaux: d.totals, anneePrecedente: d.previousTotals, parMois: d.series, parCategorie: d.byCategory, depensesParCategorie: d.byExpenseCategory, parChaine: d.byChannel }) },
+      { label: 'Sponsos (montants en euros)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/sponsorships',
+        pick: (d: any) => euros(d.map((s: any) => ({ sponso: s.label, montantCents: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt }))) },
       // moteur/compta.ts : la synthèse de Money (grand livre d'Indy déposé par Aymeric chaque semaine, montants en euros)
       { label: 'Synthèse de Money : le grand livre d’Indy déposé par Aymeric chaque semaine (montants en euros)', url: 'compta:' },
     ] },
