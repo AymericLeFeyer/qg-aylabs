@@ -127,7 +127,10 @@ export function isExplicitOrder(raw: string): boolean {
   // seuls les mots d'Aymeric comptent (dans un relais, sa demande d'origine)
   const t = aymericWords(raw).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
   if (/^(non|attends|attendons|pas maintenant|surtout pas)\b/.test(t)) return false;
-  const accord = /\b(vas[- ]y|fais[- ]le|fais[- ]la|go|lance[- ]la|lance[- ]le|c'?est bon|ok pour|je valide|on y va)\b|\boui\b/;
+  // « ne lance rien », « sans rien modifier », « lecture seule » : où qu'il soit, un refus d'agir l'emporte (23/12)
+  if (/\b(ne|n')\s*(lance|lancez|fais|faites|modifie|modifiez|touche|touchez|change|changez|execute|executez|applique|appliquez)\s+(rien|pas)\b|\bsans rien (modifier|changer|toucher|lancer)\b|\ben lecture seule\b|\baymeric decidera\b/.test(t)) return false;
+  // « fais-le », « lance-la » : impératif seulement en tête de phrase ou avec le trait d'union (« a lancé le 133 » n'en est pas un, 23/12)
+  const accord = /\b(vas[- ]y|fais-le|fais-la|lance-la|lance-le|go|c'?est bon|ok pour|je valide|on y va)\b|\boui\b|^(fais|lance) (le|la)\b/;
   // une question sans accord n'est pas un ordre
   if (t.includes('?') && !accord.test(t)) return false;
   const ordre = /^(tu peux |peux[- ]tu |stp |s'il te plait )?(le |la |les )?(redemarre|reboote|mets a jour|mettre a jour|upgrade|relance|repare|reparer|applique|installe|nettoie|nettoyer|redemarrer|rebooter|relancer|appliquer|installer|depile|corrige|regle|traite|occupe[- ]toi|deploie|redeploie|fais (les|la|le|ces|tout|toutes)\b)/;

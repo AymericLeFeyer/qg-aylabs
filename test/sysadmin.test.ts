@@ -134,14 +134,18 @@ import { isExplicitOrder } from '../moteur/intervention.ts';
 
 test('Sysadmin : « tu peux redémarrer minix oui » vaut GO ; une question, un rapport ou un refus non', () => {
   for (const t of ['tu peux redemarrer minix oui', 'Tu peux redémarrer minix, vas-y', 'Redémarre minix', 'mets à jour minix',
-    'vas-y fais-le', 'oui', 'GO', 'ok pour la mise à jour', 'mets à jour beelink puis minix', 'relance la sauvegarde de la 105',
+    'vas-y fais-le', 'lance-la', 'fais le', 'oui', 'GO', 'ok pour la mise à jour', 'mets à jour beelink puis minix', 'relance la sauvegarde de la 105',
     'Il y a pas mal de mises à jour à faire, vas-y, mets à jour. Juste, Optiplex, tu le mets à jour plus tard.',
     'Go pour les mises à jour, je te le donne ici, vas-y, fais les mises à jour', 'dépile les tâches du projet Homelab', 'corrige les erreurs de Gitea',
     'Mets à jour Gitea.\n\nLa demande d’origine d’Aymeric : « mets à jour Gitea »'])
     assert.ok(isExplicitOrder(t), t);
   for (const t of ['tu peux redémarrer minix ?', 'faut-il mettre à jour minix ?', 'regarde les backups', 'fais-moi un rapport sur minix',
     'ne redémarre pas minix', 'non', 'attends avant de mettre à jour', 'pourquoi la sauvegarde échoue', 'il y a des paquets à mettre à jour ?',
-    'GO, mets à jour.\n\nLa demande d’origine d’Aymeric : « regarde les backups »', 'mets à jour minix plus tard'])
+    'GO, mets à jour.\n\nLa demande d’origine d’Aymeric : « regarde les backups »', 'mets à jour minix plus tard',
+    // 23/12 : un compte rendu au passé n'est pas un « lance-le », et « ne lance rien » l'emporte sur le reste
+    'Au démarrage, pve-guests a lancé le 133 à 11:00:06 et le NFS n’a été monté qu’à 11:00:10.',
+    'Le 133 a été relancé et tourne. Prépare une intervention pour minix, avec retour en arrière. Ne lance rien : Aymeric décidera dans la tâche.',
+    'Fais un diagnostic sans rien modifier, puis corrige le plan.'])
     assert.ok(!isExplicitOrder(t), t);
   assert.match(INTERVENTION_RULES, /vaut GO : le moteur la note comme GO et la lance tout de suite/);
 });
