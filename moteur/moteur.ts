@@ -56,7 +56,7 @@ import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, 
 import { Indisponible, LOCAL_TOOLS_RULES, RICK, claudeMcpArgs, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
-import { DONE, PROJETS_RULES, WANTS_TASKS, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, tasksNamedElsewhere, type ProjetItem, type Report } from './projets.ts';
+import { DONE, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -1120,16 +1120,15 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   if (free) await precheck(path.join(GIT, repo));
   // « fais les tâches du labo », « lance un chantier sur la story … » : la Cheffe de projet lui passe les tâches prêtes du projet
   // de ce dépôt (celles de la story nommée, s'il y en a une), avec leur description et les réponses d'Aymeric
-  let all = await tasksForRepo(repo).catch(() => null);
-  const story = all ? namedStory(String(text), all.stories) : null;
-  // une tâche nommée (id ou titre entre guillemets) : elle seule, pas toute sa story ni le projet
-  let named = all && !story ? namedTasks(String(text), all.named) : [];
-  // nommée dans un autre projet que celui du dépôt (Money, travaillé dans aylabs-creator-studio) : c'est elle qu'on suit
-  // et qu'on commente, jamais une copie notée dans le projet du dépôt
-  if (!story && !named.length) {
-    const other = await tasksNamedElsewhere(String(text), all?.project.id ?? null).catch(() => null);
-    if (other) { all = other; named = namedTasks(String(text), other.named); }
-  }
+  // le projet nommé, puis les tâches citées par leur id, puis la story (dans ce projet seulement : « Depuis News » existe
+  // dans plusieurs), puis les tâches nommées par leur titre ; nommées dans un autre projet que celui du dépôt (Money,
+  // travaillé dans un autre dépôt) : c'est elles qu'on suit et qu'on commente, jamais une copie dans le projet du dépôt
+  const base = await tasksForRepo(repo).catch(() => null);
+  const picked = await backlogFor(String(text), base).catch(() => {
+    const story = base ? namedStory(String(text), base.stories) : null;
+    return { all: base, story, named: base && !story ? namedTasks(String(text), base.named) : [] };
+  });
+  const { all, story, named } = picked;
   const backlog = all && (story || named.length || WANTS_TASKS.test(String(text)))
     ? { ...all, story, tasks: named.length ? named : story ? all.tasks.filter((t) => t.parentId === story.id) : all.tasks } : null;
   // déjà livrées (commit cité), repassées « à faire » par Aymeric pour demander pourquoi elles ne sont pas à valider ou dire

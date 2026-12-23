@@ -246,18 +246,56 @@ export async function tasksForRepo(repo: string): Promise<{ project: ProjetProje
 /** Les tâches qu'une demande nomme (id, titre entre guillemets) dans un autre projet que celui du dépôt : le projet Money,
  *  sans dépôt à lui, travaillé dans aylabs-creator-studio. C'est elles qu'on suit et dont on rend compte (commentaire,
  *  statut), jamais une copie dans le projet du dépôt. null = rien de nommé ailleurs. */
+/** `pickBacklog` avec les éléments ouverts de tous les projets lus dans Projets. */
+export async function backlogFor(text: string, base: Scope | null): Promise<ReturnType<typeof pickBacklog>> {
+  return pickBacklog(text, base, await listItems('status=open'), await listProjets());
+}
+
 export async function tasksNamedElsewhere(text: string, projectId: string | null): Promise<Awaited<ReturnType<typeof tasksForRepo>>> {
   return pickElsewhere(text, projectId, await listItems('status=open'), await listProjets());
 }
 
+type Scope = NonNullable<Awaited<ReturnType<typeof tasksForRepo>>>;
+const ready = (i: ProjetItem) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier');
+/** Ce que le Tech lead peut recevoir d'un projet (comme `tasksForRepo`), tiré des éléments ouverts de tous les projets. */
+export function scopeOf(project: ProjetProject, items: ProjetItem[]): Scope {
+  const own = items.filter((i) => i.projectId === project.id);
+  return { project, tasks: own.filter((i) => i.kind === 'tache' && i.status === 'a_faire'), stories: own.filter((i) => i.kind === 'story'), named: own.filter(ready), open: own };
+}
+
 export function pickElsewhere(text: string, projectId: string | null, items: ProjetItem[], projets: ProjetProject[]): Awaited<ReturnType<typeof tasksForRepo>> {
-  const ready = (i: ProjetItem) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier');
   const hit = namedTasks(text, items.filter((i) => ready(i) && i.projectId !== projectId))[0];
   if (!hit) return null;
   const project = projets.find((p) => p.id === hit.projectId);
-  if (!project) return null;
-  const own = items.filter((i) => i.projectId === project.id);
-  return { project, tasks: own.filter((i) => i.kind === 'tache' && i.status === 'a_faire'), stories: own.filter((i) => i.kind === 'story'), named: own.filter(ready), open: own };
+  return project ? scopeOf(project, items) : null;
+}
+
+/**
+ * Le projet, la story et les tâches qu'une demande au Tech lead vise. Plusieurs projets ont une story au même titre
+ * (« Depuis News » dans QG AyLabs, Homelab, Money…) : le 23/12, « Lancer » sur une tâche de Money prenait la story vide
+ * d'un autre projet (« aucune tâche prête »), et une demande qui citait 4 tâches par leur id n'en recevait que 2.
+ * Dans l'ordre : le projet nommé entre guillemets l'emporte sur celui du dépôt ; des tâches citées par leur id, elles
+ * seules (même si une story est nommée), ici puis ailleurs ; une tâche nommée par son titre entre guillemets, elle seule ;
+ * une story citée par son id, puis par son titre, dans ce projet seulement ; enfin une tâche nommée dans un autre projet. `base` = le projet du dépôt (`tasksForRepo`).
+ */
+export function pickBacklog(text: string, base: Scope | null, items: ProjetItem[], projets: ProjetProject[]): { all: Scope | null; story: ProjetItem | null; named: ProjetItem[] } {
+  let all = base;
+  const scope = (projectId: string) => { const p = projets.find((x) => x.id === projectId); return p ? scopeOf(p, items) : null; };
+  const quoted = byQuotedProject(text, projets.filter((p) => !p.archived));
+  if (quoted && quoted.id !== all?.project.id) all = scopeOf(quoted, items);
+  const ids = all ? idNamed(text, all.named) : [];
+  if (ids.length) return { all, story: null, named: ids };
+  const far = idNamed(text, items.filter((i) => ready(i) && i.projectId !== all?.project.id))[0];
+  const there = far && scope(far.projectId);
+  if (there) return { all: there, story: null, named: idNamed(text, there.named) };
+  const storyId = items.find((i) => i.kind === 'story' && text.includes(i.id));
+  if (storyId && storyId.projectId !== all?.project.id) all = scope(storyId.projectId) ?? all;
+  const named = all ? namedTasks(text, all.named) : [];
+  if (named.length) return { all, story: null, named };
+  const story = all ? (all.stories.find((s) => text.includes(s.id)) ?? namedStory(text, all.stories)) : null;
+  if (story) return { all, story, named: [] };
+  const other = pickElsewhere(text, all?.project.id ?? null, items, projets);
+  return other ? { all: other, story: null, named: namedTasks(text, other.named) } : { all, story: null, named: [] };
 }
 
 /** La tâche qu'une suite vise (« fais aussi le filtre pour les tâches à valider », juste après la livraison) : la tâche
@@ -346,10 +384,15 @@ export const deliveredReply = (commit: string) => `Livrée par le commit ${commi
 
 /** Les tâches que la demande nomme : par leur id, sinon par leur titre entre guillemets (« fais la tâche « … » »).
  *  Rien de nommé = []. Le 19/12, une seule tâche demandée, les 3 de sa story données (deux étaient « à valider »). */
-export function namedTasks<T extends { id: string; title: string }>(text: string, tasks: T[]): T[] {
-  // l'id entier, ou ses 8 premiers caractères (« la tâche fb735fa1 », comme Projets et la Cheffe de projet l'abrègent)
+/** Les tâches citées par leur id entier, ou ses 8 premiers caractères (« la tâche fb735fa1 », comme Projets et la Cheffe
+ *  de projet l'abrègent). */
+export function idNamed<T extends { id: string }>(text: string, tasks: T[]): T[] {
   const short = new Set([...text.matchAll(/\b([0-9a-f]{8})\b/g)].map((m) => m[1]!));
-  const byId = tasks.filter((t) => text.includes(t.id) || (/^[0-9a-f]{8}-/.test(t.id) && short.has(t.id.slice(0, 8))));
+  return tasks.filter((t) => text.includes(t.id) || (/^[0-9a-f]{8}-/.test(t.id) && short.has(t.id.slice(0, 8))));
+}
+
+export function namedTasks<T extends { id: string; title: string }>(text: string, tasks: T[]): T[] {
+  const byId = idNamed(text, tasks);
   if (byId.length) return byId;
   const out: T[] = [];
   for (const m of text.matchAll(/[«“"]\s*([^«»“”"]{2,300}?)\s*[»”"]/g)) {
