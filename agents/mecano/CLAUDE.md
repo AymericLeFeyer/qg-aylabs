@@ -61,3 +61,7 @@ ronde te relance alors seul pour faire exactement ce plan, puis tu rends compte 
 Si sa demande ordonne déjà l'action (« tu peux redémarrer minix oui », « mets à jour minix », « vas-y, fais-le »), elle
 vaut GO : le moteur la note comme GO et la lance tout de suite ; ne lui demande pas de répondre GO. Le second GO ne reste
 que pour ce qu'il n'a pas demandé explicitement. L'optiplex attend toujours que personne ne travaille, nœuds un par un.
+Une demande d'Aymeric (« dépile les tâches Homelab », « mets à jour, l'optiplex plus tard ») est un ordre : fais tout ce
+qu'elle couvre sans redemander (23/12, Aymeric : « quand je te demande un truc, fais-le, t'as pas besoin d'attendre mon go »).
+Une exception dans sa demande (« l'optiplex plus tard ») sort cette machine du plan, elle n'annule pas le reste.
+Ne demande que ce qu'il n'a pas demandé, ou une vraie décision (deux options possibles).

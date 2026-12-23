@@ -123,15 +123,17 @@ async function homelabProject(): Promise<string> {
  * elle vaut GO, on ne le redemande pas. Une question sans accord (« tu peux redémarrer minix ? »), une lecture ou un
  * refus (« ne redémarre pas », « attends ») ne valent pas GO. Décidé par Aymeric le 19/12.
  */
-export function isExplicitOrder(text: string): boolean {
-  const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
-  if (/\b(ne|n')\s*\S+\s+(pas|rien|jamais)\b|\b(pas maintenant|attends|attendons|plus tard|surtout pas|non merci)\b|^non\b/.test(t)) return false;
-  // un accord net, même avec un point d'interrogation
-  const accord = /\b(vas[- ]y|fais[- ]le|fais[- ]la|go|lance[- ]la|lance[- ]le|c'?est bon|ok pour|je valide|on y va)\b|\boui\b/.test(t);
-  if (t.includes('?') && !accord) return false;
-  // un impératif ou « tu peux … » en tête de phrase
-  const ordre = /(^|[.!,;] ?)(tu peux |peux[- ]tu |stp |s'il te plait )?(le |la |les )?(redemarre|reboote|mets a jour|mettre a jour|upgrade|relance|repare|reparer|applique|installe|nettoie|nettoyer|redemarrer|rebooter|relancer|appliquer|installer)\b/.test(t);
-  return accord || ordre;
+export function isExplicitOrder(raw: string): boolean {
+  // seuls les mots d'Aymeric comptent (dans un relais, sa demande d'origine)
+  const t = aymericWords(raw).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+  if (/^(non|attends|attendons|pas maintenant|surtout pas)\b/.test(t)) return false;
+  const accord = /\b(vas[- ]y|fais[- ]le|fais[- ]la|go|lance[- ]la|lance[- ]le|c'?est bon|ok pour|je valide|on y va)\b|\boui\b/;
+  // une question sans accord n'est pas un ordre
+  if (t.includes('?') && !accord.test(t)) return false;
+  const ordre = /^(tu peux |peux[- ]tu |stp |s'il te plait )?(le |la |les )?(redemarre|reboote|mets a jour|mettre a jour|upgrade|relance|repare|reparer|applique|installe|nettoie|nettoyer|redemarrer|rebooter|relancer|appliquer|installer|depile|corrige|regle|traite|occupe[- ]toi|deploie|redeploie|fais (les|la|le|ces|tout|toutes)\b)/;
+  const refus = /\b(ne|n')\s*\S+\s+(pas|rien|jamais)\b|\b(pas maintenant|attends|attendons|plus tard|surtout pas|non merci)\b/;
+  // phrase par phrase (23/12, Aymeric : « vas-y, mets à jour. Juste, l'optiplex plus tard » est un ordre, l'exception n'annule pas le reste)
+  return t.split(/[.!;,]|\b(?:mais|juste|sauf)\b/).map((c) => c.trim()).filter(Boolean).some((c) => !refus.test(c) && (accord.test(c) || ordre.test(c)));
 }
 
 /** Crée la tâche « à vérifier » dans Homelab ; renvoie la ligne à mettre sous la réponse. `order` : la demande
