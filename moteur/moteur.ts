@@ -56,7 +56,7 @@ import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, 
 import { Indisponible, LOCAL_TOOLS_RULES, RICK, claudeMcpArgs, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
-import { PROJETS_RULES, WANTS_TASKS, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, tasksNamedElsewhere, type ProjetItem, type Report } from './projets.ts';
+import { DONE, PROJETS_RULES, WANTS_TASKS, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, tasksNamedElsewhere, type ProjetItem, type Report } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -1137,7 +1137,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   const delivered = backlog ? backlog.tasks.flatMap((t) => { const c = t.status === 'a_faire' ? deliveredCommit(t, AGENTS.map((a) => a.name)) : null; return c ? [{ task: t, commit: c }] : []; }) : [];
   if (backlog && delivered.length) backlog.tasks = backlog.tasks.filter((t) => !delivered.some((d) => d.task === t));
   const settled: string[] = [];
-  for (const d of delivered) await commentItem(d.task.id, 'Cheffe de projet', deliveredReply(d.commit), 'a_valider').then(() => settled.push(d.task.title), () => {});
+  for (const d of delivered) await commentItem(d.task.id, 'Cheffe de projet', deliveredReply(d.commit), DONE).then(() => settled.push(d.task.title), () => {});
   if (backlog && delivered.length && !backlog.tasks.length) {
     const answer = settled.length ? `Rien à refaire : ${settled.length > 1 ? 'ces tâches étaient déjà livrées' : 'cette tâche était déjà livrée'} (${delivered.map((d) => `« ${d.task.title} », commit ${d.commit}`).join(' · ')}). Je les passe « à valider » dans Projets : à toi de regarder.`
       : 'Ces tâches sont déjà livrées, mais Projets n’a pas pu les passer « à valider » : à faire à la main.';

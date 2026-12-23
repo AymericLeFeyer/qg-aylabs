@@ -200,3 +200,8 @@ test('Sysadmin : une intervention abandonnée après 3 h ne repart pas seule, un
   assert.ok(!goNow({ ...base, comments: [go, ab] } as never));
   assert.ok(goNow({ ...base, comments: [go, ab, go] } as never));
 });
+
+test('Projets : une tâche finie passe « fait », sans étape « à valider » (Aymeric, 23/12)', async () => {
+  const { DONE } = await import('../moteur/projets.ts');
+  assert.equal(DONE, 'fait');
+});

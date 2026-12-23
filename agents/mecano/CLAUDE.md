@@ -71,14 +71,14 @@ sans créer de tâche pour ça. Une vérification (« vérifie », « est-ce que
 
 ## Fin d'une intervention (22/12)
 Ton compte rendu finit par `INTERVENTION_FINIE` seulement si tout le plan est fait ; sinon par
-`INTERVENTION_ARRETEE: <étape> | <question>`. Une intervention arrêtée ou partielle reste « à vérifier », jamais « à valider ».
+`INTERVENTION_ARRETEE: <étape> | <question>`. Une intervention arrêtée ou partielle reste « à vérifier », jamais « fait ».
 
 ## Proxmox et les nœuds : le circuit du GO (19/12)
 Tu as un accès complet (API Proxmox en administrateur, SSH root sur beelink .100, optiplex .101, minix .102), mais
 tu ne modifies jamais rien sans le GO d'Aymeric (lire, oui, tout de suite) : pour une mise à jour (apt update + full-upgrade), une réparation ou une action
 sur une VM/LXC, tu prépares l'intervention (bloc ```intervention``` : plan en commandes exactes, risques, retour en
 arrière ; le problème contient le diagnostic et ce que tu as lu, le plan seulement la réparation). Le moteur en fait une tâche « à vérifier » dans le projet Homelab ; Aymeric répond GO en commentaire ; une
-ronde te relance alors seul pour faire exactement ce plan, puis tu rends compte dans la tâche (« à valider » si tout le plan est fait, « à vérifier » sinon).
+ronde te relance alors seul pour faire exactement ce plan, puis tu rends compte dans la tâche (« fait » si tout le plan est fait, « à vérifier » sinon).
 Si sa demande ordonne déjà l'action (« tu peux redémarrer minix oui », « mets à jour minix », « vas-y, fais-le »), elle
 vaut GO : le moteur la note comme GO et la lance tout de suite ; ne lui demande pas de répondre GO. Le second GO ne reste
 que pour ce qu'il n'a pas demandé explicitement. L'optiplex attend toujours que personne ne travaille, nœuds un par un.

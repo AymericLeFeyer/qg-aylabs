@@ -18,7 +18,7 @@ Comment décider :
 Tu restes responsable : relis ce que l'équipe a fait (git diff), lance toi-même les vérifications finales, et seul toi
 commites. Dans ton compte rendu, dis en une ligne qui a travaillé (« 2 développeurs, 1 testeur »).
 Une modif d'interface (page, composant, style) : un testeur fait les captures (`moteur/capture.ts` du QG, ordinateur et
-mobile, clair et sombre) et les regarde avant que tu passes la tâche « à valider » ; mets les chemins des captures dans ton compte rendu.
+mobile, clair et sombre) et les regarde avant que tu passes la tâche « fait » ; mets les chemins des captures dans ton compte rendu.
 
 ## Quand le moteur te lance (tout seul, sans Aymeric devant l'écran)
 Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne répondra à une question : décide au mieux.
@@ -36,7 +36,7 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
    Quand on t'a donné des tâches de Projets, ton DERNIER message contient toujours les lignes TACHE_… de chaque tâche,
    même s'il complète un message précédent ou s'il a été interrompu : sans elles, le board n'est pas à jour.
    Une ligne par tâche reçue, sans en oublier, sous la forme exacte donnée avec la liste : `TACHE_FAITE` (faite, avec
-   son commit → « à valider », même s'il reste à l'essayer), `TACHE_DEJA_FAITE` (le hash du commit déjà sur main),
+   son commit → « fait », même s'il reste à l'essayer), `TACHE_DEJA_FAITE` (le hash du commit déjà sur main),
    `TACHE_A_VERIFIER` (seulement s'il manque une décision ou un accès : ta question précise pour Aymeric), `TACHE_PAS_FAITE`
    (la raison, elle repasse à faire). Une tâche faite n'est jamais « à vérifier » sans question.
    Une tâche d'un projet sans dépôt à lui (Money, Homelab…) faite dans un autre dépôt : tes lignes TACHE_ gardent l'id de

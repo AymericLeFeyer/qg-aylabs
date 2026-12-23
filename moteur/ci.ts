@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addTask, listItems, listProjets, commentItem } from './projets.ts';
+import { DONE, addTask, listItems, listProjets, commentItem } from './projets.ts';
 
 const GIT = path.join(os.homedir(), 'Git');
 const OWNER = 'AymericLeFeyer';
@@ -124,7 +124,7 @@ async function healTask(dir: string, wf: string): Promise<void> {
   const project = await projectOf(dir);
   if (!project) return;
   const open = (await listItems('status=open')).find((i) => i.projectId === project.id && i.kind === 'tache' && i.title === titleOf(wf));
-  if (open && open.status !== 'a_valider') await commentItem(open.id, 'Sysadmin', 'La pipeline est repassée au vert. À toi de regarder, puis de la passer en fait.', 'a_valider');
+  if (open && open.status !== 'a_valider' && open.status !== 'fait') await commentItem(open.id, 'Sysadmin', 'La pipeline est repassée au vert.', DONE);
 }
 
 /** La tâche dans le projet de ce dépôt (rangée dans la story « Pipelines en échec ») ; un commentaire si elle existe déjà. */
@@ -136,7 +136,7 @@ async function noteTask(dir: string, run: Run, log: string): Promise<{ text: str
   const items = await listItems('status=open');
   const mine = items.filter((i) => i.projectId === project.id);
   const open = mine.find((i) => i.kind === 'tache' && i.title === title);
-  if (open) { await commentItem(open.id, 'Sysadmin', `Toujours en échec. ${body}`, open.status === 'a_valider' ? 'a_faire' : undefined); return { text: `commentaire ajouté à la tâche de ${project.name}`, project: project.name }; }
+  if (open) { await commentItem(open.id, 'Sysadmin', `Toujours en échec. ${body}`, open.status === 'a_valider' || open.status === 'fait' ? 'a_faire' : undefined); return { text: `commentaire ajouté à la tâche de ${project.name}`, project: project.name }; }
   let story = mine.find((i) => i.kind === 'story' && i.title === STORY);
   story ??= await addTask({ projectId: project.id, kind: 'story', title: STORY, description: 'Les pipelines GitHub Actions cassées, signalées par le Sysadmin.' });
   await addTask({ projectId: project.id, parentId: story.id, title, description: body });

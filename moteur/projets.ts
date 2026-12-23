@@ -47,6 +47,10 @@ Ne supprime jamais rien. N'annonce pas toi-même le résultat : le QG confirme s
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'a_valider', 'fait']);
+/** Le statut d'une tâche finie. Aymeric (23/12) : « les tâches terminées, valide-les automatiquement, j'ai pas besoin de valider à la main ».
+ *  TACHES_A_VALIDER=on remet l'étape « à valider ». */
+export const DONE: ProjetItem['status'] = process.env.TACHES_A_VALIDER === 'on' ? 'a_valider' : 'fait';
+const DONE_TAIL = DONE === 'a_valider' ? '\n\nÀ toi de regarder, puis de la passer en fait.' : '';
 
 /** Sépare la réponse de son bloc ```projets``` et ne garde que des actions valides (projets et éléments connus). */
 export function parseProjetActions(raw: string, projects: Set<string>, items: Map<string, ProjetItem>): { text: string; actions: ProjetActions } {
@@ -261,7 +265,7 @@ export function pickElsewhere(text: string, projectId: string | null, items: Pro
  *  un chantier y travaille encore. */
 export function followUpTask(items: ProjetItem[], now = Date.now(), hours = 24): ProjetItem | null {
   const when = (i: ProjetItem) => Date.parse(i.updatedAt ?? '') || 0;
-  return items.filter((i) => i.kind === 'tache' && i.status === 'a_valider' && now - when(i) < hours * 3600_000)
+  return items.filter((i) => i.kind === 'tache' && (i.status === 'a_valider' || i.status === 'fait') && now - when(i) < hours * 3600_000)
     .sort((a, b) => when(b) - when(a))[0] ?? null;
 }
 
@@ -412,7 +416,7 @@ TACHE_A_VERIFIER: <id> | <ce qui reste et tes questions pour Aymeric, en une ou 
 TACHE_DEJA_FAITE: <id> | <hash du commit déjà sur main qui la fait>
 TACHE_PAS_FAITE: <id> | <pourquoi tu ne l'as pas faite cette fois, en une phrase>
 (id = celui entre crochets ci-dessus). Une tâche déjà faite par un commit précédent : vérifie-le dans le code, puis la ligne
-TACHE_DEJA_FAITE avec ce commit (elle passe à valider sans nouveau commit). TACHE_PAS_FAITE : elle repasse à faire.`;
+TACHE_DEJA_FAITE avec ce commit (elle passe à fait sans nouveau commit). TACHE_PAS_FAITE : elle repasse à faire.`;
 }
 
 export interface Report { done: string[]; notes: Record<string, string>; check: { id: string; text: string }[]; already: { id: string; commit: string }[]; skipped: { id: string; text: string }[] }
@@ -473,7 +477,7 @@ export async function settleTasks(r: Report, taken: string[], author: string, ex
   for (const id of r.done) {
     const old = r.already.find((a) => a.id === id);
     const text = r.notes[id] ? `Fait : ${r.notes[id]}` : old ? `Déjà faite par le commit ${old.commit}, vérifié sur main.` : 'Fait.';
-    await comment(id, author, `${text}${old ? '' : tail}\n\nÀ toi de regarder, puis de la passer en fait.`, 'a_valider').then((i) => done.push(i.title), () => failed.push(id));
+    await comment(id, author, `${text}${old ? '' : tail}${DONE_TAIL}`, DONE).then((i) => done.push(i.title), () => failed.push(id));
   }
   for (const c of r.check) {
     // `asked` : celles dont le commentaire pose vraiment une question (les autres attendent un regard, pas une réponse)

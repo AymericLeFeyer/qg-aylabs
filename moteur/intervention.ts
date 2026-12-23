@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
-import { PROJETS_URL, namedTasks, type ProjetItem, type ProjetProject } from './projets.ts';
+import { DONE, PROJETS_URL, namedTasks, type ProjetItem, type ProjetProject } from './projets.ts';
 import { proxmoxConfig, proxmoxGet, type PveNodeTask, type PveResource } from './proxmox.ts';
 import { AGENTS } from '../shared/team.ts';
 
@@ -704,10 +704,10 @@ ${item.description.replace(MARK, '').trim()}${(() => { const go = [...(item.comm
     }
     // « à valider » seulement si tout le plan est fait (INTERVENTION_FINIE) ; arrêtée, partielle ou sans marque : « à vérifier » (22/12)
     const head = outcomeHead(outcome, r.ok);
-    await comment(item.id, `${head}\n\n**Résumé** : ${resume}\n\n${detail}`, outcome.done ? 'a_valider' : 'a_verifier');
+    await comment(item.id, `${head}\n\n**Résumé** : ${resume}\n\n${detail}`, outcome.done ? DONE : 'a_verifier');
     // les tâches reçues qui renvoient ici : le même statut, et un mot qui y renvoie
     for (const id of receivedOf(item.description)) {
-      await comment(id, `Intervention « ${item.title} » (${taskUrl(item)}) : ${head}\n\n${clip(resume, 900)}`, outcome.done ? 'a_valider' : 'a_verifier').catch(() => {});
+      await comment(id, `Intervention « ${item.title} » (${taskUrl(item)}) : ${head}\n\n${clip(resume, 900)}`, outcome.done ? DONE : 'a_verifier').catch(() => {});
     }
     // Telegram : le résumé seulement, le détail reste dans la tâche
     await d.notify(`${outcome.done ? '✅' : '⚠️'} ${item.title}${outcome.done ? '' : `\n\n${head}`}\n\n${clip(resume, 900)}\n\nLe détail : ${taskUrl(item)}`).catch(() => {});
