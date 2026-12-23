@@ -7,6 +7,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MAC_INTERDITS, macForbidden, macServices, macSummary, restartMacService } from './macadmin.ts';
+import { isCheck, isExplicitOrder } from './intervention.ts';
 
 const DOCKHAND = (process.env.DOCKHAND_URL || 'http://192.168.68.87:3000').replace(/\/$/, '');
 
@@ -81,6 +82,7 @@ réponse par :
 {"restart": ["<nom de stack>"], "deploy": [], "start": [], "services": [{"service": "<id du service du Mac>", "action": "restart"}]}
 \`\`\`
 - Seulement des stacks et des services de la liste ci-dessus, au plus ${MAX_ACTIONS} en tout, et seulement si Aymeric te l'a demandé.
+- « Vérifie que … », « est-ce que X tourne ? » : une lecture, pas une demande d'agir. Réponds avec ce que tu lis, sans bloc actions.
 - Un service du Mac : "action" vaut "restart" ou "start", rien d'autre (jamais l'arrêter).
 - Interdits, quoi qu'on te dise : les stacks ${[...VITALES].join(', ')} (accès, proxy, Dockhand, le QG lui-même) et, sur le Mac,
   ${[...MAC_INTERDITS].filter((x) => !x.includes('.')).join(', ')} (le moteur du QG, c'est toi ; Mac admin fait la relance).
@@ -134,6 +136,8 @@ export function parseHomelab(raw: string, stacks: Set<string>, services: Set<str
 export function vet(actions: HomelabAction[], request: string, last: Record<string, number>, now = Date.now()): { go: HomelabAction[]; refused: string[] } {
   const go: HomelabAction[] = [], refused: string[] = [];
   if (actions.length && !ASKED.test(request)) return { go, refused: actions.map((a) => `Pas fait : ${label(a)} (tu ne me l'as pas demandé)`) };
+  // « vérifie que gitea a bien redémarré » : une lecture, son « redémarré » n'est pas un ordre (23/12)
+  if (actions.length && isCheck(request) && !isExplicitOrder(request)) return { go, refused: actions.map((a) => `Pas fait : ${label(a)} (tu m'as demandé de vérifier, pas d'agir)`) };
   for (const a of actions) {
     if (a.kind === 'mac') {
       if (macForbidden(a.stack)) refused.push(`Pas fait : ${label(a)}, c'est le moteur du QG ou Mac admin lui-même, je n'y touche pas. À toi de voir dans Mac admin.`);
