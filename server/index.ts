@@ -14,6 +14,7 @@ import { moteurRoute } from './asks.ts';
 import { appAuthorized, attach, authorized, call, settle } from './moteur.ts';
 import { filmVu } from './watched.ts';
 import { receiveCapture, serveCapture, startPurge } from './captures.ts';
+import { mcpMessage } from './mcp.ts';
 
 const STATIC = path.resolve(process.env.STATIC_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 
@@ -86,6 +87,15 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
   if (url.pathname === '/api/agent/videothecaire/vu' && method === 'POST') {
     if (!appAuthorized(req)) throw new HttpError(401, 'Clé refusée');
     return send(200, await call('film_vu', filmVu(await readBody(req)), 60_000));
+  }
+
+  // le serveur MCP du QG pour Ayko (JSON-RPC en réponse JSON, sans flux SSE : un GET n'ouvre rien)
+  if (url.pathname === '/api/agent/mcp') {
+    if (method !== 'POST') return send(405, { error: 'POST seulement' }, { allow: 'POST' });
+    if (!appAuthorized(req)) throw new HttpError(401, 'Clé refusée');
+    const out = await mcpMessage(await readBody(req));
+    if (!out) { res.writeHead(202); return void res.end(); }
+    return send(200, out);
   }
 
   // une appli de la maison confie une tâche à son agent (la boîte mail de Creator Studio → la Secrétaire, en local)

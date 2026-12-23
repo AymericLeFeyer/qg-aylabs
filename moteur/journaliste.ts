@@ -74,7 +74,7 @@ export function exchangesBetween(asks: Ask[], names: Map<string, string>, from: 
   for (const a of shown) {
     const ids = [a.chosen ?? a.agent ?? 'personne', ...(a.also ?? [])];
     const answer = a.answers?.length ? a.answers.map((x) => `${names.get(x.agent) ?? x.agent} : ${x.text}`).join(' / ') : a.answer ?? '';
-    const line = `- ${paris(a.at).slice(5, 16)} (${a.via === 'telegram' ? 'Telegram' : 'QG'}, ${statutDemande(a)}) « ${clip(a.text, 300)} »${a.error ? ` → erreur : ${clip(a.error, 200)}` : answer ? ` → ${clip(answer.replace(/\s+/g, ' '), per)}` : ''}`;
+    const line = `- ${paris(a.at).slice(5, 16)} (${a.via === 'telegram' ? 'Telegram' : a.via === 'ayko' ? 'Ayko' : 'QG'}, ${statutDemande(a)}) « ${clip(a.text, 300)} »${a.error ? ` → erreur : ${clip(a.error, 200)}` : answer ? ` → ${clip(answer.replace(/\s+/g, ' '), per)}` : ''}`;
     for (const id of ids) { const l = by.get(id) ?? []; l.push(line); by.set(id, l); }
   }
   return [...by].map(([id, l]) => `## ${names.get(id) ?? id} (${l.length} échange${l.length > 1 ? 's' : ''})\n${l.join('\n')}`).join('\n\n');

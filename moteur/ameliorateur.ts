@@ -31,7 +31,7 @@ export function exchangesBrief(asks: Ask[], names: Map<string, string>, now = ne
     const routed = a.agent && a.chosen && a.agent !== a.chosen ? `${who(a.agent)} proposé, ${who(a.chosen)} lancé` : who(a.chosen ?? a.agent);
     const answer = a.answers?.length ? a.answers.map((x) => `${who(x.agent)} : ${x.text}`).join('\n\n') : a.answer ?? '';
     return [
-      `### ${paris(a.at).slice(0, 16)} · ${a.via === 'telegram' ? 'Telegram' : 'QG'} · ${routed} · ${statutDemande(a, now.getTime())}`,
+      `### ${paris(a.at).slice(0, 16)} · ${a.via === 'telegram' ? 'Telegram' : a.via === 'ayko' ? 'Ayko' : 'QG'} · ${routed} · ${statutDemande(a, now.getTime())}`,
       `Aymeric : ${clip(a.text, full ? 4000 : 800)}`,
       a.why ? `Aiguillage du Standardiste : ${clip(a.why, 300)}` : '',
       a.steps?.length ? `Étapes : ${a.steps.map((s) => `${paris(s.at).slice(11, 16)} ${who(s.agent)} ${s.text}`).join(' → ')}` : '',

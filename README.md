@@ -61,7 +61,7 @@ Les apps du homelab, les services du Mac, le NAS : sondés chaque minute, avec l
 1. **Organigramme** (cette version) : l’équipe, ses accès, ses outils, en lecture ; seuls les noms se changent.
 2. **Lancer un agent** depuis la page, journal en direct et coût par travail. Le moteur tourne sur le Mac.
 3. **Les MCP manquants** (Bonap / Mealie en premier).
-4. **Ayko → QG AyLabs** : un outil MCP « demander à un agent », pour déclencher à la voix.
+4. **Ayko → QG AyLabs** : le serveur MCP du QG (`POST /api/agent/mcp`, outils `demander_a_l_equipe` et `qui_fait_quoi`), pour déclencher à la voix (fait le 23/12).
 5. **Délégation** entre agents (le chef vidéo confie la miniature au miniaturiste…).
 
 ## Lancer

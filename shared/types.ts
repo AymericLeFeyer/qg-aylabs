@@ -217,8 +217,8 @@ export interface Ask {
   /** les étapes d'un travail autonome, dans l'ordre : qui fait quoi */
   steps?: Step[] | null;
   error?: string | null;
-  /** d'où vient la demande : la page « Demander » ou Telegram */
-  via: 'qg' | 'telegram';
+  /** d'où vient la demande : la page « Demander », Telegram ou Ayko (outil MCP du QG) */
+  via: 'qg' | 'telegram' | 'ayko';
   /** la réponse directe de l'agent, s'il a répondu sans session */
   answer?: string | null;
 }

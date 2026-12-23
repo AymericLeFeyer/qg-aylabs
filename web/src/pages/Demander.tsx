@@ -95,7 +95,7 @@ export function Demander() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-text">{a.text}</span>
                       <span className="text-xs text-muted">
-                        {a.via === 'telegram' && 'Telegram · '}
+                        {a.via === 'telegram' && 'Telegram · '}{a.via === 'ayko' && 'Ayko · '}
                         {a.status === 'error' ? `Erreur : ${a.error}` : who ? `${who.name}${a.status === 'launched' ? ' · lancé' : a.status === 'opened' ? ' · ouvert' : a.status === 'answered' ? ' · a répondu' : a.status === 'working' ? ' · au travail' : a.status === 'cut' ? ' · coupé' : a.status === 'proposed' ? ' · proposé, pas lancé' : ' · proposé'}` : 'Personne'}
                         {corrected && ` · corrigé (il proposait ${byId(a.agent)?.name ?? a.agent})`}
                       </span>

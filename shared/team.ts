@@ -83,13 +83,13 @@ export const TOOLS: Tool[] = [
   { id: 'awtrix', name: 'AWTRIX Manager', what: 'afficheurs AWTRIX par MQTT', where: 'homelab', probe: { host: 'homelab', port: 4444 }, repo: 'awtrix-manager', mcp: 'non' },
   { id: 'nfc', name: 'NFC Manager', what: 'puces NFC qui déclenchent des actions', where: 'homelab', probe: { host: 'homelab', port: 3240 }, repo: 'nfc-manager', mcp: 'non' },
   { id: 'watched', name: 'Watched', what: 'journal de films : notes /10, visionnages (Plex), sagas, tier lists, export Letterboxd', where: 'homelab', probe: { host: 'homelab', port: 3320 }, url: 'https://watched.lefeyer.fr', repo: 'watched', mcp: 'non' },
+  { id: 'ayko', name: 'Ayko Core', what: 'assistant vocal : réveil, transcription, synthèse, Ollama ou Claude + MCP', where: 'homelab', probe: { host: 'homelab', port: 3340 }, url: 'https://ayko.lefeyer.fr', repo: 'ayko', mcp: 'non' },
   { id: 'dofus-kamas', name: 'Dofus Kamas', what: 'farm, brisage, hôtel des ventes', where: 'homelab', probe: { host: 'homelab', port: 3270 }, repo: 'dofus-farm', mcp: 'non' },
   // Mac mini (services natifs, logiciels, fichiers)
   { id: 'mac-admin', name: 'Mac admin', what: 'services natifs du Mac (launchd)', where: 'mac', probe: { host: 'mac', port: 8090 }, repo: 'mac-admin', mcp: 'non' },
   { id: 'ollama', name: 'Ollama', what: 'modèles IA locaux', where: 'mac', probe: { host: 'mac', port: 11434 }, mcp: 'non' },
   { id: 'whisper', name: 'Whisper', what: 'transcription locale (whisper.cpp, API au format OpenAI)', where: 'mac', probe: { host: 'mac', port: 8000 }, mcp: 'non' },
   { id: 'piper', name: 'Piper', what: 'synthèse vocale locale (voix françaises, une par agent)', where: 'mac', probe: { host: 'mac', port: 8010 }, mcp: 'non' },
-  { id: 'ayko', name: 'Ayko Core', what: 'assistant vocal : réveil, transcription, synthèse, Ollama + MCP', where: 'ailleurs', repo: 'ayko', mcp: 'non' },
   { id: 'searxng', name: 'SearXNG', what: 'recherche web sans pistage', where: 'mac', probe: { host: 'mac', port: 8888 }, mcp: 'non' },
   { id: 'davinci', name: 'DaVinci Resolve', what: 'montage des vidéos (API Python)', where: 'mac', mcp: 'non' },
   { id: 'remotion', name: 'Remotion', what: 'animations et Montage Studio (dépôt aylabs-remotion)', where: 'mac', repo: 'aylabs-remotion', mcp: 'non' },
@@ -105,7 +105,7 @@ export const TOOLS: Tool[] = [
   { id: 'sonarr', name: 'Sonarr', what: 'séries, épisodes à venir et téléchargements (emplacement à confirmer)', where: 'ailleurs', mcp: 'non' },
   { id: 'proxmox', name: 'Proxmox', what: 'hyperviseur du homelab : nœud, VM, LXC, stockage (token en lecture seule, docs/proxmox.md)', where: 'ailleurs', mcp: 'non' },
   { id: 'github', name: 'GitHub', what: 'dépôts et pipelines de release', where: 'cloud', mcp: 'non' },
-  { id: 'qg-aylabs', name: 'QG AyLabs', what: 'cette page : l’annuaire de l’équipe', where: 'homelab', repo: 'qg-aylabs', mcp: 'prevu' },
+  { id: 'qg-aylabs', name: 'QG AyLabs', what: 'cette page : l’annuaire de l’équipe ; MCP pour Ayko (POST /api/agent/mcp)', where: 'homelab', repo: 'qg-aylabs', mcp: 'oui' },
 ];
 
 export const LLMS: Llm[] = [
@@ -145,12 +145,12 @@ export const AGENTS: AgentDef[] = [
     id: 'ayko', name: 'Ayko', role: 'Assistant vocal', kind: 'agent', team: 'maison', color: '#5fd4ff',
     look: { hat: { kind: 'casque-audio', color: '#1f2937' }, shirt: { color: '#1e3a5f', motif: 'logo', motifColor: '#5fd4ff' }, shoes: '#f4f6fb' },
     llm: 'local', internet: false,
-    mission: 'Ta voix à la maison : il t’écoute et pilote la maison. Plus tard, il pourra passer certaines demandes à l’équipe, sans commander personne.',
+    mission: 'Ta voix à la maison : il t’écoute et pilote la maison. Ce qui n’est pas la maison, il le passe à l’équipe du QG (le Standardiste aiguille), sans commander personne.',
     grants: [
-      { tool: 'qg-aylabs', access: 'lecture', via: 'a-faire', note: 'outil « demander à un agent » à exposer par QG AyLabs' },
+      { tool: 'qg-aylabs', access: 'lecture', via: 'mcp', note: 'MCP du QG (POST /api/agent/mcp, clé AGENT_TOKEN) : demander_a_l_equipe, qui_fait_quoi ; jamais de chantier de code lancé, seulement proposé' },
       { tool: 'home-assistant', access: 'ecriture', via: 'mcp' },
     ],
-    today: 'Ayko Core (Ollama + MCP) pilote déjà Home Assistant ; il n’est pas encore relié à QG AyLabs.',
+    today: 'Tourne sur le homelab (Core + tablettes, stack ayko) ; parle à Ollama sur le Mac mini ou à Claude Haiku / Sonnet selon le rôle choisi, pilote Home Assistant et passe ses demandes hors maison au QG par l’outil MCP.',
     running: 'autonome',
     with: ['domotique', 'domoticien'],
   },

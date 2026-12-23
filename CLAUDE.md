@@ -8,6 +8,14 @@ Annuaire de l'équipe d'agents IA d'Aymeric (décisions dans la mémoire globale
 - Toute l'IA (étape 2 et suivantes) tourne sur le **Mac** ; le site ne fait que l'annuaire et l'affichage.
 - **Aymeric est le chef** (en haut de l'organigramme, photo facultative dans `web/public/aymeric.jpg`). Aucun agent n'en commande un autre.
 - Ayko = l'assistant vocal, un agent comme les autres dans l'équipe Maison ; il ne pilote ni le Juriste ni l'Archiviste.
+- **Ayko → QG par MCP** (23/12, `server/mcp.ts`) : `POST /api/agent/mcp` (clé `AGENT_TOKEN` en Bearer, comme les autres
+  `/api/agent/*` ; Ayko l'appelle en réseau local, `http://192.168.68.87:3280/api/agent/mcp`). MCP Streamable HTTP réduit :
+  JSON-RPC → réponse `application/json` (pas de SSE ni de session ; GET → 405, notification → 202). Outils :
+  `demander_a_l_equipe {demande}` → `createAsk(…, 'ayko')` (le Standardiste aiguille, conversation d'Ayko = ses 3 derniers
+  échanges) ; un agent qui répond a `MCP_WAIT_MS` (25 s) → « Nom : réponse », sinon « C'est transmis à … » et la réponse
+  finale part par `notify` sur Telegram ; session, page d'appli ou chantier de code (`work`) : rien n'est lancé, demande
+  `proposed` + mot sur Telegram (`goAsk(…, { noCode: true })` : un relais vers le Tech lead reste aussi une proposition).
+  `qui_fait_quoi {}` (lecture) : organigramme court (local / Claude) et `working()`. Les demandes d'Ayko ont `via: 'ayko'`.
 
 ## Modèle
 - `shared/team.ts` : `TOOLS` (outils, machine, port sondé, MCP oui/prévu/non) et `AGENTS` (id fixe, nom par défaut, chef, modèle, internet, accès `grants`, mémoire, tâches, collègues, `running`).

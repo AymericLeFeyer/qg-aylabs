@@ -18,9 +18,9 @@ const HISTORY = z.array(z.object({
 })).max(5).optional();
 const GO = { agent: z.string().max(60), mode: z.enum(['reply', 'launch']).optional(), history: HISTORY };
 
-/** La conversation du labo et de « Demander » (Telegram garde la sienne) : les 3 derniers échanges répondus, 12 h au plus. */
-export function webHistory(except?: string): Turn[] {
-  const turns = recentAsks(12).filter((a) => a.via === 'qg' && a.id !== except && a.status === 'answered' && (a.answer || a.answers?.length))
+/** La conversation du labo et de « Demander » (Telegram garde la sienne), ou celle d'Ayko (`via: 'ayko'`) : les 3 derniers échanges répondus, 12 h au plus. */
+export function webHistory(except?: string, via: 'qg' | 'ayko' = 'qg'): Turn[] {
+  const turns = recentAsks(12).filter((a) => a.via === via && a.id !== except && a.status === 'answered' && (a.answer || a.answers?.length))
     .slice(0, 5).reverse()
     .map((a) => ({
       text: a.text.slice(0, 4000), agent: a.chosen ?? a.agent, at: a.at,
@@ -77,7 +77,7 @@ function workingFromAsks(now: number): Working[] {
  * prendre, et son chef quand personne d'autre ne s'impose.
  */
 export async function createAsk(text: string, via: Ask['via'], history: Turn[] = [], domain?: TeamId): Promise<Ask> {
-  if (via === 'qg' && !history.length) history = webHistory();
+  if ((via === 'qg' || via === 'ayko') && !history.length) history = webHistory(undefined, via);
   const everyone = team().agents;
   const crew = domain ? everyone.filter((a) => a.team === domain && a.kind !== 'standard') : [];
   const agents = crew.length ? [...everyone.filter((a) => a.kind === 'standard'), ...crew] : everyone;
@@ -118,25 +118,29 @@ export function cards(ask: Ask): AskCard[] {
   });
 }
 
+/** `noCode` : jamais de chantier de code (demande venue d'Ayko) ; un relais vers le Tech lead reste une proposition. */
+export interface GoOptions { noCode?: boolean }
+
 /**
  * Lance l'agent choisi. `reply` : il répond directement (lecture seule) ; `launch` : session Claude Code sur le Mac,
  * reprenable depuis le téléphone (Remote Control) ; sinon, pour un agent d'appli, la page de son appli.
  */
-export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launch', history: Turn[] = []): Promise<{ ask: Ask; url: string | null }> {
-  try { return await runGo(id, agentId, mode, history); } catch (e) {
+export async function goAsk(id: string, agentId: string, mode?: 'reply' | 'launch', history: Turn[] = [], opts: GoOptions = {}): Promise<{ ask: Ask; url: string | null }> {
+  try { return await runGo(id, agentId, mode, history, opts); } catch (e) {
     // l'échec reste dans la demande (« je n'ai pas compris de quelle appli… ») : l'Améliorateur et le journal le voient
     const ask = getAsk(id);
     if (ask && ask.status !== 'answered' && ask.status !== 'working') { Object.assign(ask, { status: 'error', error: (e as Error).message.slice(0, 500), chosen: ask.chosen ?? agentId }); saveAsk(ask); }
     throw e;
   }
 }
-async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', history: Turn[] = []): Promise<{ ask: Ask; url: string | null }> {
+async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', history: Turn[] = [], opts: GoOptions = {}): Promise<{ ask: Ask; url: string | null }> {
   const ask = getAsk(id);
   if (!ask) throw notFound();
   const agent = team().agents.find((a) => a.id === agentId && a.kind !== 'standard');
   if (!agent) throw bad('Agent inconnu');
-  if (ask.via === 'qg' && !history.length) history = webHistory(ask.id);
+  if ((ask.via === 'qg' || ask.via === 'ayko') && !history.length) history = webHistory(ask.id, ask.via);
   const m = mode ?? (agent.work ? 'reply' : agent.launch ? 'launch' : agent.reply ? 'reply' : undefined);
+  if (m === 'reply' && agent.work && opts.noCode) throw bad(`${agent.name} ne lance pas de chantier de code depuis cette demande`);
   if (m === 'reply' && agent.work) {
     // travail autonome : le moteur choisit le dépôt, lance Claude Code seul, puis le Déployeur met en ligne.
     // Il répond dès que le travail démarre ; les étapes et le compte rendu arrivent ensuite (POST …/step).
@@ -168,7 +172,7 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
     // l'agent passe la main à un ou deux collègues (la Cheffe de projet au Tech lead ; ou l'infra au Sysadmin et Home
     // Assistant au Domoticien) : le QG les lance sur la même demande
     const relays = relayTargets(agent, answers.find((x) => x.agent === agent.id)?.relay);
-    if (relays.length) await followRelays(ask, agent, answers.map(({ agent: x, text }) => ({ agent: x, text })), relays, history);
+    if (relays.length) await followRelays(ask, agent, answers.map(({ agent: x, text }) => ({ agent: x, text })), relays, history, opts);
   } else if (m === 'launch') {
     if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);
     await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, 30_000);
@@ -216,7 +220,7 @@ async function relayReply(ask: Ask, to: Agent, text: string, history: Turn[]): P
  * répondu (« hors de ma portée, c'est pour le Domoticien »), le QG le relaie une fois vers celui-là. Puis le collègue qui
  * code (le Tech lead), s'il y en a un, se met au travail.
  */
-async function followRelays(ask: Ask, agent: Agent, answers: { agent: string; text: string }[], relays: { to: Agent; demande: string }[], history: Turn[]): Promise<void> {
+async function followRelays(ask: Ask, agent: Agent, answers: { agent: string; text: string }[], relays: { to: Agent; demande: string }[], history: Turn[], opts: GoOptions = {}): Promise<void> {
   const origin = `\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`;
   const steps = [...(ask.steps ?? [])];
   const all = [...answers];
@@ -250,6 +254,10 @@ async function followRelays(ask: Ask, agent: Agent, answers: { agent: string; te
   const coder = relays.find((r) => r.to.work);
   if (!coder) return;
   const { to, demande } = coder;
+  if (opts.noCode) {
+    Object.assign(ask, { answer: `${answer}\n\n(${to.name} pourrait s’en charger, mais je ne lance pas de chantier de code depuis Ayko : relance-le depuis le QG si tu veux.)` });
+    return;
+  }
   passe(agent, to);
   try {
     const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: to.id, name: to.name, role: to.role, text: demande + origin, history }, 120_000);
@@ -272,7 +280,7 @@ export async function answerAlso(id: string, history: Turn[] = []): Promise<Ask>
   const main = team().agents.find((a) => a.id === ask.agent);
   const crew = (ask.also ?? []).flatMap((x) => team().agents.filter((a) => a.id === x && a.reply && !a.work));
   if (!crew.length || ask.answers?.length) return ask;
-  if (ask.via === 'qg' && !history.length) history = webHistory(ask.id);
+  if ((ask.via === 'qg' || ask.via === 'ayko') && !history.length) history = webHistory(ask.id, ask.via);
   const answers = await Promise.all(crew.map(async (a) => {
     const others = [main, ...crew.filter((o) => o !== a)].filter((o): o is NonNullable<typeof o> => !!o).map((o) => o.name);
     const note = `\n\n(Cette demande va aussi à ${others.join(' et ')} : réponds seulement à ta partie, sans parler du reste ni dire qui s’en occupe.)`;
