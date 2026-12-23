@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compactSchema, entityIds, onlyParams, isReadOnly, localAgent, pickTools, withoutThinking } from '../moteur/ollama.ts';
 import { connectMcp, rpcBody, toolText, type McpClient } from '../moteur/mcp-http.ts';
-import { baseline, claudeMcpArgs, claudeMcpTools, compare, mcpEnv, mcpUrl, rondeMessage, soucis } from '../moteur/maison.ts';
+import { HA_SEUIL, baseline, claudeMcpArgs, haWatch, claudeMcpTools, compare, mcpEnv, mcpUrl, rondeMessage, soucis } from '../moteur/maison.ts';
 import { AGENTS } from '../shared/team.ts';
 
 const T = (name: string, annotations?: { readOnlyHint?: boolean }) => ({ name, ...(annotations ? { annotations } : {}) });
@@ -309,4 +309,23 @@ test('Domoticien : il tutoie Aymeric (consigne du moteur et son CLAUDE.md)', asy
   const md = fs.readFileSync(new URL('../agents/domoticien/CLAUDE.md', import.meta.url), 'utf8');
   assert.match(md, /tu tutoies Aymeric/);
   assert.doesNotMatch(`${md}\n${LOCAL_TOOLS_RULES('home-assistant', false, false)}`.replaceAll('« vous »', ''), /\b(vous|votre|vos)\b/i);
+});
+
+test('Ronde du Domoticien : un redémarrage de HA ne fait aucune alerte, une vraie panne une seule, puis le retour', () => {
+  const t0 = Date.UTC(2026, 11, 23, 11, 0), err = 'le serveur MCP home-assistant ne répond pas (fetch failed)';
+  let w = haWatch({ downSince: null, alerted: false }, t0, err);
+  assert.equal(w.message, null, 'coupure qui commence : rien');
+  w = haWatch(w.next, t0 + 5 * 60_000, null);
+  assert.equal(w.message, null, 'revenu en 5 min (reboot) : rien non plus');
+  assert.deepEqual(w.next, { downSince: null, alerted: false });
+  w = haWatch({ downSince: null, alerted: false }, t0, err);
+  w = haWatch(w.next, t0 + HA_SEUIL, err);
+  assert.match(w.message!, /depuis 20 min/);
+  assert.match(w.message!, /Modules complémentaires → Home Assistant MCP Server → Redémarrer/);
+  const again = haWatch(w.next, t0 + HA_SEUIL + 5 * 60_000, err);
+  assert.equal(again.message, null, 'déjà dit : on ne répète pas (même après une relance du moteur, l’état est dans un fichier)');
+  const back = haWatch(again.next, t0 + 50 * 60_000, null);
+  assert.match(back.message!, /répond de nouveau .* après 50 min/);
+  const ha = haWatch({ downSince: t0, alerted: false }, t0 + HA_SEUIL, 'Home Assistant ne répond pas à ha-mcp (timeout)');
+  assert.match(ha.message!, /ha-mcp répond, mais Home Assistant ne lui répond pas/);
 });

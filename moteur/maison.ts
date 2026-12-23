@@ -226,21 +226,50 @@ export async function ronde(stateFile: string): Promise<string | null> {
   return rondeMessage(nouveaux, regles);
 }
 
-/** Lance la ronde toutes les 30 min (RICK_RONDE=off pour la couper). Home Assistant injoignable : un seul message, puis un quand ça revient. */
-export function startRonde(o: { cache: string; notify: (text: string) => Promise<unknown>; log: (m: string) => void; every?: number }) {
+/** Home Assistant injoignable par ha-mcp : quand le dire. Un redémarrage de HA ou de son nœud (5 min) ne vaut pas d'alerte :
+ *  on ne prévient qu'après `seuil` sans réponse, une seule fois (l'état est gardé dans un fichier, il survit aux relances du
+ *  moteur), et le retour n'est annoncé que si la panne l'a été. Aymeric (23/12) : « si c'est juste à cause d'un reboot HA,
+ *  c'est nul comme alerte, sois plus proactif et plus pertinent ». */
+export interface HaWatch { downSince: number | null; alerted: boolean; why?: string }
+export const HA_SEUIL = 20 * 60_000;
+const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
+export function haWatch(prev: HaWatch, now: number, error: string | null, seuil = HA_SEUIL): { next: HaWatch; message: string | null } {
+  if (!error) {
+    const message = prev.alerted && prev.downSince ? `✅ Home Assistant répond de nouveau par ha-mcp, après ${minutes(now - prev.downSince)} de coupure.` : null;
+    return { next: { downSince: null, alerted: false }, message };
+  }
+  const downSince = prev.downSince ?? now;
+  if (prev.alerted || now - downSince < seuil) return { next: { downSince, alerted: prev.alerted, why: error }, message: null };
+  // ha-mcp lui-même ne répond pas (fetch failed, ECONNREFUSED) : le plus souvent le module ha-mcp n'a pas redémarré avec HA
+  const mcpDown = /ne répond pas \(|fetch failed|ECONNREFUSED|ETIMEDOUT/i.test(error) && !/Home Assistant ne répond pas à ha-mcp/.test(error);
+  const hint = mcpDown
+    ? 'C’est le module ha-mcp qui ne répond plus, pas forcément HA. Il démarre tout seul et a un chien de garde, donc il est sans doute bloqué (par exemple après une mise à jour automatique). À faire : Paramètres → Modules complémentaires → Home Assistant MCP Server → Redémarrer.'
+    : 'ha-mcp répond, mais Home Assistant ne lui répond pas : HA est peut-être arrêté ou bloqué au démarrage (VM 100 sur beelink).';
+  return { next: { downSince, alerted: true, why: error }, message: `⚠️ Je ne lis plus Home Assistant depuis ${minutes(now - downSince)}, donc pas de surveillance de la maison (fuite, fumée, alarme). ${hint}` };
+}
+
+/** Lance la ronde toutes les 30 min (RICK_RONDE=off pour la couper) ; tant que HA ne répond pas, on revérifie toutes les 5 min. */
+export function startRonde(o: { cache: string; notify: (text: string) => Promise<unknown>; log: (m: string) => void; every?: number; retry?: number }) {
   const state = path.join(o.cache, 'maison-ronde.json');
-  let down = false;
+  const watchFile = path.join(o.cache, 'maison-ha.json');
+  const readWatch = (): HaWatch => { try { return JSON.parse(fs.readFileSync(watchFile, 'utf8')) as HaWatch; } catch { return { downSince: null, alerted: false }; } };
+  let retry: NodeJS.Timeout | null = null;
   const tick = async () => {
     // tant qu'Aymeric n'a pas réglé l'adresse, la ronde se tait
     if (!mcpUrl('home-assistant')) return;
-    try {
-      const msg = await ronde(state);
-      if (down) { down = false; await o.notify('✅ Home Assistant répond de nouveau (ha-mcp).'); }
-      if (msg) await o.notify(msg);
-    } catch (e) {
+    let msg: string | null = null, error: string | null = null;
+    try { msg = await ronde(state); } catch (e) {
       o.log(`Le Domoticien (ronde) : ${(e as Error).message}`);
-      if (!down && e instanceof Indisponible) { down = true; await o.notify(`⚠️ Je n’arrive plus à lire Home Assistant : ${(e as Error).message}.`).catch(() => {}); }
+      if (!(e instanceof Indisponible)) return;
+      error = (e as Error).message;
     }
+    const w = haWatch(readWatch(), Date.now(), error);
+    fs.writeFileSync(watchFile, JSON.stringify(w.next));
+    if (w.message) await o.notify(w.message).catch(() => {});
+    if (msg) await o.notify(msg).catch(() => {});
+    // coupé : une vérification rapprochée, pour dire vite si ça dure et se taire si ça revient
+    if (retry) { clearTimeout(retry); retry = null; }
+    if (error) retry = setTimeout(() => void tick(), o.retry ?? 5 * 60_000).unref();
   };
   setTimeout(() => void tick(), 60_000).unref();
   setInterval(() => void tick(), o.every ?? 30 * 60_000).unref();
