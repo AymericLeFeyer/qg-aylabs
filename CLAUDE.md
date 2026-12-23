@@ -316,3 +316,25 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   `local` du moteur (`forApp`, seulement les agents de `POUR_APPLI`) : ses consignes + celles de l'appli, Ollama, `schema` →
   `format` d'Ollama. Bulle dans le labo pendant qu'elle écrit. Plus aucun fournisseur cloud pour les mails.
 - Sonde de Home Assistant : connexion TCP au port de ha-mcp (`HOSTS.ha`, `HA_HOST`, 192.168.68.65:9583), sans rien lire.
+
+## Dépilage du 23/12 (story « Suggestions d'amélioration »)
+- **Aiguillage** : un « GO / oui / vas-y » moins de 30 min après qu'un agent a demandé un accord va à cet agent sans Haiku
+  (`goTarget`, `shared/routing.ts`). Repas au planning → Cuisinier ; « vérifie », état du homelab → Sysadmin ; consigne
+  durable sur un agent → Archiviste ; question sur le daily / News → Journaliste.
+- **Relais** : jusqu'à 2 collègues par bloc ```relais``` (liste) ; un collègue relayé qui renvoie (« hors de ma portée »,
+  « Pour le Domoticien… ») déclenche un relais de plus, une fois (`renvoiVers`). La Cheffe de projet passe Home Assistant au Domoticien.
+- **Board** : le dépôt suit le projet nommé (`pickRepo`) ; une tâche livrée repassée « à faire » par Aymeric avec
+  « pourquoi pas à valider ? » / « ok go » passe « à valider » sans être refaite (`deliveredReply`) ; « ses questions t'y
+  attendent » seulement s'il y a une question (`hasQuestion`).
+- **Sysadmin** : l'intervention vit dans la tâche reçue (ou dans la story d'origine), sans doublon ; un commentaire GO
+  d'Aymeric dans la tâche vaut GO ; « vérifie » n'est jamais un GO ; `pct snapshot` d'un LXC à bind mount = plan à revoir
+  (vzdump) ; « à valider » seulement avec `INTERVENTION_FINIE` ; l'attente « personne ne travaille » ne vaut que pour une
+  mise à jour ou un redémarrage de l'optiplex / du 125.
+- **CI** : une panne passagère de GitHub est relancée une fois (`gh run rerun <id> --failed`, cache `ci-relances.json`)
+  avant toute alerte ; le garde-fou permet cette commande, `--failed` obligatoire.
+- **Telegram** : un agent qui n'a qu'une session la voit lancée tout de suite (sauf question d'état ou simple « merci »).
+- **Domoticien** : outils ha-mcp de lecture en plus (`ha_get_logs`, `ha_get_integration`, `ha_config_list_helpers`,
+  `ha_get_system_health`) ; `ha_manage_updates` interdit (il installe). La ronde alerte tout de suite sur fuite, fumée,
+  gaz, CO, alarme déclenchée et HA injoignable.
+- **Secrétaire** : contexte `mails-complets:` (corps entier des fils nommés dans la demande, `moteur/mails.ts`).
+  **Analyste** : grille de sponsos TTC dans ses consignes, passe la main au Comptable pour la TVA.

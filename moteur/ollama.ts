@@ -28,8 +28,9 @@ const CTX = Number(process.env.OLLAMA_CTX) || 32_768;
 /** La réflexion de qwen3 : plus lente, mais il se trompe moins d'outil (OLLAMA_THINK=off pour la couper). */
 const THINK = process.env.OLLAMA_THINK !== 'off';
 
-/** Jamais proposés à un agent local : supprimer, redémarrer, sauvegardes, modules, caméras. */
-const FORBIDDEN = /(remove|delete|restart|reboot|backup|hacs|manage_app|camera)/i;
+/** Jamais proposés à un agent (local ou Claude) : supprimer, redémarrer ou recharger, sauvegardes, modules, caméras, installer des
+ *  mises à jour (ha_manage_updates installe aussi ; les mises à jour se lisent par les entités `update.*`). */
+const FORBIDDEN = /(remove|delete|restart|reboot|reload|backup|hacs|manage_app|manage_updates|camera)/i;
 /** Un outil qui ne fait que lire (d'après le serveur, sinon d'après son nom). */
 const READS = /(^|_)(get|list|search|eval|read|find|history|logs?|overview|traces?|status|info)(_|$)/i;
 const WRITES = /(^|_)(set|call|manage|bulk|create|update|add|control|turn|toggle|trigger|run|fire|send)(_|$)/i;

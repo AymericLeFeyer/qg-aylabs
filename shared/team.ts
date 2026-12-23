@@ -264,7 +264,11 @@ export const AGENTS: AgentDef[] = [
     mission: 'Résume les échanges, vérifie les dates, tient la note « Échanges » de la vidéo et prépare brouillons, relances et traductions. N’envoie jamais rien.',
     open: { url: 'https://aylabs-creator-studio.lefeyer.fr/mails', label: 'Mails' },
     // moteur/mails.ts : les fils dont le dernier message n'est pas d'Aymeric ; sa ronde prévient dans Business
-    reply: { context: [{ label: 'Les mails qui attendent la réponse d’Aymeric (boîte mail de Creator Studio)', url: 'mails:' }] },
+    reply: { context: [
+      { label: 'Les mails qui attendent la réponse d’Aymeric (boîte mail de Creator Studio)', url: 'mails:' },
+      // moteur/mails.ts : le texte entier des fils nommés dans la demande (à défaut, les 3 plus récents qui attendent)
+      { label: 'Le texte entier des mails dont parle Aymeric (boîte mail de Creator Studio)', url: 'mails-complets:' },
+    ] },
     grants: [{ tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'boîte mail : propose, n’envoie jamais' }],
     today: 'Sur Claude (Sonnet) depuis le 22/12 : sur Telegram, dans « Demander » et dans News (interview du matin), elle dit quels mails attendent ta réponse et trie les importants (qui traînent depuis 2 jours, alerte dans le sujet Business). Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo) : ces mails passent donc par le cloud.', running: 'appli',
     with: ['contrats'],
@@ -394,6 +398,9 @@ export const AGENTS: AgentDef[] = [
       // lire (seulement l'essentiel des outils de ha-mcp ; le guide des bonnes pratiques est ajouté d'office)
       'ha_search', 'ha_get_state', 'ha_get_entity', 'ha_get_overview', 'ha_get_history', 'ha_list_floors_areas', 'ha_eval_template',
       'ha_get_device', 'ha_config_get_automation', 'ha_config_get_script', 'ha_config_get_scene', 'ha_get_automation_traces',
+      // lire aussi (23/12, noms et readOnlyHint vérifiés dans ha-mcp 9.5.0) : journaux (logbook, system_log, error_log, add-ons),
+      // intégrations et leurs entrées (Reolink, Matter, Alarmo), helpers, santé du système ; les mises à jour = entités update.*
+      'ha_get_logs', 'ha_get_integration', 'ha_config_list_helpers', 'ha_get_system_health',
       // agir (absents tant que ha-mcp est réglé en lecture seule)
       'ha_call_service', 'ha_bulk_control', 'ha_config_set_automation', 'ha_config_set_script', 'ha_config_set_scene',
     ], params: {
@@ -408,7 +415,7 @@ export const AGENTS: AgentDef[] = [
       { tool: 'awtrix', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
       { tool: 'nfc', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
     ],
-    today: 'Tourne sur Claude (Sonnet) depuis le 22/12 : il lit et pilote Home Assistant par ha-mcp, ses lectures passent donc par le cloud. La météo du podcast reste en local. Ta demande vaut accord ; il demande si c’est ambigu. Ronde toutes les 30 min (hors ligne, batteries < 20 %), alerte sur Telegram. Il lit aussi la météo du podcast et fait le bilan maison de News.', running: 'demande',
+    today: 'Tourne sur Claude (Sonnet) depuis le 22/12 : il lit et pilote Home Assistant par ha-mcp, ses lectures passent donc par le cloud. La météo du podcast reste en local. Ta demande vaut accord ; il demande si c’est ambigu. Ronde toutes les 30 min (fuite d’eau, fumée, gaz, monoxyde, alarme déclenchée : alerte tout de suite ; batteries < 20 %), alerte sur Telegram. Il lit aussi la météo du podcast et fait le bilan maison de News.', running: 'demande',
     with: ['domotique', 'ayko'],
   },
   {
@@ -581,7 +588,7 @@ export const AGENTS: AgentDef[] = [
         pick: (d: any) => d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeur: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) })) },
       // moteur/aynalytics.ts : tous les sites suivis, en lecture seule (éteint tant que les jetons manquent sur le Mac)
       { label: 'Trafic de tous tes sites (Aynalytics, 30 derniers jours : visites, sites, pages, sources, pays, engagement)', url: 'aynalytics:' },
-    ], relay: ['developpeur'] },
+    ], relay: ['developpeur', 'comptable'] },
     running: 'demande',
     today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio), trafic des sites (Aynalytics, dès que ses jetons sont réglés).',
     with: ['comptable', 'contrats', 'referenceur'],
@@ -592,7 +599,7 @@ export const AGENTS: AgentDef[] = [
     llm: 'claude-sonnet', internet: false,
     mission: 'Tient l’appli Projets : note tes idées dans le bon projet (« note pour le labo : … », « mets ça dans les tâches »), les range dans une story, les date (elles partent alors dans Todo), change leur statut, et fait le point sur ce qui reste par projet. Pour FAIRE les tâches d’un projet (« dépile les tâches du labo »), elle passe la main : au Tech lead pour le code, au Sysadmin pour le homelab (Proxmox, sauvegardes, stacks).',
     grants: [{ tool: 'projets', access: 'ecriture', via: 'api', note: 'noter, ranger, dater, changer le statut ; jamais supprimer' }],
-    reply: { context: [{ label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' }], actions: 'projets', relay: ['developpeur', 'mecano'] },
+    reply: { context: [{ label: 'Les projets et leurs tâches ouvertes (appli Projets)', url: 'projets:' }], actions: 'projets', relay: ['developpeur', 'mecano', 'domoticien'] },
     running: 'demande',
     today: 'Répond sur Telegram, dans « Demander » et dans le labo : note, range, date et fait le point dans Projets ; passe la main au Tech lead pour les tâches de code, au Sysadmin pour celles du homelab (projet Homelab, infra).',
     with: ['developpeur', 'mecano', 'intendant', 'analyste'],

@@ -229,3 +229,84 @@ test('jsonOnly : le JSON d’une réponse de Claude, sans ```json ni phrase auto
   assert.equal(jsonOnly('Voici : {"a":[1,2]} voilà'), '{"a":[1,2]}');
   assert.equal(jsonOnly('[1]'), '[1]');
 });
+
+test('Domoticien : ses outils de lecture passent (journaux, intégrations, helpers, détail des automatisations et scripts), même en interview', () => {
+  const rick = AGENTS.find((a) => a.id === 'domoticien')!;
+  const lit = ['ha_get_logs', 'ha_get_integration', 'ha_config_list_helpers', 'ha_get_system_health', 'ha_config_get_automation', 'ha_config_get_script', 'ha_get_automation_traces'];
+  for (const readOnly of [false, true]) {
+    const args = claudeMcpArgs({ file: '/c/mcp.json', server: 'home-assistant', tools: rick.reply!.mcp!.tools!, readOnly });
+    const allowed = args[args.indexOf('--allowedTools') + 1]!.split(',');
+    for (const t of lit) assert.ok(allowed.includes(`mcp__home-assistant__${t}`), `${t} (lecture seule : ${readOnly})`);
+  }
+  // jamais : installer des mises à jour, recharger ou redémarrer, sauvegardes, HACS, caméras, supprimer ; même si la liste les citait
+  const bad = ['ha_manage_updates', 'ha_reload_core', 'ha_restart', 'ha_manage_backup', 'ha_manage_hacs', 'ha_get_hacs_info', 'ha_get_camera_image', 'ha_remove_helpers_integrations', 'ha_config_remove_script'];
+  assert.deepEqual(claudeMcpTools('home-assistant', bad), ['mcp__home-assistant__ha_get_skill_guide']);
+  assert.ok(!rick.reply!.mcp!.tools!.some((t) => bad.includes(t)));
+});
+
+test('Ronde du Domoticien : fuite, fumée, gaz, alarme déclenchée signalés tout de suite, puis « réglé »', () => {
+  const raw = JSON.stringify({ success: true, result: { u: [], b: [], a: [
+    { id: 'binary_sensor.fuite_cuisine', name: 'Fuite cuisine', kind: 'moisture' },
+    { id: 'binary_sensor.detecteur_fumee', name: 'Détecteur salon', kind: 'smoke' },
+    { id: 'alarm_control_panel.alarmo', name: 'Alarmo', kind: 'alarm' },
+  ] } });
+  const now = soucis(raw, false);
+  assert.deepEqual(now.map((s) => s.label), ['💧 Fuite d’eau : Fuite cuisine', '🔥 Fumée : Détecteur salon', '🚨 Alarme déclenchée : Alarmo']);
+  // première ronde du moteur (point de départ) : un danger part quand même
+  const r1 = compare(baseline(now), now);
+  assert.equal(r1.nouveaux.length, 3);
+  const msg = rondeMessage(r1.nouveaux, r1.regles)!;
+  assert.match(msg, /^🚨 ALERTE MAISON :\n• 💧 Fuite d’eau : Fuite cuisine/);
+  // vu pour la première fois, sans état d'avant : tout de suite aussi
+  assert.equal(compare({ seen: [], reported: {} }, now).nouveaux.length, 3);
+  const r2 = compare(r1.next, now);
+  assert.equal(rondeMessage(r2.nouveaux, r2.regles), null, 'déjà dit');
+  const r3 = compare(r2.next, now.slice(1));
+  assert.deepEqual(r3.regles, ['💧 Fuite d’eau : Fuite cuisine']);
+  assert.match(rondeMessage(r3.nouveaux, r3.regles)!, /✅ Réglé : 💧 Fuite d’eau/);
+});
+
+test('Ronde du Domoticien : le modèle Jinja cherche fuite, fumée, gaz, monoxyde et alarme déclenchée', async () => {
+  const { RONDE_TEMPLATE } = await import('../moteur/maison.ts');
+  for (const k of ["'moisture'", "'smoke'", "'gas'", "'carbon_monoxide'", "s.domain == 'binary_sensor' and s.state == 'on'", "s.domain == 'alarm_control_panel' and s.state == 'triggered'"]) assert.ok(RONDE_TEMPLATE.includes(k), k);
+  // les batteries ne bougent pas
+  assert.ok(RONDE_TEMPLATE.includes("s.state | float < 20"));
+});
+
+test('Ronde du Domoticien : ha-mcp répond mais pas Home Assistant = injoignable (un seul message)', async () => {
+  const { ronde, Indisponible } = await import('../moteur/maison.ts');
+  const http = await import('node:http');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+      if (!b) return res.end(); // fermeture de session (sans corps)
+      const m = JSON.parse(b);
+      if (m.method === 'notifications/initialized') { res.statusCode = 202; return res.end(); }
+      res.setHeader('content-type', 'application/json');
+      if (m.method === 'initialize') res.setHeader('mcp-session-id', 'S');
+      const result = m.method === 'tools/list' ? { tools: [{ name: 'ha_eval_template' }] } : m.method === 'tools/call' ? { isError: true, content: [{ type: 'text', text: 'Cannot connect to Home Assistant' }] } : {};
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const before = process.env.MCP_HOME_ASSISTANT_URL;
+  process.env.MCP_HOME_ASSISTANT_URL = `http://127.0.0.1:${(srv.address() as { port: number }).port}/mcp`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ronde-'));
+  try {
+    await assert.rejects(ronde(path.join(dir, 'etat.json')), (e: Error) => e instanceof Indisponible && /Home Assistant ne répond pas/.test(e.message));
+  } finally {
+    if (before === undefined) delete process.env.MCP_HOME_ASSISTANT_URL; else process.env.MCP_HOME_ASSISTANT_URL = before;
+    srv.close(); fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Domoticien : il tutoie Aymeric (consigne du moteur et son CLAUDE.md)', async () => {
+  const { LOCAL_TOOLS_RULES } = await import('../moteur/maison.ts');
+  const fs = await import('node:fs');
+  for (const ro of [false, true]) assert.match(LOCAL_TOOLS_RULES('home-assistant', ro, false), /Tu tutoies Aymeric \(jamais « vous »\)/);
+  const md = fs.readFileSync(new URL('../agents/domoticien/CLAUDE.md', import.meta.url), 'utf8');
+  assert.match(md, /tu tutoies Aymeric/);
+  assert.doesNotMatch(`${md}\n${LOCAL_TOOLS_RULES('home-assistant', false, false)}`.replaceAll('« vous »', ''), /\b(vous|votre|vos)\b/i);
+});

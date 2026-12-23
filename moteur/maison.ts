@@ -1,6 +1,8 @@
-// La maison, en local seulement : le Domoticien lit et pilote Home Assistant par ha-mcp avec l'IA locale (Ollama).
+// La maison : le Domoticien lit et pilote Home Assistant par ha-mcp, et l'IA locale (Ollama) pour les agents `llm: 'local'`.
 // Décision d'Aymeric (2026-12-20) : aucune donnée de Home Assistant ne part chez Claude. Le Domoticien lit, analyse et agit sur ce
 // Mac ; seule sa réponse (son résumé) peut ensuite aller ailleurs (Telegram, le Journaliste, le podcast).
+// Depuis le 2026-12-22 (choix d'Aymeric, qwen3 trop lent), ses réponses passent par Claude (Sonnet) avec ha-mcp (claudeMcpArgs) ;
+// restent en local : la météo du podcast, la ronde (sans IA) et les autres agents `llm: 'local'`.
 // L'adresse de ha-mcp est au Domoticien : MCP_HOME_ASSISTANT_URL dans le .env du Mac (pas le MCP de l'app Claude).
 
 import fs from 'node:fs';
@@ -135,10 +137,12 @@ ${readOnly ? 'Cette fois tu ne fais QUE lire : aucune action, aucun changement.'
 Si la demande est ambiguë (quelle pièce, quelle lampe) ou si une action te semble utile sans qu'il l'ait demandée, ne fais rien : propose-la et demande.
 Tu ne supprimes jamais rien. Caméras : jamais.
 Pour changer une automatisation : cherche-la (« chauffage »), puis lis-la EN ENTIER (ha_config_get_automation sans hash_only) pour voir tous ses déclencheurs et actions. Ne change QUE ce qu'Aymeric demande : si elle fait aussi autre chose (par ex. allumer à 8 h ET éteindre à 21 h), ne la désactive pas, retire seulement le déclencheur ou l'action visé avec python_transform et le config_hash lu. N'active ni ne modifie aucune autre automatisation. ${local ? "Le moteur s'occupe de la clé des bonnes pratiques" : "Avant d'écrire une automatisation, un script ou une scène, lis le guide (ha_get_skill_guide) : il donne la clé BestPracticeKey à passer telle quelle"} : ne la demande jamais à Aymeric.`}
-Si un outil répond par une erreur, réessaie au plus une fois autrement, sinon dis ce qui ne marche pas.`;
+${server === 'home-assistant' ? `Tu peux aussi lire : les journaux (ha_get_logs : logbook, system, error_log, supervisor pour un add-on), les intégrations et leurs réglages (ha_get_integration), les helpers (ha_config_list_helpers), la santé du système (ha_get_system_health). Les mises à jour disponibles : ha_search avec domain_filter « update » (état on = une mise à jour attend) ; tu ne les installes jamais.
+` : ''}Si un outil répond par une erreur, réessaie au plus une fois autrement, sinon dis ce qui ne marche pas.`;
 
-// --- La ronde du Domoticien : appareils indisponibles et batteries faibles, sans IA (un seul modèle Jinja lu par ha-mcp) ---
-export const RONDE_TEMPLATE = `{% set ns = namespace(u=[], b=[]) %}{% for s in states %}{% if s.state == 'unavailable' %}{% set ns.u = ns.u + [{'id': s.entity_id, 'name': s.name}] %}{% endif %}{% if s.attributes.device_class == 'battery' and s.attributes.unit_of_measurement == '%' and s.state | is_number and s.state | float < 20 %}{% set ns.b = ns.b + [{'id': s.entity_id, 'name': s.name, 'level': s.state | float}] %}{% endif %}{% endfor %}{{ {'u': ns.u, 'b': ns.b} | tojson }}`;
+// --- La ronde du Domoticien, sans IA (un seul modèle Jinja lu par ha-mcp) : les vrais problèmes (fuite d'eau, fumée, gaz,
+// monoxyde, alarme déclenchée : `a`), les batteries faibles (`b`), et les appareils indisponibles (`u`, plus signalés par défaut) ---
+export const RONDE_TEMPLATE = `{% set ns = namespace(u=[], b=[], a=[]) %}{% for s in states %}{% if s.state == 'unavailable' %}{% set ns.u = ns.u + [{'id': s.entity_id, 'name': s.name}] %}{% endif %}{% if s.attributes.device_class == 'battery' and s.attributes.unit_of_measurement == '%' and s.state | is_number and s.state | float < 20 %}{% set ns.b = ns.b + [{'id': s.entity_id, 'name': s.name, 'level': s.state | float}] %}{% endif %}{% if s.domain == 'binary_sensor' and s.state == 'on' and s.attributes.device_class in ['moisture', 'smoke', 'gas', 'carbon_monoxide'] %}{% set ns.a = ns.a + [{'id': s.entity_id, 'name': s.name, 'kind': s.attributes.device_class}] %}{% endif %}{% if s.domain == 'alarm_control_panel' and s.state == 'triggered' %}{% set ns.a = ns.a + [{'id': s.entity_id, 'name': s.name, 'kind': 'alarm'}] %}{% endif %}{% endfor %}{{ {'u': ns.u, 'b': ns.b, 'a': ns.a} | tojson }}`;
 /** Domaines trop bavards pour une alerte (boutons, mises à jour, aides…). */
 const BRUIT = new Set(['button', 'update', 'event', 'scene', 'script', 'automation', 'number', 'select', 'text', 'image', 'input_button', 'conversation', 'tts', 'stt', 'wake_word', 'assist_satellite', 'camera', 'device_tracker', 'persistent_notification']);
 
@@ -148,26 +152,34 @@ const IGNORE = new RegExp(process.env.RONDE_IGNORE || 'iphone|ipad|phone|pixel|g
 /** Appareils hors ligne : plus d'alerte par défaut (demande d'Aymeric, 23/12 : trop de messages, Plex surtout). RONDE_HORS_LIGNE=on pour les remettre. */
 export const HORS_LIGNE = process.env.RONDE_HORS_LIGNE === 'on';
 
+/** Un vrai danger (`d:`) : signalé dès la première ronde qui le voit, même au démarrage. */
+const DANGERS: Record<string, string> = {
+  moisture: '💧 Fuite d’eau', smoke: '🔥 Fumée', gas: '⚠️ Gaz', carbon_monoxide: '☠️ Monoxyde de carbone', alarm: '🚨 Alarme déclenchée',
+};
+export const isDanger = (s: Souci) => s.id.startsWith('d:');
+
 export interface Souci { id: string; label: string }
 export function soucis(raw: string, horsLigne = HORS_LIGNE): Souci[] {
   const m = /\{[\s\S]*\}/.exec(raw);
   if (!m) throw new Error('réponse de la ronde illisible');
-  type R = { u?: { id: string; name?: string }[]; b?: { id: string; name?: string; level?: number }[] };
+  type R = { u?: { id: string; name?: string }[]; b?: { id: string; name?: string; level?: number }[]; a?: { id: string; name?: string; kind?: string }[] };
   // ha-mcp rend { success, result: { u, b } } ; le modèle seul rend { u, b }
   const j = JSON.parse(m[0]) as R & { result?: R | string };
   const o: R = typeof j.result === 'string' ? JSON.parse(j.result) : j.result ?? j;
   const out: Souci[] = [];
+  for (const a of o.a ?? []) out.push({ id: `d:${a.id}`, label: `${DANGERS[a.kind ?? ''] ?? '🚨 Alerte'} : ${a.name || a.id}` });
   if (horsLigne) for (const u of o.u ?? []) if (!BRUIT.has(u.id.split('.')[0]!)) out.push({ id: `u:${u.id}`, label: `${u.name || u.id} est hors ligne` });
   for (const b of o.b ?? []) if (!IGNORE.test(`${b.id} ${b.name ?? ''}`)) out.push({ id: `b:${b.id}`, label: `${b.name || b.id} : batterie à ${Math.round(b.level ?? 0)} %` });
   return out;
 }
 
-/** Ce qui change d'une ronde à l'autre. Un souci doit être vu deux rondes de suite (pas d'alerte pour un appareil qui clignote). */
+/** Ce qui change d'une ronde à l'autre. Un souci doit être vu deux rondes de suite (pas d'alerte pour un appareil qui clignote),
+ *  sauf un danger (fuite, fumée, gaz, alarme) : tout de suite. */
 export interface RondeState { seen: string[]; reported: Record<string, string> }
 export function compare(prev: RondeState, now: Souci[]): { next: RondeState; nouveaux: Souci[]; regles: string[] } {
   const seen = new Set(prev.seen);
   const ids = new Set(now.map((s) => s.id));
-  const nouveaux = now.filter((s) => seen.has(s.id) && !prev.reported[s.id]);
+  const nouveaux = now.filter((s) => (seen.has(s.id) || isDanger(s)) && !prev.reported[s.id]);
   const regles = Object.entries(prev.reported).filter(([id]) => !ids.has(id)).map(([, label]) => label);
   const reported: Record<string, string> = {};
   for (const [id, label] of Object.entries(prev.reported)) if (ids.has(id)) reported[id] = label;
@@ -185,7 +197,9 @@ export function baseline(now: Souci[]): RondeState {
 export function rondeMessage(nouveaux: Souci[], regles: string[]): string | null {
   if (!nouveaux.length && !regles.length) return null;
   const lines: string[] = [];
-  if (nouveaux.length) lines.push(`🏠 À regarder :\n${nouveaux.slice(0, 15).map((s) => `• ${s.label}`).join('\n')}${nouveaux.length > 15 ? `\n• … et ${nouveaux.length - 15} autres` : ''}`);
+  const dangers = nouveaux.filter(isDanger), autres = nouveaux.filter((s) => !isDanger(s));
+  if (dangers.length) lines.push(`🚨 ALERTE MAISON :\n${dangers.map((s) => `• ${s.label}`).join('\n')}`);
+  if (autres.length) lines.push(`🏠 À regarder :\n${autres.slice(0, 15).map((s) => `• ${s.label}`).join('\n')}${autres.length > 15 ? `\n• … et ${autres.length - 15} autres` : ''}`);
   if (regles.length) lines.push(`✅ Réglé : ${regles.slice(0, 10).join(' ; ')}${regles.length > 10 ? '…' : ''}`);
   return lines.join('\n\n');
 }
@@ -194,8 +208,11 @@ export function rondeMessage(nouveaux: Souci[], regles: string[]): string | null
 export async function ronde(stateFile: string): Promise<string | null> {
   const mcp = await openMcp('home-assistant');
   let raw: string;
-  try { raw = await mcp.call('ha_eval_template', { template: RONDE_TEMPLATE }); } finally { await mcp.close(); }
-  if (raw.startsWith('ERREUR')) throw new Error(raw.slice(0, 200));
+  // ha-mcp répond mais pas Home Assistant (ou la connexion casse en route) : c'est aussi « injoignable », dit une seule fois
+  try { raw = await mcp.call('ha_eval_template', { template: RONDE_TEMPLATE }); } catch (e) {
+    throw new Indisponible(`Home Assistant ne répond pas à ha-mcp (${(e as Error).message.slice(0, 200)})`);
+  } finally { await mcp.close(); }
+  if (raw.startsWith('ERREUR')) throw new Indisponible(`Home Assistant ne répond pas à ha-mcp (${raw.slice(0, 200)})`);
   const now = soucis(raw);
   let prev: RondeState;
   try { prev = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as RondeState; } catch {

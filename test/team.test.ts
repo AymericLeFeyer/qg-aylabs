@@ -9,7 +9,7 @@ test('l’équipe est cohérente (ids uniques, chefs, outils et collègues connu
 });
 
 test('relais : la Cheffe de projet passe la main au Tech lead (code) et au Sysadmin (homelab) ; chaque relais vise un agent qui sait le prendre', () => {
-  assert.deepEqual(AGENTS.find((a) => a.id === 'chef-projet')!.reply!.relay, ['developpeur', 'mecano']);
+  assert.deepEqual(AGENTS.find((a) => a.id === 'chef-projet')!.reply!.relay, ['developpeur', 'mecano', 'domoticien']);
   for (const a of AGENTS) for (const id of a.reply?.relay ?? []) {
     const to = AGENTS.find((x) => x.id === id);
     assert.ok(to && (to.work || to.reply), `${a.id} → ${id}`);
