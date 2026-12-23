@@ -253,6 +253,11 @@ test('GO dans la conversation : seuls les mots d’Aymeric comptent, jamais le G
   const { aymericWords, isChatGo } = await import('../moteur/intervention.ts');
   const relais = 'Décision d’Aymeric (valeur par défaut, GO donné) : mets PLEX_ACCOUNTS.\n\nLa demande d’origine d’Aymeric : « fais la tâche « Choisir les comptes Plex » »';
   assert.equal(isChatGo(aymericWords(relais)), false);
+  const { pickGo } = await import('../moteur/intervention.ts');
+  const watched = { id: 'w', title: 'Watched : ne garder que le compte propriétaire Plex' } as never;
+  assert.equal(pickGo('ok go', [watched]), watched, 'GO court : la seule en attente');
+  assert.equal(pickGo('Dans le projet « Homelab », dépile toutes les tâches « à faire ». C’est son GO pour minix et beelink.', [watched]), 'aucune', 'un dépilage ne vaut pas GO pour une autre tâche');
+  assert.equal(pickGo('Dans le projet « Homelab », c’est son GO pour Watched et le compte propriétaire Plex, vas-y maintenant.', [watched]), watched);
   assert.equal(isChatGo(aymericWords('Mets à jour minix.\n\nLa demande d’origine d’Aymeric : « ok go »')), true);
   assert.equal(aymericWords('GO pour minix'), 'GO pour minix');
 });

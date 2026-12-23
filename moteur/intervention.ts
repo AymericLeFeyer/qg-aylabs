@@ -348,15 +348,24 @@ export function aymericWords(text: string): string {
   const m = /La demande d’origine d’Aymeric : « ([\s\S]*) »\s*$/.exec(text);
   return m ? m[1]! : text;
 }
+/** Quelle intervention ce GO vise. Un GO court (« ok go ») vaut pour la seule en attente ; un long message (un dépilage,
+ *  une consigne) ne vaut que pour celle qu'il nomme : le 23/12, « dépile les 12 tâches Homelab… c'est son GO » a lancé
+ *  l'intervention Watched, la seule en attente, qu'Aymeric voulait voir plus tard. null = laquelle ? ; 'aucune' = pas un GO d'intervention. */
+export function pickGo(text: string, list: ProjetItem[]): ProjetItem | null | 'aucune' {
+  const words = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) ?? []);
+  const asked = words(text);
+  const scored = list.map((i) => ({ i, n: [...words(i.title)].filter((w) => asked.has(w)).length })).sort((a, b) => b.n - a.n);
+  if (scored[0] && scored[0].n > (scored[1]?.n ?? 0)) return scored[0].i;
+  if (text.trim().length > 60) return 'aucune';
+  return list.length === 1 ? list[0]! : null;
+}
 export async function goFromChat(raw: string): Promise<string | null> {
   const text = aymericWords(raw);
   if (!isChatGo(text)) return null;
   const list = pending(await projets<ProjetItem[]>('GET', '/api/items?status=open'));
   if (!list.length) return null;
-  const words = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) ?? []);
-  const asked = words(text);
-  const scored = list.map((i) => ({ i, n: [...words(i.title)].filter((w) => asked.has(w)).length })).sort((a, b) => b.n - a.n);
-  const pick = list.length === 1 ? list[0]! : scored[0]!.n > (scored[1]?.n ?? 0) ? scored[0]!.i : null;
+  const pick = pickGo(text, list);
+  if (pick === 'aucune') return null;
   if (!pick) return `Il y a ${list.length} interventions qui attendent ton GO : ${list.map((i) => `« ${i.title} »`).join(', ')}. Laquelle ? Redis GO avec son nom.`;
   await projets('POST', `/api/items/${encodeURIComponent(pick.id)}/comments`, { author: 'Aymeric', text: `GO (donné dans la conversation) : ${text.slice(0, 500)}` });
   if (deps) setTimeout(() => void rondeGo(deps!).catch(() => {}), 500);
