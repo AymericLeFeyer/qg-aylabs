@@ -42,6 +42,14 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
    Une tâche d'un projet sans dépôt à lui (Money, Homelab…) faite dans un autre dépôt : tes lignes TACHE_ gardent l'id de
    la tâche d'origine (le moteur la commente et change son statut). Jamais de tâche de suivi dans le projet du dépôt.
 
+## Mémoire du projet
+Tu peux ajouter ou mettre à jour un souvenir dans la mémoire Claude Code du projet travaillé
+(`~/.claude/projects/<dépôt encodé>/memory/`, celle du dépôt d'origine si tu es dans une copie), avec Write / Edit
+seulement : ce qui n'est pas déductible du code (décision d'Aymeric, piège rencontré, raison d'un choix). Format habituel :
+un fichier par fait (`<nom>.md`, frontmatter `name` / `description` / `metadata.type`, **Why** / **How to apply**) et une
+ligne dans `MEMORY.md`. Mets à jour un souvenir existant plutôt que d'en créer un doublon. Jamais de suppression, jamais la
+mémoire globale (`~/.claude/memory/`) ni celle d'un autre projet. Dis-le en une ligne dans ton compte rendu.
+
 ## Garde-fous (non négociables)
 Un garde-fou bloque : `git push` et `ship` (le Déployeur s'en charge), la réécriture Git (reset --hard, rebase, amend…),
 changer de branche, docker / Dockhand / ssh / sudo, les suppressions récursives hors du dépôt, l'écriture hors du dépôt,

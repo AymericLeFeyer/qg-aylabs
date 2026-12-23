@@ -4,7 +4,7 @@
 Le Développeur travaille seul dans UN dépôt (`QG_DEV_REPO`, posé par le moteur) : il modifie, vérifie, commite.
 Bloque tout le reste, quoi qu'il arrive : pousser ou mettre en ligne (le Déployeur s'en charge), réécrire l'historique,
 changer de branche, toucher au homelab (docker, Dockhand, ssh), commandes système, suppressions récursives hors du
-dépôt, écrire hors du dépôt, lire ou écrire des secrets. Code 2 = refusé, la raison part à Claude.
+dépôt, écrire hors du dépôt (sauf un souvenir dans la mémoire du projet, voir memory_ok), lire ou écrire des secrets. Code 2 = refusé, la raison part à Claude.
 Il juge la commande, pas le texte qu'elle transporte : un message de commit ou un heredoc (sauf vers un interpréteur) ne
 compte pas, et une commande de pure lecture (grep, cat, git log…) peut chercher n'importe quel mot et lire un autre dépôt
 de ~/Git. Les secrets restent interdits même en lecture.
@@ -53,6 +53,89 @@ def inside(p: str, cwd: str) -> bool:
         return False
     rel = os.path.relpath(full, REPO)
     return rel.split(os.sep)[0] != ".git"
+
+
+# ─── mémoire du projet (23/12) : le Tech lead y ajoute ou met à jour un souvenir, rien d'autre sous ~/.claude ───
+# Claude Code range la mémoire d'un dossier dans ~/.claude/projects/<chemin encodé>/memory/ (tout caractère autre qu'une
+# lettre ou un chiffre devient « - » : ~/Git/.qg-copies/x-<id> → -Users-…-Git--qg-copies-x-<id>). Une copie du Tech lead
+# (~/Git/.qg-copies/<dépôt>-<demande>, moteur/copies.ts) a droit à sa mémoire et à celle du dépôt d'origine.
+# Seulement Write / Edit / MultiEdit d'un <nom>.md posé directement dans memory/ (MEMORY.md compris) ; pas de sous-dossier,
+# pas de lien symbolique, pas de fichier vidé ; Bash n'y écrit ni n'y supprime rien (règle « réglages de Claude »).
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+MEMORY_FILE = re.compile(r"\w[\w.-]*\.md", re.ASCII)
+
+
+def encoded(path: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
+def origin_of_copy() -> str | None:
+    """Le dépôt d'origine d'une copie <racine>/.qg-copies/<dépôt>-<demande> : <racine>/<dépôt>, s'il existe."""
+    parent = os.path.dirname(REPO)
+    if os.path.basename(parent) != ".qg-copies":
+        return None
+    name, base = os.path.basename(REPO), os.path.dirname(parent)
+    m = re.fullmatch(rf"(.+)-{UUID}", name)
+    if m:
+        cand = m.group(1)
+    else:
+        # demande au nom inattendu : le dépôt que git désigne, s'il colle au nom de la copie
+        import subprocess
+        try:
+            common = subprocess.run(["git", "-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                    capture_output=True, text=True, timeout=10).stdout.strip()
+        except Exception:
+            return None
+        origin = os.path.dirname(os.path.realpath(common)) if common.endswith(os.sep + ".git") else ""
+        cand = os.path.basename(origin)
+        if not origin or os.path.dirname(origin) != base or not name.startswith(cand + "-"):
+            return None
+    if not cand or cand.startswith(".") or os.sep in cand:
+        return None
+    origin = os.path.join(base, cand)
+    return os.path.realpath(origin) if os.path.isdir(origin) else None
+
+
+def memory_dirs() -> list[str]:
+    projects = os.path.realpath(os.path.join(HOME, ".claude", "projects"))
+    out = []
+    for d in filter(None, [REPO, origin_of_copy()]):
+        mem = os.path.join(projects, encoded(d), "memory")
+        # memory/ lui-même ne doit pas être un lien vers ailleurs
+        if os.path.realpath(mem) == mem:
+            out.append(mem)
+    return out
+
+
+def memory_ok(p: str, cwd: str) -> bool:
+    """Un souvenir de la mémoire du projet travaillé : <memory>/<nom>.md, ni lien symbolique ni lien dur."""
+    # « .. » refusé : Claude Code réduit le chemin comme du texte, le système suit les liens, ce ne serait pas le même
+    if not p or p.startswith("$") or "`" in p or p.startswith("~") or ".." in p.split("/"):
+        return False
+    full = os.path.join(cwd, p)
+    name = os.path.basename(full)
+    if not MEMORY_FILE.fullmatch(name) or os.path.islink(full):
+        return False
+    if os.path.isfile(full) and os.stat(full).st_nlink > 1:
+        return False
+    folder = os.path.realpath(os.path.dirname(full))
+    return folder in memory_dirs() and os.path.realpath(full) == os.path.join(folder, name)
+
+
+def emptied(tool: str, data: dict, cwd: str) -> bool:
+    """Le souvenir sortirait-il vide de ce Write / Edit / MultiEdit ? (le vider = le supprimer)"""
+    if tool == "Write":
+        return "content" in data and not str(data["content"]).strip()
+    try:
+        with open(os.path.join(cwd, str(data.get("file_path"))), encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeError):
+        return False  # pas de fichier à vider
+    for e in data.get("edits") or [data]:
+        old, new = str(e.get("old_string") or ""), str(e.get("new_string") or "")
+        if old:
+            text = text.replace(old, new) if e.get("replace_all") else text.replace(old, new, 1)
+    return not text.strip()
 
 
 GIT = os.path.realpath(os.path.join(HOME, "Git"))
@@ -109,7 +192,8 @@ def segments(code: str) -> list[list[str]]:
 
 def read_only(code: str) -> bool:
     """Rien que de la lecture (et des cd) : pas de substitution de commande, pas de redirection vers un fichier."""
-    if re.search(r"\$\(|`|<\(|>\(|(?<![0-9&])>(?!\s*/dev/null|&)", code) or re.search(INTERPRETER, code):
+    # toute redirection vers un fichier, même précédée d'un descripteur (1>, 2>>, &>) ; pas 2>&1, >&-, >/dev/null
+    if re.search(r"\$\(|`|<\(|>\(|>(?!>|\s*/dev/(null|stdout|stderr)\b|&[\d-])", code) or re.search(INTERPRETER, code):
         return False
     for words in segments(code.replace("\n", ";")):
         prog = words[0]
@@ -117,12 +201,14 @@ def read_only(code: str) -> bool:
             continue
         if prog == "git" and len(words) > 1 and words[1] in READONLY_GIT and not any(w.startswith(("-d", "-D", "-m", "-M", "--delete", "--move", "--set-", "--unset", "--output", "--ext-diff", "--textconv")) or w in ("add", "remove", "rm", "rename", "set-url") for w in words[2:]):
             continue
-        if prog == "sed" and not any(w.startswith("-i") or w == "--in-place" for w in words[1:]):
+        # sed : ni -i (même groupé, « -ni »), ni la commande ou le drapeau w, qui écrivent un fichier
+        if prog == "sed" and not any(re.match(r"-[A-Za-z]*i|--in-place", w) or re.search(r"(^|[;{}\n$\d]|/[gpiIm\d]*)\s*[wW]\s+\S", w) for w in words[1:]):
             continue
         if prog == "find" and not any(w in ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf", "-fls") for w in words[1:]):
             continue
-        # sort -o / tree -o écrivent un fichier, rg --pre lance un programme
-        if prog in READONLY and not (prog in ("sort", "tree") and any(w.startswith(("-o", "--output")) for w in words[1:])) \
+        # sort -o (même groupé, « -uo ») / tree -o / less -o / uniq entrée sortie écrivent un fichier, rg --pre lance un programme
+        if prog in READONLY and not (prog in ("sort", "tree", "less") and any(re.match(r"-[A-Za-z]*[oO]|--output|--log-file", w) for w in words[1:])) \
+                and not (prog == "uniq" and len([w for w in words[1:] if (w == "-" or not w.startswith("-")) and not w.isdigit() and ">" not in w]) > 1) \
                 and not (prog == "rg" and any(w.startswith("--pre") for w in words[1:])):
             continue
         return False
@@ -373,7 +459,7 @@ def bash_problem(command: str, cwd: str) -> str | None:
                 if not paths or any(not inside(p, cwd) or any(c in p for c in "*?") for p in paths):
                     return "suppression récursive hors du dépôt (ou avec un joker)"
     # redirection vers un fichier hors du dépôt
-    for m in re.finditer(r"(?<![0-9&])>>?\s*([^\s;&|]+)", shell):
+    for m in re.finditer(r">>?\s*([^\s;&|<>]+)", shell):
         target = m.group(1)
         if target.startswith("/dev/null") or target.startswith("&"):
             continue
@@ -397,7 +483,9 @@ def main() -> int:
     elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         p = str(data.get("file_path") or data.get("notebook_path") or "")
         if not inside(p, cwd):
-            why = f"écrire hors du dépôt ({p})"
+            if tool == "NotebookEdit" or not memory_ok(p, cwd) or emptied(tool, data, cwd):
+                why = (f"écrire hors du dépôt ({p}) ; seule la mémoire du projet est permise : un <nom>.md (ou MEMORY.md) "
+                       f"directement dans ~/.claude/projects/<dépôt encodé>/memory/, ajout ou mise à jour")
         elif re.search(r"(^|/)\.env(\.(?!example$|sample$|template$)[\w.-]+)?$|\.pem$|/\.github/workflows/", p):
             why = "fichier sensible (.env, clé, pipeline GitHub)"
     elif tool in ("Read", "Grep", "Glob"):
