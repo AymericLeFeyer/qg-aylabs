@@ -202,6 +202,12 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   `~/Library/Caches/ms-playwright` (rien ne s'installe). Le serveur tourne dans son groupe de processus, arrêté avec ses
   enfants à la fin, même sur erreur ou Ctrl-C (personne n'a à tuer un serveur à la main). Le garde-fou laisse
   passer la commande (la commande `--serve` reste jugée) et la lecture des PNG.
+- **Captures en ligne (23/12)** : à la fin du chantier, le moteur envoie au QG les PNG des lots cités dans le compte rendu
+  (`moteur/captures.ts`, 3 lots × 12 PNG de 5 Mo au plus, lus seulement dans `<tmpdir>/qg-captures`) par
+  `POST /api/moteur/captures/<lot>/<f>.png` (clé du moteur) et remplace les chemins par 3 liens au plus
+  (`https://qg.lefeyer.fr/captures/<lot>` = galerie, ou le PNG). Le QG les garde 7 jours dans `DATA_DIR/captures`
+  (`server/captures.ts`, purge au démarrage puis chaque heure). Le résumé Telegram garde ces liens ; le QG rend les URL
+  des réponses cliquables (`web/src/components/Linked.tsx`).
 - **Chef vidéo** (`chef-video`, `agents/chef-video/CLAUDE.md`) : pilote chaque vidéo ; son contexte `atelier:` réunit
   l'état de toute son équipe (`with`). L'orchestration vit dans Montage Studio (`~/Git/aylabs-remotion/montage`).
 - **Sysadmin** (id `mecano`, ex-Veilleur + Mécano) : rondes du Veilleur (veille 10 min, CI 30 min) ; une alerte

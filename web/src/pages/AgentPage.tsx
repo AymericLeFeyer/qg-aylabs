@@ -12,6 +12,7 @@ import { Avatar } from '@/components/Avatar';
 import { StateChip } from '@/components/StateChip';
 import { LlmChip, llmOf } from '@/components/LlmChip';
 import { Composer, type ComposerAction } from '@/components/Composer';
+import { Linked } from '@/components/Linked';
 import { api } from '@/lib/api';
 import { downloadAvatar } from '@/lib/avatarPng';
 import { useMoteur } from './Demander';
@@ -51,7 +52,7 @@ function Talk({ agent }: { agent: Agent }) {
       {answer?.answer && (
         <div className="mt-4 rounded-lg border border-line bg-panel-2 p-4">
           <div className="label mb-2">{agent.name}</div>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-text">{answer.answer}</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed text-text"><Linked text={answer.answer} /></p>
         </div>
       )}
     </Panel>

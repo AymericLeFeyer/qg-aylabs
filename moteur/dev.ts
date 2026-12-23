@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { conversation } from '../shared/routing.ts';
+import { publishCaptures } from './captures.ts';
 import type { Turn } from '../shared/types.ts';
 
 export const GIT = path.join(os.homedir(), 'Git');
@@ -195,6 +196,9 @@ export interface DevDeps {
   log: (msg: string) => void;
   /** un sous-agent du Tech lead se met au travail (labo : un personnage de plus) ; `done` quand il a fini */
   crew?: (c: { type: string; what: string }) => { done(): void };
+  /** les captures des testeurs citées dans le compte rendu : envoyées au QG, chemins du Mac remplacés par des liens
+   *  (par défaut `publishCaptures`, qui ne lève jamais) */
+  captures?: (text: string) => Promise<string>;
 }
 
 /** `said` : tout ce que le Développeur a écrit pendant le travail (ses lignes TACHE_ peuvent être dans un message d'avant). */
@@ -267,9 +271,12 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
       resolve(result ? { ok: true, text: result.trim() } : { ok: false, text: `Claude Code s’est arrêté (code ${status}) ${tail(err, 2)}`.trim() });
     });
   });
+  // les captures citées (chemins du Mac) deviennent des liens du QG, lisibles depuis le téléphone
+  const links = (text: string) => (d.captures ?? ((t: string) => publishCaptures(t, { log: d.log })))(text).catch(() => text);
   // les réglages servent aussi aux reprises : supprimés seulement à la toute fin
   try {
     const code = await session(devPrompt({ ...o, busy }));
+    code.text = await links(code.text);
     let commits = (await git(cwd, 'log', '--format=%h %s', `${start}..HEAD`).catch(() => '')).split('\n').filter(Boolean);
     // un travail précédent coupé entre son commit et ship (moteur redémarré) : ses commits attendent sur le Mac, on les met en ligne
     if (!commits.length) commits = (await git(cwd, 'log', '--format=%h %s', '@{u}..HEAD').catch(() => '')).split('\n').filter(Boolean);
@@ -297,7 +304,8 @@ export async function develop(d: DevDeps, o: { name: string; repo: string; text:
       dirty: () => git(cwd, 'status', '--porcelain').catch(() => ''),
     });
     if (shipped.tries) d.log(`développeur ${o.repo} : ${shipped.tries} réparation(s) de pipeline, ${shipped.ok ? 'verte' : 'pas en ligne'}`);
-    return { text: `${shipped.report ?? code.text}\n\n${shipped.text}`, commits: [...commits, ...shipped.commits], shipped: shipped.ok ? 'ok' : 'ko', cost, said };
+    const report = shipped.report === null ? code.text : await links(shipped.report);
+    return { text: `${report}\n\n${shipped.text}`, commits: [...commits, ...shipped.commits], shipped: shipped.ok ? 'ok' : 'ko', cost, said };
   } finally { fs.rmSync(settingsFile, { force: true }); }
 }
 

@@ -13,6 +13,7 @@ import './chiffres.ts';
 import { moteurRoute } from './asks.ts';
 import { appAuthorized, attach, authorized, call, settle } from './moteur.ts';
 import { filmVu } from './watched.ts';
+import { receiveCapture, serveCapture, startPurge } from './captures.ts';
 
 const STATIC = path.resolve(process.env.STATIC_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 
@@ -69,6 +70,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
     if (method === 'GET' && url.pathname === '/api/moteur/connect') return attach(req, res);
     const m = /^\/api\/moteur\/jobs\/([\w-]{1,64})$/.exec(url.pathname);
     if (method === 'POST' && m) return send(settle(m[1]!, await readBody(req)) ? 200 : 410, { ok: true });
+    // une capture d'un testeur (PNG brut, pas du JSON) : gardée 7 jours, servie sous /captures/
+    if (method === 'POST' && url.pathname.startsWith('/api/moteur/captures/')) {
+      const saved = await receiveCapture(req, url.pathname);
+      if (saved) return send(200, saved);
+      throw notFound();
+    }
     const out = await moteurRoute(method, url.pathname, method === 'POST' ? await readBody(req) : {});
     if (out !== undefined) return send(200, out);
     throw notFound();
@@ -103,6 +110,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
     }
     throw notFound();
   }
+  // les captures des testeurs (galerie et images), avant l'interface : pas avalées par le repli de l'appli
+  if ((method === 'GET' || method === 'HEAD') && url.pathname.startsWith('/captures/') && serveCapture(res, url.pathname, method === 'HEAD')) return;
   serveFile(res, url.pathname);
 }
 
@@ -128,9 +137,11 @@ server.listen(PORT, HOST, () => {
 });
 
 const stopProbes = NO_PROBES ? () => {} : startProbes();
+const stopPurge = startPurge();
 
 function shutdown() {
   stopProbes();
+  stopPurge();
   server.close();
   server.closeAllConnections?.();
   try { db.close(); } catch { /* déjà fermée */ }

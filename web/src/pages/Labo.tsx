@@ -13,6 +13,7 @@ import { Notice, Empty, cx, useMedia } from 'vibe-design';
 import { exists, type Agent, type Ask, type Chantier, type Team, type Working } from '@shared/types';
 import { api } from '@/lib/api';
 import { Composer } from '@/components/Composer';
+import { Linked } from '@/components/Linked';
 import { Steps, useWorking } from '@/components/Steps';
 import { useMoteur } from '@/pages/Demander';
 import { Avatar } from '@/components/Avatar';
@@ -955,7 +956,7 @@ function LabAnswer({ ask, agent, byId, working, onGo }: { ask: Ask; agent?: Agen
             <Avatar agent={a} size={30} />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold" style={{ color: a.color }}>{a.name}{a.name !== a.defaultName && <span className="ml-1.5 font-normal text-faint">{a.defaultName}</span>}</div>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-text">{plain(x.text)}</p>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-text"><Linked text={plain(x.text)} /></p>
             </div>
           </div>
         ); })}
@@ -973,7 +974,7 @@ function LabAnswer({ ask, agent, byId, working, onGo }: { ask: Ask; agent?: Agen
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold" style={{ color: agent.color }}>{agent.name}{agent.name !== agent.defaultName && <span className="ml-1.5 font-normal text-faint">{agent.defaultName}</span>}</div>
               {working ? <p className="flex items-center gap-1.5 text-sm text-muted"><Loader2 size={13} className="animate-spin" /> Il s’en occupe…</p>
-                : ask.answer ? <><p className="whitespace-pre-line text-sm leading-relaxed text-text">{plain(ask.answer)}</p>{ask.steps?.length ? <div className="mt-2 border-t border-line pt-2"><Steps ask={ask} byId={byId} /></div> : null}</>
+                : ask.answer ? <><p className="whitespace-pre-line text-sm leading-relaxed text-text"><Linked text={plain(ask.answer)} /></p>{ask.steps?.length ? <div className="mt-2 border-t border-line pt-2"><Steps ask={ask} byId={byId} /></div> : null}</>
                 : ask.status === 'launched' ? <p className="text-sm text-muted">Session lancée : reprends-la dans l’appli Claude.</p>
                 : agent.launch ? <button type="button" className="btn btn-primary mt-1" onClick={() => onGo('launch')}>Lancer la session</button>
                 : agent.open ? <a className="btn btn-primary mt-1" href={agent.open.url} target="_blank" rel="noopener">Ouvrir {agent.open.label}</a>

@@ -56,6 +56,7 @@ import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, 
 import { Indisponible, LOCAL_TOOLS_RULES, RICK, claudeMcpArgs, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
+import { captureLinks } from './captures.ts';
 import { DONE, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -536,11 +537,14 @@ const telegram = process.env.TELEGRAM_BOT_TOKEN
       publicUrl: (process.env.QG_PUBLIC_URL || (QG_URL.includes('localhost') ? 'http://localhost:5180' : QG_URL)).replace(/\/$/, ''),
       transcribe: (audio, mime) => whisper(audio, mime),
       // Telegram : 3 lignes, l'essentiel ; le texte complet reste dans le QG et dans Projets
+      // (sauf les liens des captures des testeurs, remis sous le résumé : à ouvrir depuis le téléphone)
       brief: async (text) => {
+        const caps = captureLinks(text);
+        const withCaps = (s: string) => (caps.length ? `${s}\n\nCaptures : ${caps.join('\n')}` : s);
         const plain = text.replace(/\(?https?:\/\/\S+\)?/g, '').trim();
-        if (plain.length <= 280 && plain.split('\n').filter(Boolean).length <= 4) return plain;
+        if (plain.length <= 280 && plain.split('\n').filter(Boolean).length <= 4) return withCaps(plain);
         const out = await think({ model: 'claude-haiku-5-5', agent: '_moteur', system: TELEGRAM_BRIEF, prompt: text.slice(0, 12_000) }, 45_000);
-        return out.text.trim() || plain;
+        return withCaps(out.text.trim() || plain);
       },
       etat: etatDe,
       // un sujet par domaine dans le groupe du QG : son chef y parle, son équipe y relaie ses messages

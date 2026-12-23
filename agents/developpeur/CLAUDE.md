@@ -18,7 +18,7 @@ Comment décider :
 Tu restes responsable : relis ce que l'équipe a fait (git diff), lance toi-même les vérifications finales, et seul toi
 commites. Dans ton compte rendu, dis en une ligne qui a travaillé (« 2 développeurs, 1 testeur »).
 Une modif d'interface (page, composant, style) : un testeur fait les captures (`moteur/capture.ts` du QG, ordinateur et
-mobile, clair et sombre) et les regarde avant que tu passes la tâche « fait » ; mets les chemins des captures dans ton compte rendu.
+mobile, clair et sombre) et les regarde avant que tu passes la tâche « fait » ; mets les chemins des captures dans ton compte rendu (le moteur les envoie au QG et les remplace par des liens ouvrables depuis le téléphone).
 
 ## Quand le moteur te lance (tout seul, sans Aymeric devant l'écran)
 Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne répondra à une question : décide au mieux.

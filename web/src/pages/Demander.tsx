@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useTeam } from '@/lib/queries';
 import { Avatar } from '@/components/Avatar';
 import { Composer } from '@/components/Composer';
+import { Linked } from '@/components/Linked';
 import { Steps, useWorking } from '@/components/Steps';
 
 export const useMoteur = () => useQuery({ queryKey: ['moteur'], queryFn: () => api<MoteurStatus>('/api/moteur'), refetchInterval: 10_000 });
@@ -175,7 +176,7 @@ export function Answer({ ask, agents, byId, busy, onGo }: {
         {ask.answer && (
           <div className="rounded-lg border border-line bg-panel-2 p-4">
             <div className="label mb-2">{byId(ask.chosen)?.name ?? 'Réponse'}</div>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-text">{ask.answer}</p>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-text"><Linked text={ask.answer} /></p>
             {ask.steps?.length ? <div className="mt-3 border-t border-line pt-3"><Steps ask={ask} byId={byId} /></div> : null}
           </div>
         )}
