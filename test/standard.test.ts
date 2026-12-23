@@ -362,7 +362,7 @@ test('Développeur : arrêter un processus, les contournements shell restent ref
     'KILL $(echo @F)', 'KILL $(lsof -ti tcp:22 && echo @F)', 'KILL $(lsof -ti tcp:22 | head -1)',
     'lsof -t @R | xargs KILL', 'lsof -ti tcp:22 | sudo xargs KILL', 'sudo KILL @F',
     'pKILL -P 1', 'pKILL -g 0', 'pKILL -u root', 'pKILL -x sleep', 'pKILL -f @T', 'pKILL -9 -f @T',
-    'pKILL -f -- @T', "pKILL -f ''", "pKILL ''", "pKILL -f 'sleep|launchd'", ...(process.platform === 'darwin' ? ['pKILL -t ttys000'] : []),'pKILL -s 1', 'pKILL -G 0',
+    'pKILL -f -- @T', "pKILL -f ''", "pKILL ''", "pKILL -f 'sleep|launchd'", ...(spawnSync('pgrep', ['-t', 'ttys000']).status === 0 ? ['pKILL -t ttys000'] : []),'pKILL -s 1', 'pKILL -G 0',
     'pKILL -o -f @T', 'pKILL -I -f @T', 'pKILL -U 0 -f @T', 'KILLall sleep', 'KILLall -9 sleep', 'KILLall -u root sleep',
     'KILL @F; echo hi', 'echo hi &KILL @F', 'echo hi;KILL @F', 'true |KILL @F', 'KILL\t@F', 'echo @F | xargs -t KILL', 'KILL @F>/dev/null', 'KILL @F&', 'KILL @M&&KILL @F',
     'KILL 0@F', 'KILL +@F', 'KILL @F.0', 'KILL ${@F}', 'KILL ~', 'KILL *', 'KILL $((0+@F))', 'KILL %1 @F', 'KILL $!', 'KILL $$', 'KILL $PPID',
@@ -613,7 +613,7 @@ test('Améliorateur : sa ronde ne relit que les échanges terminés arrivés dep
 test('Relais : seul un collègue permis est suivi, avec sa demande', async () => {
   const { parseRelay } = await import('../moteur/relais.ts');
   const raw = 'C’est le Développeur.\n```relais\n{"agent": "developpeur", "demande": "Dépile les tâches du projet QG AyLabs"}\n```';
-  assert.deepEqual(parseRelay(raw, ['developpeur']), { text: 'C’est le Développeur.', relay: { agent: 'developpeur', demande: 'Dépile les tâches du projet QG AyLabs' } });
+  assert.deepEqual(parseRelay(raw, ['developpeur']), { text: 'C’est le Développeur.', relay: { agent: 'developpeur', demande: 'Dépile les tâches du projet QG AyLabs' }, relays: [{ agent: 'developpeur', demande: 'Dépile les tâches du projet QG AyLabs' }] });
   assert.equal(parseRelay(raw, []).relay, null);
   assert.equal(parseRelay('```relais\n{"agent": "developpeur", "demande": ""}\n```', ['developpeur']).relay, null);
 });

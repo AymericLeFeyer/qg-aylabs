@@ -9,8 +9,8 @@ import { recevoir } from './salaires.ts';
 import { addUsage, choices, getAsk, recentAsks, saveAsk, usageSince } from './db.ts';
 import { call, status } from './moteur.ts';
 import { team } from './routes.ts';
-import { ROUTER_MODEL, fresh, parseRouting, routingPrompt } from '../shared/routing.ts';
-import { TEAMS, type Ask, type AskCard, type Chantier, type TeamId, type Turn, type Working } from '../shared/types.ts';
+import { ROUTER_MODEL, fresh, goTarget, parseRouting, relaysOf, renvoiVers, routingPrompt, type Relay } from '../shared/routing.ts';
+import { TEAMS, type Agent, type Ask, type AskCard, type Chantier, type TeamId, type Turn, type Working } from '../shared/types.ts';
 
 const TEXT = z.string().trim().min(2, 'Écris ta demande').max(4000, 'Demande trop longue (4 000 caractères au plus)');
 const HISTORY = z.array(z.object({
@@ -83,6 +83,15 @@ export async function createAsk(text: string, via: Ask['via'], history: Turn[] =
   const agents = crew.length ? [...everyone.filter((a) => a.kind === 'standard'), ...crew] : everyone;
   const lead = crew.find((a) => a.kind === 'chef') ?? crew[0];
   const ask: Ask = { id: crypto.randomUUID(), text, at: new Date().toISOString(), agent: null, why: '', others: [], also: [], chosen: null, status: 'routed', via };
+  // « GO… » juste après un agent qui attendait le GO d'Aymeric : c'est pour lui, sans Haiku (la suite du message
+  // ne détourne pas l'aiguillage : « GO, je mettrai ha-MCP en écriture » reste au Sysadmin)
+  const waiting = goTarget(text, history, everyone);
+  if (waiting) {
+    const a = everyone.find((x) => x.id === waiting)!;
+    Object.assign(ask, { agent: a.id, why: `${a.name} attendait ton GO.` });
+    saveAsk(ask);
+    return ask;
+  }
   try {
     const { system, prompt } = routingPrompt(agents, choices(), ask.text, history.slice(-3));
     inflight.set(`${ask.id}:standard`, { agent: 'standard', ask: ask.id, text: ask.text.slice(0, 160), step: 'aiguille la demande', since: ask.at });
@@ -146,7 +155,7 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
       const key = `${ask.id}:${a.id}`;
       inflight.set(key, { agent: a.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
       try {
-        const out = await call<{ text: string; cost?: number | null; relay?: { agent: string; demande: string } }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.id === 'ameliorateur' || a.llm === 'local' || !!a.reply!.mcp ? (a.llm === 'local' ? 900_000 : 480_000) : 170_000);
+        const out = await call<{ text: string; cost?: number | null; relay?: Relay | null }>('reply', { agent: a.id, name: a.name, role: a.role, text: ask.text + note, history }, replyWait(a));
         addUsage(a.id, out.cost, ask.id);
         return { agent: a.id, text: out.text, relay: a === agent ? out.relay : undefined };
       } catch (e) {
@@ -156,40 +165,10 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
     }));
     const answer = answers.length > 1 ? answers.map((x) => `${crew.find((a) => a.id === x.agent)!.name} :\n${x.text}`).join('\n\n') : answers[0]!.text;
     Object.assign(ask, { chosen: agent.id, status: 'answered', error: null, answer, answers: answers.length > 1 ? answers.map(({ agent: x, text }) => ({ agent: x, text })) : null });
-    // l'agent passe la main à un collègue (la Cheffe de projet au Tech lead) : le QG le lance sur la même demande
-    const relay = answers.find((x) => x.agent === agent.id)?.relay;
-    const to = relay && team().agents.find((a) => a.id === relay.agent && (a.work || a.reply) && agent.reply?.relay?.includes(a.id));
-    if (relay && to && !to.work) {
-      // un collègue qui répond sans coder (la Cheffe de projet au Sysadmin pour une tâche Homelab) : il lit, prépare
-      // (une intervention à valider, une réparation permise par ses garde-fous) et répond sur la même demande
-      const at = new Date().toISOString();
-      const key = `${ask.id}:${to.id}`;
-      inflight.set(key, { agent: to.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: at });
-      try {
-        const out = await call<{ text: string; cost?: number | null }>('reply', { agent: to.id, name: to.name, role: to.role, text: `${relay.demande}\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`, history }, to.reply!.actions === 'homelab' || to.reply!.actions === 'script' || to.llm === 'local' || !!to.reply!.mcp ? (to.llm === 'local' ? 900_000 : 480_000) : 170_000);
-        addUsage(to.id, out.cost, ask.id);
-        Object.assign(ask, {
-          chosen: to.id,
-          steps: [{ at, agent: agent.id, text: `passe la main au ${to.name}` }, { at: new Date().toISOString(), agent: to.id, text: 'a répondu' }],
-          answer: `${answer}\n\n${to.name} :\n${out.text}`,
-          answers: [{ agent: agent.id, text: answers.find((x) => x.agent === agent.id)!.text }, { agent: to.id, text: out.text }],
-        });
-      } catch (e) {
-        ask.answer = `${answer}\n\n(${to.name} n’a pas pu répondre : ${(e as Error).message})`;
-      } finally { inflight.delete(key); }
-    } else if (relay && to) {
-      const at = new Date().toISOString();
-      try {
-        const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: to.id, name: to.name, role: to.role, text: `${relay.demande}\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`, history }, 120_000);
-        Object.assign(ask, {
-          chosen: to.id, status: 'working',
-          steps: [{ at, agent: agent.id, text: `passe la main au ${to.name}` }, { at, agent: to.id, text: `s’y met dans ${out.repo}` }],
-          answer: `${answer}\n\n${to.name} : je m’y mets dans ${out.repo}. Le Déployeur mettra en ligne juste après ; je te fais signe ici et sur Telegram.`,
-        });
-      } catch (e) {
-        ask.answer = `${answer}\n\n(${to.name} n’a pas pu démarrer : ${(e as Error).message})`;
-      }
-    }
+    // l'agent passe la main à un ou deux collègues (la Cheffe de projet au Tech lead ; ou l'infra au Sysadmin et Home
+    // Assistant au Domoticien) : le QG les lance sur la même demande
+    const relays = relayTargets(agent, answers.find((x) => x.agent === agent.id)?.relay);
+    if (relays.length) await followRelays(ask, agent, answers.map(({ agent: x, text }) => ({ agent: x, text })), relays, history);
   } else if (m === 'launch') {
     if (!agent.launch) throw bad(`${agent.name} n’a pas de session`);
     await call('launch', { agent: agent.id, name: agent.name, role: agent.role, text: ask.text, history }, 30_000);
@@ -202,6 +181,84 @@ async function runGo(id: string, agentId: string, mode?: 'reply' | 'launch', his
   }
   saveAsk(ask);
   return { ask, url: agent.open?.url ?? null };
+}
+
+/** Le temps laissé à un agent pour répondre : plus long avec des outils, et bien plus pour l'IA locale. */
+const replyWait = (a: Agent) => (a.reply!.actions === 'homelab' || a.reply!.actions === 'script' || a.id === 'ameliorateur' || a.llm === 'local' || !!a.reply!.mcp ? (a.llm === 'local' ? 900_000 : 480_000) : 170_000);
+
+/** Les relais à suivre : collègues permis par l'annuaire, différents, 2 au plus, dont un seul qui code (`work`). */
+function relayTargets(agent: Agent, relay: Relay | null | undefined): { to: Agent; demande: string }[] {
+  const out: { to: Agent; demande: string }[] = [];
+  for (const r of relaysOf(relay)) {
+    const to = team().agents.find((a) => a.id === r.agent && (a.work || a.reply) && agent.reply?.relay?.includes(a.id));
+    if (!to || out.length >= 2 || out.some((o) => o.to.id === to.id || (o.to.work && to.work))) continue;
+    out.push({ to, demande: r.demande });
+  }
+  return out;
+}
+
+/** Un collègue relayé répond sur la même demande (bulle dans le labo pendant qu'il écrit). */
+async function relayReply(ask: Ask, to: Agent, text: string, history: Turn[]): Promise<{ text: string; ok: boolean }> {
+  const key = `${ask.id}:${to.id}`;
+  inflight.set(key, { agent: to.id, ask: ask.id, text: ask.text.slice(0, 160), step: 'répond', since: new Date().toISOString() });
+  try {
+    const out = await call<{ text: string; cost?: number | null }>('reply', { agent: to.id, name: to.name, role: to.role, text, history }, replyWait(to));
+    addUsage(to.id, out.cost, ask.id);
+    return { text: out.text, ok: true };
+  } catch (e) {
+    return { text: `(${to.name} n’a pas pu répondre : ${(e as Error).message})`, ok: false };
+  } finally { inflight.delete(key); }
+}
+
+/**
+ * Suit les relais d'un agent. Les collègues qui répondent sans coder (le Sysadmin, le Domoticien) répondent en parallèle,
+ * chacun sous la réponse de l'agent ; si l'un d'eux renvoie la balle à un autre agent qui sait répondre et n'a pas encore
+ * répondu (« hors de ma portée, c'est pour le Domoticien »), le QG le relaie une fois vers celui-là. Puis le collègue qui
+ * code (le Tech lead), s'il y en a un, se met au travail.
+ */
+async function followRelays(ask: Ask, agent: Agent, answers: { agent: string; text: string }[], relays: { to: Agent; demande: string }[], history: Turn[]): Promise<void> {
+  const origin = `\n\nLa demande d’origine d’Aymeric : « ${ask.text.slice(0, 1500)} »`;
+  const steps = [...(ask.steps ?? [])];
+  const all = [...answers];
+  let answer = ask.answer ?? '';
+  const add = (to: Agent, text: string) => { all.push({ agent: to.id, text }); answer = `${answer}\n\n${to.name} :\n${text}`; };
+  const passe = (from: Agent, to: Agent) => steps.push({ at: new Date().toISOString(), agent: from.id, text: `passe la main au ${to.name}` });
+
+  const answering = relays.filter((r) => !r.to.work);
+  answering.forEach((r) => passe(agent, r.to));
+  const said = await Promise.all(answering.map(async (r) => ({ ...r, ...(await relayReply(ask, r.to, r.demande + origin, history)) })));
+  for (const r of said) { add(r.to, r.text); if (r.ok) steps.push({ at: new Date().toISOString(), agent: r.to.id, text: 'a répondu' }); }
+
+  // un renvoi (une fois, vers un agent qui n'a pas encore répondu à cette demande)
+  const done = new Set([agent.id, ...all.map((x) => x.agent)]);
+  const bounces = said.flatMap((r) => {
+    if (!r.ok) return [];
+    const id = renvoiVers(r.text, team().agents.filter((a) => a.kind !== 'standard' && a.reply && !a.work && !done.has(a.id)));
+    const next = id ? team().agents.find((a) => a.id === id) : undefined;
+    if (!next) return [];
+    done.add(next.id);
+    passe(r.to, next);
+    return [{ from: r, to: next }];
+  });
+  const bounced = await Promise.all(bounces.map(async (b) => ({ ...b, ...(await relayReply(ask, b.to,
+    `${b.from.to.name} te passe cette partie, qui n’est pas de son ressort. Ce qu’on lui avait demandé : « ${b.from.demande.slice(0, 1500)} ». Sa réponse : « ${b.from.text.slice(0, 1500)} »${origin}`, history)) })));
+  for (const b of bounced) { add(b.to, b.text); if (b.ok) steps.push({ at: new Date().toISOString(), agent: b.to.id, text: 'a répondu' }); }
+
+  const firstReply = said[0]?.to;
+  Object.assign(ask, { steps, answer, ...(said.length ? { answers: all, chosen: firstReply!.id } : {}) });
+
+  const coder = relays.find((r) => r.to.work);
+  if (!coder) return;
+  const { to, demande } = coder;
+  passe(agent, to);
+  try {
+    const out = await call<{ repo: string; why: string }>('develop', { ask: ask.id, agent: to.id, name: to.name, role: to.role, text: demande + origin, history }, 120_000);
+    steps.push({ at: new Date().toISOString(), agent: to.id, text: `s’y met dans ${out.repo}` });
+    Object.assign(ask, { chosen: to.id, status: 'working', steps, answer: `${answer}\n\n${to.name} : je m’y mets dans ${out.repo}. Le Déployeur mettra en ligne juste après ; je te fais signe ici et sur Telegram.` });
+  } catch (e) {
+    steps.pop();
+    Object.assign(ask, { steps, answer: `${answer}\n\n(${to.name} n’a pas pu démarrer : ${(e as Error).message})` });
+  }
 }
 
 /**
