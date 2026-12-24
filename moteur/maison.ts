@@ -106,15 +106,15 @@ const CLAUDE_INTERDITS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Read', 'Glob
 
 /** Les outils MCP permis à Claude pour un agent : sa liste (sans les interdits), plus le guide des bonnes pratiques de ha-mcp
  *  (il donne la clé que ses écritures exigent) ; en lecture seule, seulement ceux qui lisent. */
-export function claudeMcpTools(server: string, tools: string[], readOnly = false): string[] {
-  const names = [...new Set([...tools.filter((t) => !t.includes('*')), ...(server === 'home-assistant' ? ['ha_get_skill_guide'] : [])])];
-  return pickTools(names.map((name) => ({ name })), { readOnly }).map((t) => `mcp__${server}__${t.name}`);
+export function claudeMcpTools(server: string, tools: string[], readOnly = false, unlock: string[] = []): string[] {
+  const names = [...new Set([...tools.filter((t) => !t.includes('*')), ...unlock, ...(server === 'home-assistant' ? ['ha_get_skill_guide'] : [])])];
+  return pickTools(names.map((name) => ({ name })), { readOnly, unlock }).map((t) => `mcp__${server}__${t.name}`);
 }
 
 /** Les arguments de `claude -p` pour un agent avec un serveur MCP (fichier de configuration écrit par `claudeMcpFile`). */
-export const claudeMcpArgs = (o: { file: string; server: string; tools: string[]; readOnly?: boolean }) => [
+export const claudeMcpArgs = (o: { file: string; server: string; tools: string[]; readOnly?: boolean; unlock?: string[] }) => [
   '--mcp-config', o.file, '--strict-mcp-config',
-  '--allowedTools', claudeMcpTools(o.server, o.tools, o.readOnly).join(','), '--disallowedTools', CLAUDE_INTERDITS.join(','),
+  '--allowedTools', claudeMcpTools(o.server, o.tools, o.readOnly, o.unlock).join(','), '--disallowedTools', CLAUDE_INTERDITS.join(','),
 ];
 
 /** Écrit la configuration MCP (adresse de ha-mcp du .env, fichier 0600 du cache) ; `Indisponible` si l'adresse manque. */
@@ -128,7 +128,21 @@ export function claudeMcpFile(server: string, dir: string): string {
 }
 
 /** Ce que l'agent sait de ses outils MCP (ajouté à sa consigne). `local` : IA du Mac, sinon Claude. */
-export const LOCAL_TOOLS_RULES = (server: string, readOnly: boolean, local = true) => `## Tes outils
+// --- La routine des mises à jour du marketplace (HACS), demandée par Aymeric le 24/12/2026 : chaque matin à DOMOTICIEN_MAJ
+// (7 h par défaut, « off » pour couper), le Domoticien installe les mises à jour des intégrations, cartes et thèmes de HACS.
+// Seule exception à « tu n'installes jamais » : ha_manage_updates est débloqué pour cet appel seulement ; jamais Core, OS,
+// Supervisor, add-ons ni firmwares ; jamais de redémarrage (Aymeric le fait).
+export const MAJ_OUTILS = ['ha_manage_updates'];
+export const MAJ_DEMANDE = `La routine du matin des mises à jour du marketplace (HACS), lancée toute seule : Aymeric te l'a demandée, c'est son accord.
+1. Cherche les mises à jour en attente : ha_search avec domain_filter « update » (état on = une mise à jour attend).
+2. Garde SEULEMENT celles qui viennent de HACS : vérifie avec ha_get_entity que la plateforme de l'entité est « hacs ». Jamais Home Assistant Core, OS, Supervisor, un add-on, ni un firmware (ESPHome, Zigbee, Matter, appareils).
+3. Installe-les une par une avec ha_manage_updates (sans sauvegarde), puis relis leur état.
+4. Ne redémarre ni ne recharge rien.
+Réponds en quelques lignes : ce qui a été mis à jour (nom, ancienne → nouvelle version), ce qui a échoué, et si une intégration demande un redémarrage de Home Assistant pour être prise en compte (Aymeric le fera). S'il n'y a aucune mise à jour HACS, réponds exactement : RIEN`;
+/** Le message Telegram de la routine (rien quand il n'y avait rien à mettre à jour). */
+export const majMessage = (text: string): string | null => (/^\s*RIEN\s*\.?\s*$/i.test(text) ? null : `🧩 Mises à jour HACS du matin\n${text.trim()}`);
+
+export const LOCAL_TOOLS_RULES = (server: string, readOnly: boolean, local = true, maj = false) => `## Tes outils
 Tu as les outils du serveur ${server}${local ? ', appelés sur ce Mac (rien ne sort de la maison)' : ''}. Tu tutoies Aymeric (jamais « vous »). Lis toujours l'état réel avant de répondre : n'invente jamais un état, une valeur ni un entity_id.
 Les pièces et les appareils ont des noms FRANÇAIS : cherche en français, un seul mot court à la fois (« salon », « chambre », « température », « lumière »), sans filtre d'abord ; ne traduis jamais en anglais. La recherche donne aussi l'état : souvent, une recherche suffit.
 Avant d'agir, utilise l'entity_id exact lu dans un résultat.
@@ -137,7 +151,7 @@ ${readOnly ? 'Cette fois tu ne fais QUE lire : aucune action, aucun changement.'
 Si la demande est ambiguë (quelle pièce, quelle lampe) ou si une action te semble utile sans qu'il l'ait demandée, ne fais rien : propose-la et demande.
 Tu ne supprimes jamais rien. Caméras : jamais.
 Pour changer une automatisation : cherche-la (« chauffage »), puis lis-la EN ENTIER (ha_config_get_automation sans hash_only) pour voir tous ses déclencheurs et actions. Ne change QUE ce qu'Aymeric demande : si elle fait aussi autre chose (par ex. allumer à 8 h ET éteindre à 21 h), ne la désactive pas, retire seulement le déclencheur ou l'action visé avec python_transform et le config_hash lu. N'active ni ne modifie aucune autre automatisation. ${local ? "Le moteur s'occupe de la clé des bonnes pratiques" : "Avant d'écrire une automatisation, un script ou une scène, lis le guide (ha_get_skill_guide) : il donne la clé BestPracticeKey à passer telle quelle"} : ne la demande jamais à Aymeric.`}
-${server === 'home-assistant' ? `Tu peux aussi lire : les journaux (ha_get_logs : logbook, system, error_log, supervisor pour un add-on), les intégrations et leurs réglages (ha_get_integration), les helpers (ha_config_list_helpers), la santé du système (ha_get_system_health). Les mises à jour disponibles : ha_search avec domain_filter « update » (état on = une mise à jour attend) ; tu ne les installes jamais.
+${server === 'home-assistant' ? `Tu peux aussi lire : les journaux (ha_get_logs : logbook, system, error_log, supervisor pour un add-on), les intégrations et leurs réglages (ha_get_integration), les helpers (ha_config_list_helpers), la santé du système (ha_get_system_health). Les mises à jour disponibles : ha_search avec domain_filter « update » (état on = une mise à jour attend) ; ${maj ? 'cette fois seulement, tu installes celles de HACS avec ha_manage_updates, comme la demande le dit (rien d’autre)' : 'tu ne les installes jamais'}.
 ` : ''}Si un outil répond par une erreur, réessaie au plus une fois autrement, sinon dis ce qui ne marche pas.`;
 
 // --- La ronde du Domoticien, sans IA (un seul modèle Jinja lu par ha-mcp) : les vrais problèmes (fuite d'eau, fumée, gaz,

@@ -42,9 +42,10 @@ export function isReadOnly(t: Pick<McpTool, 'name' | 'annotations'>): boolean {
 }
 
 /** Les outils qu'un agent local reçoit : sa liste (noms exacts ou préfixes `ha_get_*`), jamais les interdits ; en lecture seule, seulement ceux qui lisent. */
-export function pickTools<T extends Pick<McpTool, 'name' | 'annotations'>>(tools: T[], o: { allow?: string[]; readOnly?: boolean } = {}): T[] {
+/** `unlock` : des noms exacts d'outils interdits permis pour cet appel seulement (la routine des mises à jour HACS : `MAJ_OUTILS`). */
+export function pickTools<T extends Pick<McpTool, 'name' | 'annotations'>>(tools: T[], o: { allow?: string[]; readOnly?: boolean; unlock?: string[] } = {}): T[] {
   const allowed = (n: string) => !o.allow?.length || o.allow.some((a) => (a.endsWith('*') ? n.startsWith(a.slice(0, -1)) : n === a));
-  return tools.filter((t) => !FORBIDDEN.test(t.name) && allowed(t.name) && (!o.readOnly || isReadOnly(t)));
+  return tools.filter((t) => (!FORBIDDEN.test(t.name) || (!o.readOnly && !!o.unlock?.includes(t.name))) && allowed(t.name) && (!o.readOnly || isReadOnly(t)));
 }
 
 /** Un schéma d'outil allégé pour un petit modèle : `X | null` devient `X`, sans valeurs par défaut, descriptions coupées. */

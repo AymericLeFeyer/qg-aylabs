@@ -428,6 +428,10 @@ export const AGENTS: AgentDef[] = [
       { tool: 'awtrix', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
       { tool: 'nfc', access: 'ecriture', via: 'mcp', note: 'par Home Assistant' },
     ],
+    schedules: [
+      { label: 'Ronde', when: 'toutes les 30 min, sans IA : fuite d’eau, fumée, gaz, monoxyde, alarme déclenchée, batteries < 20 % ; alerte sur Telegram' },
+      { label: 'Mises à jour HACS', when: 'chaque jour à 7 h : installe les mises à jour du marketplace (HACS), jamais Core, OS, add-ons ni firmwares ; un mot sur Telegram s’il a mis à jour quelque chose' },
+    ],
     today: 'Tourne sur Claude (Sonnet) depuis le 22/12 : il lit et pilote Home Assistant par ha-mcp, ses lectures passent donc par le cloud. La météo du podcast reste en local. Ta demande vaut accord ; il demande si c’est ambigu. Ronde toutes les 30 min (fuite d’eau, fumée, gaz, monoxyde, alarme déclenchée : alerte tout de suite ; batteries < 20 %), alerte sur Telegram. Il lit aussi la météo du podcast et fait le bilan maison de News.', running: 'demande',
     with: ['domotique', 'ayko'],
   },

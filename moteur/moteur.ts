@@ -53,7 +53,7 @@ import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripS
 import { startRelance } from './relance.ts';
 import { jsonOnly } from './ollama.ts';
 import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, triPrompt } from './nuit.ts';
-import { Indisponible, LOCAL_TOOLS_RULES, RICK, claudeMcpArgs, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
+import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeMcpArgs, majMessage, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { captureLinks } from './captures.ts';
@@ -108,8 +108,8 @@ function claudeBin(): string {
 
 /** Un appel à Claude sans outils : la consigne, la demande, le texte de la réponse. */
 /** `mcp` : les outils d'un serveur MCP pour cet appel (le Domoticien et ha-mcp), rien d'autre. */
-function think({ model, system, prompt, agent, mcp }: { model: string; system: string; prompt: string; agent?: string; mcp?: { server: string; tools?: string[]; readOnly?: boolean } }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
-  const tools = mcp ? claudeMcpArgs({ file: claudeMcpFile(mcp.server, CACHE), server: mcp.server, tools: mcp.tools ?? [], readOnly: mcp.readOnly }) : [];
+function think({ model, system, prompt, agent, mcp }: { model: string; system: string; prompt: string; agent?: string; mcp?: { server: string; tools?: string[]; readOnly?: boolean; unlock?: string[] } }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
+  const tools = mcp ? claudeMcpArgs({ file: claudeMcpFile(mcp.server, CACHE), server: mcp.server, tools: mcp.tools ?? [], readOnly: mcp.readOnly, unlock: mcp.unlock }) : [];
   return new Promise((resolve, reject) => {
     const child = spawn(claudeBin(), ['-p', '--model', model, '--output-format', 'json', '--tools', '', ...tools, '--system-prompt', system], {
       cwd: CACHE, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-moteur' },
@@ -254,13 +254,13 @@ async function etatDe(id: string): Promise<string> {
 }
 
 /** La réponse d'un agent, et le collègue à qui il passe la main s'il le fait (bloc ```relais```). */
-async function reply(p: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean }): Promise<{ text: string; cost: number | null; relay?: Relay }> {
+async function reply(p: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean; unlock?: string[] }): Promise<{ text: string; cost: number | null; relay?: Relay }> {
   const held: { relay?: Relay | null } = {};
   const r = await replyCore(p, held);
   return held.relay ? { ...r, relay: held.relay } : r;
 }
 
-async function replyCore({ agent: id, name, role, text, history = [], dry = false }: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean }, held: { relay?: Relay | null }): Promise<{ text: string; cost: number | null }> {
+async function replyCore({ agent: id, name, role, text, history = [], dry = false, unlock }: { agent: string; name: string; role: string; text: string; history?: Turn[]; dry?: boolean; unlock?: string[] }, held: { relay?: Relay | null }): Promise<{ text: string; cost: number | null }> {
   const agent = AGENTS.find((a) => a.id === id);
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
   // un GO dit au Sysadmin dans la conversation lance tout de suite l'intervention qui l'attend (moteur/intervention.ts)
@@ -371,7 +371,7 @@ Nous sommes le ${day.long} (${day.iso}), heure de Paris.
 Tu réponds en un seul message, lu sur un téléphone (Telegram) ou dans le QG. Donne directement la réponse :
 ne te présente pas, ne reformule pas la question, pas de formule d'introduction ni de conclusion. Aéré, sans tableau,
 sans titre markdown, pas plus de 12 lignes sauf si la demande en exige plus (une liste de titres, un brouillon de mail).
-${agent.reply.mcp ? LOCAL_TOOLS_RULES(agent.reply.mcp.server, dry, local) : `Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.`}
+${agent.reply.mcp ? LOCAL_TOOLS_RULES(agent.reply.mcp.server, dry, local, !local && !dry && !!unlock?.length) : `Tu n'as aucun outil${agent.reply.actions ? ' (sauf les actions décrites plus bas, qui marchent vraiment)' : ''} : seulement ce que tu sais${agent.reply.context.length ? ' et les données ci-dessous, lues à l’instant' : ''}.`}
 Si ça ne suffit pas (il faudrait la fiche de la vidéo, le mail, le contrat…), réponds au mieux et dis en une phrase ce qui manque.${agent.open ? `
 Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est utile.` : ''}${agent.reply.actions === 'todo' ? `\n\n${TODO_RULES}` : ''}${peopleNames.size ? `\n\n${PEOPLE_RULES}` : ''}${planning ? `\n\n${PLANNING_RULES}` : ''}${agent.reply.actions === 'homelab' ? `\n\n${HOMELAB_RULES}\n\n${INTERVENTION_RULES}` : ''}${agent.reply.actions === 'script' ? `\n\n${SCRIPT_RULES}` : ''}${agent.reply.actions === 'projets' ? `\n\n${PROJETS_RULES}` : ''}${agent.reply.actions === 'repas' ? `\n\n${REPAS_RULES}` : ''}${agent.reply.actions === 'montage' ? `\n\n${MONTAGE_RULES}` : ''}${agent.reply.actions === 'memoire' ? `\n\n${MEMOIRE_RULES}` : ''}${notesFor(agent.id) ? `\n\n${notesFor(agent.id)}` : ''}${agent.launch ? `\nSi c'est du vrai travail (lire du code, corriger, redéployer après correction), dis-le : Aymeric peut ouvrir une session avec toi d'un bouton.` : ''}`;
   const relayTo = AGENTS.filter((a) => agent.reply!.relay?.includes(a.id));
@@ -386,7 +386,7 @@ Le vrai travail se fait dans ${agent.open.label} : n'y renvoie que si c'est util
     }
   } else if (agent.reply.mcp) {
     // un agent Claude avec ses outils MCP (le Domoticien) : plus de temps, il fait plusieurs allers-retours
-    try { out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', ...ask, mcp: { ...agent.reply.mcp, readOnly: dry } }, 300_000); } catch (e) {
+    try { out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', ...ask, mcp: { ...agent.reply.mcp, readOnly: dry, unlock: dry ? [] : unlock } }, 300_000); } catch (e) {
       if (!(e instanceof Indisponible)) throw e;
       return { text: `Je ne peux pas lire la maison pour l’instant : ${e.message}.`, cost: null };
     }
@@ -583,6 +583,26 @@ if (process.env.MONEY !== 'off') {
     .catch((e: Error) => console.log(`${new Date().toISOString()} Money : ${e.message}`));
   setTimeout(tick, 30_000).unref();
   setInterval(tick, 10 * 60_000).unref();
+}
+// les mises à jour du marketplace (HACS) par le Domoticien : chaque jour à DOMOTICIEN_MAJ (7 h par défaut, « off » pour couper),
+// Telegram seulement s'il a mis à jour quelque chose ou échoué (moteur/maison.ts, MAJ_DEMANDE)
+const MAJ = process.env.DOMOTICIEN_MAJ ?? '07:00';
+if (telegram && /^\d{2}:\d{2}$/.test(MAJ)) {
+  const flag = path.join(CACHE, 'domoticien-maj.txt');
+  const [today0, time0] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+  if (time0!.slice(0, 5) >= MAJ && !fs.existsSync(flag)) { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(flag, today0!); }
+  setInterval(() => {
+    const [day, time] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ');
+    if (time!.slice(0, 5) < MAJ || (fs.existsSync(flag) && fs.readFileSync(flag, 'utf8') === day)) return;
+    fs.mkdirSync(CACHE, { recursive: true });
+    fs.writeFileSync(flag, day!);
+    const a = AGENTS.find((x) => x.id === RICK)!;
+    const actif = track({ agent: a.id, text: 'mises à jour HACS', step: 'met à jour le marketplace' });
+    void reply({ agent: a.id, name: a.name, role: a.role, text: MAJ_DEMANDE, unlock: MAJ_OUTILS })
+      .then((r) => { const m = majMessage(r.text); console.log(`${new Date().toISOString()} mises à jour HACS : ${m ? 'faites' : 'rien'}`); return m ? telegram.notify(m, RICK) : null; })
+      .catch((e: Error) => { console.log(`${new Date().toISOString()} mises à jour HACS : ${e.message}`); return telegram.notify(`🧩 Mises à jour HACS du matin : échec (${e.message.slice(0, 200)})`, RICK); })
+      .finally(() => actif.done());
+  }, 60_000).unref();
 }
 // le rappel du Comptable : le lundi à COMPTABLE_RAPPEL (09:00 par défaut, « off » pour le couper), une tâche dans Todo
 // s'il manque un export de la semaine (Indy, PayPal) et qu'aucune tâche de rappel n'est déjà ouverte

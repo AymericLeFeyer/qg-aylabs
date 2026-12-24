@@ -329,3 +329,16 @@ test('Ronde du Domoticien : un redémarrage de HA ne fait aucune alerte, une vra
   const ha = haWatch({ downSince: t0, alerted: false }, t0 + HA_SEUIL, 'Home Assistant ne répond pas à ha-mcp (timeout)');
   assert.match(ha.message!, /ha-mcp répond, mais Home Assistant ne lui répond pas/);
 });
+
+test('routine HACS : ha_manage_updates débloqué pour elle seule, jamais en lecture ni les autres interdits', async () => {
+  const { MAJ_OUTILS, majMessage } = await import('../moteur/maison.ts');
+  const rick = (await import('../shared/team.ts')).AGENTS.find((a) => a.id === 'domoticien')!;
+  const base = rick.reply!.mcp!.tools!;
+  assert.ok(!claudeMcpTools('home-assistant', base).includes('mcp__home-assistant__ha_manage_updates'));
+  const maj = claudeMcpTools('home-assistant', [...base, 'ha_restart', 'ha_manage_hacs'], false, MAJ_OUTILS);
+  assert.ok(maj.includes('mcp__home-assistant__ha_manage_updates'));
+  assert.ok(!maj.some((t) => /ha_restart|ha_manage_hacs/.test(t)));
+  assert.ok(!claudeMcpTools('home-assistant', base, true, MAJ_OUTILS).includes('mcp__home-assistant__ha_manage_updates'));
+  assert.equal(majMessage('RIEN'), null);
+  assert.match(majMessage('Mushroom 4.1 → 4.2')!, /HACS[\s\S]*Mushroom/);
+});

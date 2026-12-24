@@ -308,6 +308,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (domaines bavards ignorés) et batteries < 20 % (sauf téléphones, tablettes, montres : `RONDE_IGNORE`) ; alerte après deux
   rondes, « réglé » quand ça revient, état dans `maison-ronde.json` du cache ; la première ronde prend ce qui est déjà hors
   ligne comme point de départ (pas d'alerte). HA injoignable = un seul message. Muette tant que l'adresse n'est pas réglée.
+- **Mises à jour HACS** (24/12, `DOMOTICIEN_MAJ`, 07:00 par défaut, `off` pour couper) : chaque matin le Domoticien installe les
+  mises à jour du marketplace (entités `update.*` de plateforme `hacs`) avec `ha_manage_updates`, débloqué pour cet appel seulement
+  (`unlock` de `pickTools`, `MAJ_OUTILS`) ; jamais Core, OS, add-ons, firmwares, ni redémarrage. Telegram s'il a fait quelque chose.
 - `reply.mcp.params` : pour un outil, les seuls paramètres montrés au modèle (`ha_search` en a 17, qwen3 les mélangeait).
   Réponses du Domoticien : 1 à 3 min (réflexion de qwen3). ha-mcp est réglé en lecture seule par Aymeric : pour qu'il pilote,
   activer les outils d'action dans ha-mcp (la liste du Domoticien les prévoit déjà).
