@@ -20,13 +20,15 @@ export const longFetch = ((url: string, init: { method?: string; headers?: Recor
   })) as unknown as typeof fetch;
 
 export const OLLAMA_URL = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
-/** Le modèle par défaut de l'IA locale (choisi le 2026-12-20 : appelle bien les outils, tient dans la mémoire du Mac mini). */
-export const LOCAL_MODEL = process.env.OLLAMA_MODEL || 'qwen3:14b';
-/** Fenêtre de contexte demandée à Ollama : 32 k jetons ≈ 5 Go de cache en plus du modèle (24 Go partagés avec Whisper et Piper) ;
- *  le Stagiaire lit ~20 k jetons (agenda, proches, tâches, produits). */
-const CTX = Number(process.env.OLLAMA_CTX) || 32_768;
-/** La réflexion de qwen3 : plus lente, mais il se trompe moins d'outil (OLLAMA_THINK=off pour la couper). */
-const THINK = process.env.OLLAMA_THINK !== 'off';
+/** Le modèle de l'IA locale : « maison », que Mac admin publie selon le mode (boost gpt-oss:20b, normal ministral-3:14b,
+ *  léger ministral-3:8b, libre = rien) : la mémoire prise suit le mode, et Mac admin le garde chargé.
+ *  Lu à l'appel, pas au chargement du module : les imports passent avant la lecture du .env par moteur.ts
+ *  (jusqu'au 24/12, `OLLAMA_MODEL=maison` était ignoré et tout le monde demandait qwen3:14b, qui n'existe plus). */
+export const localModel = () => process.env.OLLAMA_MODEL || 'maison';
+/** Fenêtre de contexte : la même pour tous les clients (16 384, comme Mac admin et Ayko), sinon Ollama recharge le modèle. */
+const ctx = () => Number(process.env.OLLAMA_CTX) || 16_384;
+/** La réflexion du modèle : plus lente, mais il se trompe moins d'outil (OLLAMA_THINK=off pour la couper). */
+const think = () => process.env.OLLAMA_THINK !== 'off';
 
 /** Jamais proposés à un agent (local ou Claude) : supprimer, redémarrer ou recharger, sauvegardes, modules, caméras, installer des
  *  mises à jour (ha_manage_updates installe aussi ; les mises à jour se lisent par les entités `update.*`). */
@@ -153,8 +155,9 @@ export async function localAgent(o: {
     const res = await f(`${OLLAMA_URL}/api/chat`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(left),
       body: JSON.stringify({
-        model: o.model ?? LOCAL_MODEL, messages, stream: false, think: THINK, keep_alive: '30m',
-        options: { num_ctx: CTX, temperature: 0.3 }, ...(spec.length && !last ? { tools: spec } : {}), ...(o.schema ? { format: o.schema } : {}),
+        // « maison » reste chargé par Mac admin : un keep_alive ici le déchargerait au bout de 30 min
+        ...withModel(o.model ?? localModel()), messages, stream: false, think: think(),
+        options: { num_ctx: ctx(), temperature: 0.3 }, ...(spec.length && !last ? { tools: spec } : {}), ...(o.schema ? { format: o.schema } : {}),
       }),
     });
     if (!res.ok) throw new Error(`Ollama ${res.status} : ${(await res.text()).slice(0, 200)}`);
@@ -198,8 +201,13 @@ export async function localAgent(o: {
   }
 }
 
+/** Le modèle demandé, et pour un autre que « maison » de quoi rester chargé 30 min. */
+export function withModel(model: string): { model: string; keep_alive?: string } {
+  return /^maison(:latest)?$/.test(model) ? { model } : { model, keep_alive: '30m' };
+}
+
 /** Ollama répond-il, et le modèle est-il là ? (pour un message clair plutôt qu'une erreur obscure) */
-export async function localReady(model = LOCAL_MODEL, f: Fetch = fetch): Promise<string | null> {
+export async function localReady(model = localModel(), f: Fetch = fetch): Promise<string | null> {
   try {
     const r = await f(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(5_000) });
     const names = ((await r.json()) as { models?: { name: string }[] }).models?.map((m) => m.name) ?? [];

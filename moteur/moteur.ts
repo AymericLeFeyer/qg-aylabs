@@ -12,11 +12,12 @@
 // Réglages dans `.env` à la racine du dépôt (non versionné) : MOTEUR_TOKEN (obligatoire), QG_URL, CLAUDE_BIN,
 // TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID, TODO_API_KEY (facultative : Todo est ouvert sur le réseau de la maison).
 // Lancement : `npm run moteur`, ou l'agent launchd `fr.aylabs.qg-moteur` posé par moteur/install.sh.
+// en premier : le .env doit être lu avant que les autres modules ne lisent process.env
+import { ROOT } from './env.ts';
 import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/team.ts';
 import { commandScript, expandHome, firstMessage, guardSettings } from './launch.ts';
 import { SESSION_TITLE, snapshot, startBeat, track } from './actifs.ts';
@@ -60,14 +61,6 @@ import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy
 import { captureLinks } from './captures.ts';
 import { DONE, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const envFile = path.join(ROOT, '.env');
-if (fs.existsSync(envFile)) {
-  for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!.replace(/^(['"])(.*)\1$/, '$2');
-  }
-}
 const QG_URL = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
 const TOKEN = process.env.MOTEUR_TOKEN || '';
 if (TOKEN.length < 24) { console.error('MOTEUR_TOKEN manquant ou trop court dans .env'); process.exit(1); }

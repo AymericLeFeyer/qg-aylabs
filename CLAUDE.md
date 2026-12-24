@@ -318,14 +318,19 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - `reply.mcp.params` : pour un outil, les seuls paramètres montrés au modèle (`ha_search` en a 17, qwen3 les mélangeait).
   Réponses du Domoticien : 1 à 3 min (réflexion de qwen3). ha-mcp est réglé en lecture seule par Aymeric : pour qu'il pilote,
   activer les outils d'action dans ha-mcp (la liste du Domoticien les prévoit déjà).
-- `OLLAMA_CTX` (32 768 par défaut, ~14,5 Go avec le modèle ; 24 Go partagés avec Whisper et Piper), `OLLAMA_THINK=off` coupe la réflexion de qwen3.
+- **Modèle « maison » (24/12)** : tous les agents locaux demandent `maison` (`localModel()`, `OLLAMA_MODEL`), que Mac admin publie
+  selon le mode IA (boost gpt-oss:20b ~13 Go, normal ministral-3:14b ~9 Go, léger ministral-3:8b ~6 Go, libre = rien) et garde
+  chargé : la mémoire suit le mode, et le moteur n'envoie pas de `keep_alive` pour « maison » (il le déchargerait au bout de 30 min).
+  `OLLAMA_CTX` 16 384 par défaut, la même fenêtre que Mac admin et Ayko (sinon Ollama recharge), `OLLAMA_THINK=off`.
+- **Le `.env` se charge dans `moteur/env.ts`, importé en premier par `moteur.ts`** : les imports d'ESM passent avant le corps du
+  fichier ; avant le 24/12, `OLLAMA_MODEL=maison` était ignoré et tout le monde demandait qwen3:14b (désinstallé).
 - **Une demande locale à la fois** (`thinkLocal`, file dans `moteur/maison.ts`) : la réunion du matin en lance plusieurs ; le délai
   de chacune court à partir de son tour. Le QG attend une réponse locale jusqu'à 15 min (`server/asks.ts`).
 - **Agents locaux (21/12)** : le Domoticien, le Stagiaire (`intendant` : tâches, agenda, proches ; ~20 k jetons lus), le Comptable,
   la Secrétaire (réponses + tri des mails importants de `startMailWatch`) et le Juriste répondent avec Ollama. Reste sur Claude :
   la lecture des contrats dans Fine Print (autre dépôt). Le résumé Telegram
   (`brief`, Haiku) ne voit que leur réponse finale.
-- Pastilles : un LLM `where: 'local'` s'affiche « Local · qwen3 », « Local · Whisper », « Local · Piper » (Whisper et Piper sont
+- Pastilles : un LLM `where: 'local'` s'affiche « Local · maison », « Local · Whisper », « Local · Piper » (Whisper et Piper sont
   des IA locales, pas des modèles de langage).
 - **Coach, Cuisinier, Voyagiste en local aussi** (21/12) : leurs réponses directes. Le Coach n'a plus de session Claude Code
   (elle enverrait Health au cloud, « À la demande ») ; celle du Voyagiste reste sur Claude (recherches web).

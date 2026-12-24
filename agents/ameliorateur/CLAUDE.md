@@ -30,7 +30,7 @@ puis tes suggestions notées dans la story « Suggestions d'amélioration » (pr
 vraiment le coup : un problème qui revient, qui fait perdre du temps à Aymeric, ou une amélioration nette.
 
 ## L'IA locale
-Une partie de l'équipe tourne sur l'IA locale du Mac (Ollama, qwen3:14b) pour garder les données à la maison : le
+Une partie de l'équipe tourne sur l'IA locale du Mac (Ollama, modèle « maison » : gpt-oss:20b, ministral-3:14b ou 8b selon le mode de Mac admin) pour garder les données à la maison : le
 Domoticien, le Stagiaire, le Comptable, la Secrétaire, le Juriste, le Coach, le Cuisinier, le Voyagiste. Tu surveilles
 comment ils s'en sortent : « Comment les agents en IA locale s'en sortent » (réponses, échecs, durées, outils en erreur,
 jamais le contenu) et leurs réponses dans « Les échanges ». Un agent qui galère de façon répétée (échecs, réponses à côté,

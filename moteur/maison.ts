@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { connectMcp, type McpClient } from './mcp-http.ts';
-import { LOCAL_MODEL, localAgent, localReady, pickTools, type LocalCall } from './ollama.ts';
+import { localAgent, localModel, localReady, pickTools, type LocalCall } from './ollama.ts';
 
 export const RICK = 'domoticien';
 
@@ -97,7 +97,7 @@ export function localRunsBrief(runs: LocalRun[], names: Map<string, string>, now
       (empty ? `, ${empty} réponse${empty > 1 ? 's' : ''} presque vide${empty > 1 ? 's' : ''}` : '') +
       (errs.length ? `\n  erreurs : ${errs.join(' | ')}` : '');
   });
-  return `IA locale (Ollama, ${LOCAL_MODEL}) sur ${days} jours, une demande à la fois :\n${lines.join('\n')}`;
+  return `IA locale (Ollama, ${localModel()}) sur ${days} jours, une demande à la fois :\n${lines.join('\n')}`;
 }
 
 // --- Un agent Claude avec les outils d'un serveur MCP (le Domoticien depuis le 2026-12-22 : qwen3 était trop lent et se perdait).
