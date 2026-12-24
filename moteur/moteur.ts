@@ -41,12 +41,13 @@ import { askedFor, PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning,
 import { startVeille } from './veille.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
-import { proxmoxBrief, proxmoxReport } from './proxmox.ts';
+import { proxmoxBrief, proxmoxConfig, proxmoxGet, proxmoxReport, type PveBackupJob, type PveNodeTask } from './proxmox.ts';
+import { DEMANDE as MAJ_NUIT_DEMANDE, apresSauvegardes, interventionNuit, messageBreaking, nuitDe, simulation } from './majnuit.ts';
 import { noteSession, startSalaires } from './salaires.ts';
 import { mailsBrief, mailsComplets, startMailWatch } from './mails.ts';
 import { MEMOIRE_RULES, notesFor, parseMemoire, saveNotes } from './memoire.ts';
 import { MONTAGE_RULES, montageBrief, parseMontage, runMontage, startMontageQueue } from './montage.ts';
-import { INTERVENTION_RULES, SUITE, createIntervention, goFromChat, isExplicitOrder, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
+import { INTERVENTION_RULES, NODES, SUITE, createIntervention, goFromChat, isExplicitOrder, nodesReport, parseInterventions, startInterventions } from './intervention.ts';
 import { aynalyticsBrief } from './aynalytics.ts';
 import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './compta.ts';
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
@@ -1452,6 +1453,48 @@ if (/^\d{2}:\d{2}$/.test(NUIT)) {
       save(st);
     })().catch((e: Error) => log(e.message)).finally(() => { running = false; });
   }, 60_000).unref();
+}
+// les mises à jour Proxmox de la nuit (moteur/majnuit.ts) : de PROXMOX_MAJ (23 h, « off » pour couper) à PROXMOX_MAJ_FIN (5 h),
+// juste après les sauvegardes ; pas cassant → intervention du Sysadmin avec le GO de la demande d'Aymeric (24/12), sinon elle attend son GO
+const MAJ_NUIT = process.env.PROXMOX_MAJ ?? '23:00', MAJ_NUIT_FIN = process.env.PROXMOX_MAJ_FIN ?? '05:00';
+if (/^\d{2}:\d{2}$/.test(MAJ_NUIT) && process.env.INTERVENTIONS !== 'off') {
+  const file = path.join(CACHE, 'proxmox-maj-nuit.txt');
+  const log = (m: string) => console.log(`${new Date().toISOString()} mises à jour Proxmox : ${m}`);
+  const paris = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ') as [string, string];
+  /** L'heure de Paris `hh:mm` de la nuit `nuit` (le soir, ou le lendemain matin si avant midi) en ms. */
+  const at = (nuit: string, hhmm: string) => {
+    const d = new Date(`${nuit}T12:00:00Z`);
+    if (hhmm < '12:00') d.setUTCDate(d.getUTCDate() + 1);
+    const day = d.toISOString().slice(0, 10);
+    const guess = Date.parse(`${day}T${hhmm}:00Z`);
+    const off = Date.parse(new Date(guess).toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).replace(' ', 'T') + 'Z') - guess;
+    return guess - off;
+  };
+  const sim = (node: string) => new Promise<ReturnType<typeof simulation>>((resolve) => execFile('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', `root@${NODES[node]}`, 'apt-get update -qq >/dev/null 2>&1; apt-get -s -o Debug::NoLocking=1 full-upgrade 2>&1'], { timeout: 5 * 60_000, maxBuffer: 8 << 20 }, (e, out) => resolve(simulation(node, String(out ?? ''), !e))));
+  let running = false, waitLogged = '';
+  setInterval(() => {
+    const [day, time] = paris();
+    const nuit = nuitDe(day, time);
+    if (running || !inWindow(time, MAJ_NUIT, MAJ_NUIT_FIN) || (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === nuit)) return;
+    running = true;
+    void (async () => {
+      let cfg: ReturnType<typeof proxmoxConfig>;
+      try { cfg = proxmoxConfig(); } catch { cfg = null; }
+      if (!cfg) return log('Proxmox pas branché sur le Mac');
+      const [jobs, tasks] = await Promise.all([proxmoxGet<PveBackupJob[]>(cfg, '/cluster/backup'), proxmoxGet<PveNodeTask[]>(cfg, '/cluster/tasks')]);
+      const wait = apresSauvegardes(jobs, tasks, at(nuit, '20:00'), Date.now(), at(nuit, '02:00'));
+      if (wait) { if (wait !== waitLogged) log(`attend : ${wait}`); waitLogged = wait; return; }
+      // la nuit est notée dès le départ : une erreur ne la relance pas toutes les 10 minutes
+      fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(file, nuit);
+      const sims = await Promise.all(Object.keys(NODES).map(sim));
+      const i = interventionNuit(sims, NODES);
+      if (!i) return log('rien à mettre à jour');
+      const breaking = sims.some((s) => s.paquets.length && s.breaking.length);
+      log(`${i.titre}${breaking ? ' : gardée pour Aymeric (cassant)' : ' : lancée'}`);
+      const where = await createIntervention(i, MAJ_NUIT_DEMANDE, !breaking);
+      if (breaking && telegram) await telegram.notify(messageBreaking(sims, where), 'mecano');
+    })().catch((e: Error) => log(e.message)).finally(() => { running = false; });
+  }, 10 * 60_000).unref();
 }
 void startRelance({ root: ROOT, cache: CACHE, busy: () => devAsks.size > 0 || mains.size > 0 || copies.size > 0, log: (m) => console.log(`${new Date().toISOString()} ${m}`) })
   .then(async ({ head, previous }) => {

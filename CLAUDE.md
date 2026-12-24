@@ -78,6 +78,10 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 - Proxmox (`moteur/proxmox.ts`, `docs/proxmox.md`) : token API en lecture seule (`PROXMOX_URL`, `PROXMOX_TOKEN`,
   `PROXMOX_FINGERPRINT` dans le `.env` du Mac), éteint tant qu'il manque. La ronde du Veilleur y ajoute nœud, VM/LXC
   arrêtées (sauf `PROXMOX_IGNORE`), stockage et RAM/disque à 90 % ; contexte spécial `proxmox:` quand on lui parle.
+- **Mises à jour Proxmox de la nuit** (`moteur/majnuit.ts`, demande d'Aymeric du 24/12, sans GO) : de `PROXMOX_MAJ` (23 h,
+  `off` pour couper) à `PROXMOX_MAJ_FIN` (5 h), juste après les sauvegardes (vzdump de la nuit fini, aucun job dans les 3 h,
+  sinon départ à 2 h) ; simulation `apt-get -s full-upgrade` par SSH ; pas cassant (aucun paquet retiré, pas de version
+  majeure de PVE) → intervention du Sysadmin avec GO, beelink → minix → optiplex en dernier ; cassant → elle attend son GO + Telegram.
   Le Mécano lit `proxmox-detail:` (en plus : snapshots de chaque VM/LXC, tâches Proxmox en échec), sans aucune action.
 - Vidéothécaire (Loisirs, sans IA) : Plex (LXC 120, 192.168.68.86) prévient Watched (webhook `media.scrobble`), Watched appelle
   `POST /api/agent/videothecaire/vu` (AGENT_TOKEN) → travail `film_vu` → le moteur envoie l'affiche et les boutons 1–10 / « à revoir »
