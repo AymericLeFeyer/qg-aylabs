@@ -25,7 +25,7 @@ Annuaire de l'équipe d'agents IA d'Aymeric (décisions dans la mémoire globale
 
 ## Stack
 Node 24 (TypeScript exécuté directement), `node:http` + petit routeur (`server/http.ts`), `node:sqlite`, zod ; React 19 + Vite + Tailwind 4 + Vibe Design 1.7.0, react-query.
-Tests : `npm test` (base en mémoire, sans sondes). Captures du README : prises sur une base vide, sans sondes.
+Tests : `npm test` (base en mémoire, sans sondes ; `test/setup.ts` impose un `DATA_DIR` temporaire supprimé à la fin, et `server/config.ts` refuse de démarrer sous test s’il pointe sur `data/` : jamais la vraie base `data/qg-aylabs.db`). Captures du README : prises sur une base vide, sans sondes.
 
 ## Ajouter un agent ou un outil
 Modifier `shared/team.ts`, lancer `npm test` (cohérence), tenir à jour la carte des projets de la mémoire globale si un outil change de port.

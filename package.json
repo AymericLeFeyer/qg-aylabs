@@ -10,7 +10,7 @@
     "moteur": "node --disable-warning=ExperimentalWarning moteur/moteur.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
-    "test": "DB_FILE=:memory: NO_PROBES=1 node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
+    "test": "node --disable-warning=ExperimentalWarning --import ./test/setup.ts --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p . && tsc -p test && tsc -p web"
   },
   "engines": {
