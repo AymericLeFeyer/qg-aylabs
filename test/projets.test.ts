@@ -59,7 +59,7 @@ test('une tâche livrée, repassée « à faire » par Aymeric avec « pourquoi 
   assert.equal(deliveredCommit({ comments: [fait, said('Aymeric', 'pourquoi le tri n’est pas fait ?')] }), null);
   // le dernier mot n'est pas d'Aymeric : rien à corriger
   assert.equal(deliveredCommit({ comments: [fait, said('Aymeric', 'ok go'), said('Claude', 'Je la passe à valider.')] }), null);
-  assert.match(deliveredReply('719ffac'), /^Livrée par le commit 719ffac : elle aurait dû passer à valider, c'est corrigé\.$/);
+  assert.equal(deliveredReply('719ffac'), 'Livrée par le commit 719ffac : elle est faite.');
 });
 
 test('les auteurs : Aymeric, pas les agents ni Claude', () => {

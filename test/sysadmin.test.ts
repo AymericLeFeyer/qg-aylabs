@@ -202,6 +202,15 @@ test('Sysadmin : une intervention abandonnée après 3 h ne repart pas seule, un
 });
 
 test('Projets : une tâche finie passe « fait », sans étape « à valider » (Aymeric, 23/12)', async () => {
-  const { DONE } = await import('../moteur/projets.ts');
+  const { DONE, DONE_WORD, doneLine, deliveredReply, PROJETS_RULES } = await import('../moteur/projets.ts');
   assert.equal(DONE, 'fait');
+  // ce que lit Aymeric (récap, étapes, réponse dans la tâche, consignes de la Cheffe de projet) : plus jamais « à valider » (25/12)
+  assert.equal(DONE_WORD, 'fait');
+  assert.equal(doneLine(['A', 'B']), '\n\nFaites dans Projets : A · B.');
+  assert.doesNotMatch(deliveredReply('719ffac'), /valider/);
+  assert.doesNotMatch(PROJETS_RULES, /« À valider »|passe « à valider »/);
+  // le moteur n'écrit plus « à valider » en dur dans un texte : seulement par DONE_WORD / doneLine
+  const { readFileSync } = await import('node:fs');
+  const code = readFileSync(new URL('../moteur/moteur.ts', import.meta.url), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  assert.doesNotMatch(code, /à valider/i);
 });

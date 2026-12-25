@@ -81,3 +81,16 @@ test('Lancer : une story au nom partagé (« Depuis News ») prend celle du bon 
   assert.equal(pickBacklog('lance la story « Captures »', qg, items, projets).story?.id, 'sq2');
   assert.equal(pickBacklog('dépile les tâches du QG', qg, items, projets).all?.project.id, 'qg');
 });
+
+test('Lancer : une tâche citée par son id est prise même « en cours », jamais remplacée par les autres de sa story (25/12)', async () => {
+  const { pickBacklog, scopeOf } = await import('../moteur/projets.ts');
+  const t = (id: string, title: string, parentId: string | null, status: ProjetItem['status'] = 'a_faire', kind: ProjetItem['kind'] = 'tache'): ProjetItem =>
+    ({ id, projectId: 'qg', parentId, kind, title, description: '', status, dueDate: null });
+  const projets = [{ id: 'qg', name: 'QG AyLabs', folder: '~/Git/qg-aylabs', archived: false }];
+  const items = [t('8a6f05f4', 'Suggestions d’amélioration', null, 'a_faire', 'story'),
+    t('04facd15-dc5e-4d74-bee9-08f56d152a6f', 'Fin de chantier : passer « fait » soi-même', '8a6f05f4', 'en_cours'),
+    t('8279e0c9-ba42-41ce-a3e0-00066e5cd3bd', 'Dépiler un projet', '8a6f05f4'), t('a88efb3d-8b14-471a-bb20-a4365e3d3bff', 'Dépôt propre', '8a6f05f4')];
+  const got = pickBacklog('Projet QG AyLabs, story « Suggestions d’amélioration », tâche 04facd15-dc5e-4d74-bee9-08f56d152a6f « Fin de chantier : passer « fait » soi-même »', scopeOf(projets[0]!, items), items, projets);
+  assert.equal(got.story, null);
+  assert.deepEqual(got.named.map((i) => i.id), ['04facd15-dc5e-4d74-bee9-08f56d152a6f']);
+});

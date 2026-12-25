@@ -41,7 +41,7 @@ Tu peux créer un projet, noter des tâches et des stories dans un projet, et mo
 - dueDate : AAAA-MM-JJ, seulement s'il donne un jour (la tâche part alors dans Todo). Une idée « pour plus tard » n'a pas de date.
 - update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "a_verifier" | "a_valider" | "fait", dueDate, null retire la date, parentId).
 - « À vérifier » : une tâche bloquée ou pas assez claire, avec des questions pour Aymeric : pose-les dans "comments" (numérotées, précises) avec "status": "a_verifier". Il répond dans la tâche et la repasse « à faire ».
-- « À valider » : finie par un agent, Aymeric regarde avant de la passer « fait ». Ne la passe « fait » que s'il le dit.
+- Une tâche finie par un agent (un commit la fait) passe « fait » directement : Aymeric ne valide plus à la main (23/12). N'annonce jamais « à valider » ; « à vérifier » seulement avec une vraie question pour lui.
 - Une story suit ses tâches toute seule (Projets calcule son statut) : ne change pas son statut à la main si elle a des tâches.
 Ne supprime jamais rien. N'annonce pas toi-même le résultat : le QG confirme sous ta réponse ce que Projets a vraiment accepté.`;
 
@@ -51,6 +51,12 @@ const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'a_valider', 'fait'
  *  TACHES_A_VALIDER=on remet l'étape « à valider ». */
 export const DONE: ProjetItem['status'] = process.env.TACHES_A_VALIDER === 'on' ? 'a_valider' : 'fait';
 const DONE_TAIL = DONE === 'a_valider' ? '\n\nÀ toi de regarder, puis de la passer en fait.' : '';
+/** Le mot dit à Aymeric pour une tâche finie (compte rendu, récap, étapes) : « fait », jamais « à valider » depuis le 23/12. */
+export const DONE_WORD = DONE === 'a_valider' ? 'à valider' : 'fait';
+/** La ligne du récap pour les tâches finies (le 23/12, il disait encore « À valider dans Projets (regarde, puis passe-les en fait) »). */
+export const doneLine = (titles: string[]) => DONE === 'a_valider'
+  ? `\n\nÀ valider dans Projets (regarde, puis passe-les en fait) : ${titles.join(' · ')}.`
+  : `\n\nFaites dans Projets : ${titles.join(' · ')}.`;
 
 /** Sépare la réponse de son bloc ```projets``` et ne garde que des actions valides (projets et éléments connus). */
 export function parseProjetActions(raw: string, projects: Set<string>, items: Map<string, ProjetItem>): { text: string; actions: ProjetActions } {
@@ -257,6 +263,7 @@ export async function tasksNamedElsewhere(text: string, projectId: string | null
 
 type Scope = NonNullable<Awaited<ReturnType<typeof tasksForRepo>>>;
 const ready = (i: ProjetItem) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier');
+const citable = (i: ProjetItem) => ready(i) || (i.kind === 'tache' && i.status === 'en_cours');
 /** Ce que le Tech lead peut recevoir d'un projet (comme `tasksForRepo`), tiré des éléments ouverts de tous les projets. */
 export function scopeOf(project: ProjetProject, items: ProjetItem[]): Scope {
   const own = items.filter((i) => i.projectId === project.id);
@@ -283,11 +290,13 @@ export function pickBacklog(text: string, base: Scope | null, items: ProjetItem[
   const scope = (projectId: string) => { const p = projets.find((x) => x.id === projectId); return p ? scopeOf(p, items) : null; };
   const quoted = byQuotedProject(text, projets.filter((p) => !p.archived));
   if (quoted && quoted.id !== all?.project.id) all = scopeOf(quoted, items);
-  const ids = all ? idNamed(text, all.named) : [];
+  // une tâche citée par son id est prise même « en cours » (un premier lancement raté l'y a laissée) : le 25/12, la tâche
+  // demandée était « en cours », le moteur l'ignorait et donnait à la place les 3 autres tâches de sa story
+  const ids = all ? idNamed(text, all.open.filter(citable)) : [];
   if (ids.length) return { all, story: null, named: ids };
-  const far = idNamed(text, items.filter((i) => ready(i) && i.projectId !== all?.project.id))[0];
+  const far = idNamed(text, items.filter((i) => citable(i) && i.projectId !== all?.project.id))[0];
   const there = far && scope(far.projectId);
-  if (there) return { all: there, story: null, named: idNamed(text, there.named) };
+  if (there) return { all: there, story: null, named: idNamed(text, there.open.filter(citable)) };
   const storyId = items.find((i) => i.kind === 'story' && text.includes(i.id));
   if (storyId && storyId.projectId !== all?.project.id) all = scope(storyId.projectId) ?? all;
   const named = all ? namedTasks(text, all.named) : [];
@@ -361,7 +370,7 @@ export function byAymeric(author: string, agents: string[] = []): boolean {
  * Une tâche livrée qu'Aymeric a repassée « à faire » pour demander pourquoi elle n'est pas à valider, ou juste dire « ok go » :
  * son dernier commentaire (le dernier du fil) est d'Aymeric et ne fait que ça, et le dernier compte rendu d'un agent avant lui
  * cite un commit (« Fait dans le commit 719ffac », « Commit c7aba3f : … »). Elle ne repart pas au Tech lead : elle passe
- * « à valider » avec une réponse d'une ligne. Rend le commit, ou null. « ok go » sous un compte rendu qui posait une question
+ * « fait » (DONE) avec une réponse d'une ligne. Rend le commit, ou null. « ok go » sous un compte rendu qui posait une question
  * est une réponse à cette question : la tâche repart.
  */
 export function deliveredCommit(task: Pick<ProjetItem, 'comments'>, agents: string[] = []): string | null {
@@ -379,8 +388,8 @@ export function deliveredCommit(task: Pick<ProjetItem, 'comments'>, agents: stri
   const hit = /\bcommits?\b[^0-9a-f\n]{0,20}`?([0-9a-f]{7,40})\b/i.exec(report.text);
   return hit ? hit[1]!.toLowerCase() : null;
 }
-/** La réponse posée dans la tâche quand elle passe « à valider » sans repartir au Tech lead. */
-export const deliveredReply = (commit: string) => `Livrée par le commit ${commit} : elle aurait dû passer à valider, c'est corrigé.`;
+/** La réponse posée dans la tâche quand elle passe « fait » (DONE) sans repartir au Tech lead. */
+export const deliveredReply = (commit: string) => DONE === 'a_valider' ? `Livrée par le commit ${commit} : elle aurait dû passer à valider, c'est corrigé.` : `Livrée par le commit ${commit} : elle est faite.`;
 
 /** Les tâches que la demande nomme : par leur id, sinon par leur titre entre guillemets (« fais la tâche « … » »).
  *  Rien de nommé = []. Le 19/12, une seule tâche demandée, les 3 de sa story données (deux étaient « à valider »). */
@@ -508,7 +517,7 @@ export async function startTasks(ids: string[], author = 'Développeur', ask = '
   }
   return failed;
 }
-/** Le résultat : finies → « à valider » (Aymeric regarde, puis confirme), bloquées → « à vérifier » avec ses questions, pas touchées → « à faire ». */
+/** Le résultat : finies → « fait » (DONE), bloquées → « à vérifier » avec ses questions, pas touchées → « à faire ». */
 /**
  * Chaque tâche reçoit un commentaire qui dit ce qui a été fait (et le commit, la mise en ligne), pour qu'Aymeric vérifie.
  * `extra` : la ligne commune ajoutée à chaque tâche finie (commits, Déployeur). Rien n'échoue en silence : `failed` liste

@@ -59,7 +59,7 @@ import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeM
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { captureLinks } from './captures.ts';
-import { DONE, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
+import { DONE, DONE_WORD, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
 
 const QG_URL = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
 const TOKEN = process.env.MOTEUR_TOKEN || '';
@@ -1149,18 +1149,18 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   const { all, story, named } = picked;
   const backlog = all && (story || named.length || WANTS_TASKS.test(String(text)))
     ? { ...all, story, tasks: named.length ? named : story ? all.tasks.filter((t) => t.parentId === story.id) : all.tasks } : null;
-  // déjà livrées (commit cité), repassées « à faire » par Aymeric pour demander pourquoi elles ne sont pas à valider ou dire
-  // « ok go » : la Cheffe de projet lui répond et les passe « à valider », le Tech lead ne les refait pas
+  // déjà livrées (commit cité), repassées « à faire » par Aymeric pour demander pourquoi elles ne sont pas finies ou dire
+  // « ok go » : la Cheffe de projet lui répond et les passe « fait » (DONE), le Tech lead ne les refait pas
   const delivered = backlog ? backlog.tasks.flatMap((t) => { const c = t.status === 'a_faire' ? deliveredCommit(t, AGENTS.map((a) => a.name)) : null; return c ? [{ task: t, commit: c }] : []; }) : [];
   if (backlog && delivered.length) backlog.tasks = backlog.tasks.filter((t) => !delivered.some((d) => d.task === t));
   const settled: string[] = [];
   for (const d of delivered) await commentItem(d.task.id, 'Cheffe de projet', deliveredReply(d.commit), DONE).then(() => settled.push(d.task.title), () => {});
   if (backlog && delivered.length && !backlog.tasks.length) {
-    const answer = settled.length ? `Rien à refaire : ${settled.length > 1 ? 'ces tâches étaient déjà livrées' : 'cette tâche était déjà livrée'} (${delivered.map((d) => `« ${d.task.title} », commit ${d.commit}`).join(' · ')}). Je les passe « à valider » dans Projets : à toi de regarder.`
-      : 'Ces tâches sont déjà livrées, mais Projets n’a pas pu les passer « à valider » : à faire à la main.';
+    const answer = settled.length ? `Rien à refaire : ${settled.length > 1 ? 'ces tâches étaient déjà livrées' : 'cette tâche était déjà livrée'} (${delivered.map((d) => `« ${d.task.title} », commit ${d.commit}`).join(' · ')}). Je les passe « ${DONE_WORD} » dans Projets.`
+      : `Ces tâches sont déjà livrées, mais Projets n’a pas pu les passer « ${DONE_WORD} » : à faire à la main.`;
     // le QG note la demande « en cours » au retour de cet appel : le compte rendu part juste après
-    setTimeout(() => void qgSure(`/api/moteur/asks/${ask}/step`, { agent: 'chef-projet', text: 'tâches déjà livrées : passées à valider', done: true, answer }).catch(() => {}), 5_000);
-    return { repo, why: 'les tâches nommées sont déjà livrées, la Cheffe de projet les passe à valider' };
+    setTimeout(() => void qgSure(`/api/moteur/asks/${ask}/step`, { agent: 'chef-projet', text: `tâches déjà livrées : passées « ${DONE_WORD} »`, done: true, answer }).catch(() => {}), 5_000);
+    return { repo, why: `les tâches nommées sont déjà livrées, la Cheffe de projet les passe « ${DONE_WORD} »` };
   }
   // aucune tâche prête : une suite sur une tâche qui vient d'être livrée la rouvre, sinon la demande devient une tâche
   let reopened = '';
@@ -1187,7 +1187,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
     log(`développeur : ${repo}${backlog ? ` (${backlog.tasks.length} tâches de Projets)` : ''}`);
     if (backlog) {
       if (reopened) await step('chef-projet', reopened);
-      if (settled.length) await step('chef-projet', `passe à valider ${settled.length > 1 ? `${settled.length} tâches déjà livrées` : 'une tâche déjà livrée'} (${settled.join(' · ')})`);
+      if (settled.length) await step('chef-projet', `passe « ${DONE_WORD} » ${settled.length > 1 ? `${settled.length} tâches déjà livrées` : 'une tâche déjà livrée'} (${settled.join(' · ')})`);
       const notStarted = await startTasks(backlog.tasks.map((t) => t.id), String(name), String(text));
       if (notStarted.length) await step('chef-projet', `Projets injoignable : ${notStarted.length} tâche(s) pas passée(s) en cours`);
       await step('chef-projet', `donne au Tech lead ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
@@ -1199,7 +1199,7 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
 ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(String(text)), step, log, mark });
     if (backlog) {
       await step('developpeur', 'a fini : prévient la Cheffe de projet');
-      // finies (avec un commit) → « à valider » ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
+      // finies (avec un commit) → « fait » (DONE) ; bloquées → « à vérifier » avec ses questions ; pas touchées → « à faire »
       const report = readReport(`${out.text}\n${'said' in out && out.said ? out.said : ''}`, new Set(backlog.tasks.map((t) => t.id)));
       if (!out.commits.length) report.done = [];
       // le compte rendu ne dit rien de certaines tâches (coupé, illisible) : la Cheffe de projet tient le board lui-même,
@@ -1210,9 +1210,9 @@ ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(S
         const fixed = await reconcile(silent, out.commits, out.text).catch((e: Error) => { log(`point de la Cheffe de projet : ${e.message}`); return null; });
         if (fixed) mergeReport(report, fixed, out.commits.length > 0);
       }
-      // déjà faites par un commit précédent : à valider aussi, si ce commit est bien dans le dépôt
+      // déjà faites par un commit précédent : finies aussi, si ce commit est bien dans le dépôt
       for (const a of report.already) if (await commitExists(path.join(GIT, repo), a.commit) && !report.done.includes(a.id)) report.done.push(a.id);
-      // une copie dont la branche n'a pas pu être fusionnée : ses tâches faites passent « à vérifier », pas « à valider »
+      // une copie dont la branche n'a pas pu être fusionnée : ses tâches faites passent « à vérifier », pas « fait »
       if (out.merge && out.merge !== 'ok' && out.branch) {
         for (const id of report.done) report.check.push({ id, text: `${report.notes[id] ? `Fait : ${report.notes[id]}\n\n` : ''}Fait sur la branche ${out.branch}, mais pas fusionné dans main (${out.merge === 'conflit' ? 'conflit avec un autre chantier' : 'fusion refusée'}) : à fusionner à la main, rien n’est en ligne.` });
         report.done = []; report.already = [];
@@ -1220,7 +1220,7 @@ ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(S
       const shippedLine = out.commits.length ? `Commits : ${out.commits.map((c) => c.split(' ')[0]).join(', ')} · ${out.shipped === 'ok' ? 'mis en ligne (pipeline verte, Dockhand)' : out.shipped === 'ko' ? 'mise en ligne ratée' : 'pas mis en ligne'}.` : '';
       const { done: ticked, check, asked, left, failed } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name), shippedLine, new Map(backlog.tasks.map((t) => [t.id, t.status])));
       out.text = stripReport(out.text);
-      if (ticked.length) out.text += `\n\nÀ valider dans Projets (regarde, puis passe-les en fait) : ${ticked.join(' · ')}.`;
+      if (ticked.length) out.text += doneLine(ticked);
       // « ses questions t’y attendent » seulement quand le commentaire posé pose vraiment une question (hasQuestion)
       if (asked.length) out.text += `\n\nÀ vérifier dans Projets (ses questions t’y attendent) : ${asked.join(' · ')}.`;
       if (check.length) out.text += `\n\nÀ vérifier dans Projets : ${check.join(' · ')}.`;
@@ -1230,7 +1230,7 @@ ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(S
         await step('chef-projet', `Projets injoignable : ${failed.length} tâche(s) pas mise(s) à jour`);
       }
       const toCheck = check.length + asked.length;
-      if (ticked.length || toCheck) await step('chef-projet', [ticked.length && `${ticked.length} à valider`, toCheck && `${toCheck} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
+      if (ticked.length || toCheck) await step('chef-projet', [ticked.length && `${ticked.length} ${DONE_WORD}`, toCheck && `${toCheck} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
     }
     // la partie de la demande qui se fait dans un autre dépôt (le QG surtout) : un second chantier dans la foulée
     const suites = readSuites(out.text, repos, repo);
@@ -1258,7 +1258,7 @@ async function reconcile(tasks: ProjetItem[], commits: string[], devText: string
   const out = await think({
     model: 'claude-sonnet-5-5', agent: 'chef-projet',
     system: `Tu es la Cheffe de projet du QG AyLabs. Le Développeur vient de travailler sur ces tâches mais son compte rendu n'en dit rien. À partir de ses commits et de son texte, dis pour CHAQUE tâche où elle en est, sans rien inventer. Réponds seulement par des lignes, une par tâche :
-TACHE_FAITE: <id> | <ce qui a été fait et le commit>   (dès qu'un commit ci-dessous la fait : elle passe « à valider », Aymeric regarde ; même s'il reste à l'essayer)
+TACHE_FAITE: <id> | <ce qui a été fait et le commit>   (dès qu'un commit ci-dessous la fait : elle passe « fait » ; même s'il reste à l'essayer)
 TACHE_A_VERIFIER: <id> | <ce qui a été fait, puis la question précise pour Aymeric, avec un « ? »>   (seulement si quelque chose bloque vraiment : un réglage, un token, une décision qu'il doit prendre)
 TACHE_PAS_FAITE: <id> | <pourquoi, en une phrase>   (aucun commit ni texte ne la touche)
 Un commit qui couvre la tâche = TACHE_FAITE, jamais TACHE_A_VERIFIER « à confirmer » sans question.`,
