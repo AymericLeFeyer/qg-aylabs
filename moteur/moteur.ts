@@ -711,7 +711,7 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
         const tour = (await pool(membres, 2, async (m) => {
           const b = track({ agent: m.id, text: 'tour d’équipe', step: `fait le point avec ${c.name}` });
           try {
-            const r = await reply({ agent: m.id, name: m.name, role: m.role, text: teamAsk(yesterday, c.name), dry: true });
+            const r = await reply({ agent: m.id, name: m.name, role: m.role, text: teamAsk(yesterday, c.name, m.id), dry: true });
             cost += r.cost ?? 0;
             return { name: m.name, text: r.text.slice(0, 1200) };
           } catch (e) { log(`tour d'équipe, ${m.name} : ${(e as Error).message}`); return null; } finally { b.done(); }

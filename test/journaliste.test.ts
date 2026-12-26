@@ -72,3 +72,15 @@ test('réunion des chefs : le chef consulte son équipe (sans le Journaliste ni 
   assert.match(ask, /PLUS IMPORTANT/);
   assert.match(ask, /### Secrétaire\n4 mails attendent\./);
 });
+
+test('tour d’équipe : le Coach donne des conseils pour la journée, pas des chiffres', async () => {
+  const { teamAsk, CONSIGNE_TOUR } = await import('../moteur/journaliste.ts');
+  const coach = teamAsk('2026-12-25', 'Chef maison', 'coach');
+  assert.match(coach, /2 ou 3 conseils CONCRETS pour AUJOURD'HUI/);
+  assert.match(coach, /marche/);
+  assert.ok(coach.indexOf(CONSIGNE_TOUR.coach!) < coach.indexOf("N'agis sur rien"));
+  assert.doesNotMatch(teamAsk('2026-12-25', 'Chef maison', 'cuisinier'), /Coach/);
+  assert.match(chefAsk('2026-12-25', [], 'Aucun échange.'), /garde un de ses conseils pour la journée/);
+  const { PODCAST_SYSTEM } = await import('../moteur/podcast.ts');
+  assert.match(PODCAST_SYSTEM, /jamais une liste de chiffres comme le nombre de pas/);
+});

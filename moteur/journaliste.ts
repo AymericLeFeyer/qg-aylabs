@@ -100,14 +100,21 @@ export function commitsSince(root: string, since: string, until?: string): strin
 export const equipeDe = <A extends { id: string; kind?: string; team?: string; reply?: unknown; running?: unknown }>(chef: A, agents: A[]): A[] =>
   agents.filter((x) => x.id !== chef.id && x.kind !== 'chef' && x.team === chef.team && x.reply && x.running && !PAS_INTERVIEW.has(x.id));
 
+/** Ce qu'un membre apporte de plus au tour d'équipe du matin (repris dans News et le daily en vidéo). */
+export const CONSIGNE_TOUR: Record<string, string> = {
+  // demande d'Aymeric (story « Daily : dossier du jour et conseils du Coach ») : des conseils pour la journée, pas des chiffres récités
+  coach: `Toi, le Coach : pas de récitation de chiffres (pas « 8 000 pas hier »). Donne 2 ou 3 conseils CONCRETS pour AUJOURD'HUI, tirés de ses données (sommeil, récupération, charge des derniers jours, sorties) : quoi faire (séance et laquelle, durée, intensité ; mobilité ou étirements ; récupération ou repos ; marche, combien de minutes), et en quelques mots pourquoi. Un chiffre seulement s'il justifie un conseil.`,
+};
+
 /** Ce que le chef demande à chaque membre de son équipe avant la réunion des chefs. */
-export const teamAsk = (yesterday: string, chef: string) => `${chef}, ton chef, fait le tour de l'équipe avant la réunion des chefs du matin (newsletter News), sans que je le demande.
-En 2 à 4 lignes, pour hier (${yesterday}) et ce qui arrive : ce qui compte vraiment de ton côté (fait, chiffre clé, souci, échéance). Rien d'important ? Dis-le en une ligne.
+export const teamAsk = (yesterday: string, chef: string, member?: string) => `${chef}, ton chef, fait le tour de l'équipe avant la réunion des chefs du matin (newsletter News), sans que je le demande.
+En 2 à 4 lignes, pour hier (${yesterday}) et ce qui arrive : ce qui compte vraiment de ton côté (fait, chiffre clé, souci, échéance). Rien d'important ? Dis-le en une ligne.${member && CONSIGNE_TOUR[member] ? `\n${CONSIGNE_TOUR[member]}` : ''}
 N'agis sur rien : aucun bloc d'action, aucune tâche, aucune modification. Pas de question en retour.`;
 
 /** La consigne du chef à la réunion : il parle pour son équipe et ne garde que l'essentiel. */
 export const chefAsk = (yesterday: string, team: { name: string; text: string }[], echanges: string) => `Réunion des chefs du matin : le Journaliste t'interviewe pour la newsletter du QG (News), sans que je le demande. Tu es le seul de ton équipe qu'il interroge : tu parles pour toute ton équipe.
 Tu as fait le tour de ton équipe juste avant (ci-dessous). Trie : ne garde que le PLUS IMPORTANT d'hier (${yesterday}) et de ce qui arrive (2 à 4 points au plus : un fait marquant, un chiffre clé, un souci, une décision à prendre par Aymeric), en citant le membre concerné. Le reste, laisse-le de côté. En 4 à 8 lignes.
+Si le Coach est dans ton équipe : garde un de ses conseils pour la journée, dit comme un conseil (quoi faire aujourd'hui), pas comme des chiffres.
 N'agis sur rien : aucun bloc d'action, aucune tâche, aucune modification. Pas de question en retour.
 
 ## Le tour de ton équipe (ce matin)
