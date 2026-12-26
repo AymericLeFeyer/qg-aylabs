@@ -7,7 +7,7 @@ export interface CastMember { agent: string; name: string; role: string; color: 
 export interface Line { text: string; from: number; to: number }
 /** Une info importante écrite à l'écran pendant qu'il en parle : `big` (un chiffre, un mot) et sa légende. */
 export interface Card { from: number; big: string; label: string; tone?: 'alert' | 'ok' | 'info' }
-export type Rubrique = 'meteo' | 'taches' | 'anniversaires';
+export type Rubrique = 'meteo' | 'taches' | 'anniversaires' | 'dossier';
 export interface Turn { agent: string; from: number; to: number; title: string; cards: Card[]; rubrique?: Rubrique; lines: Line[] }
 export interface Meteo { condition: string; temp?: number; min?: number; max?: number; rain?: number; summary?: string }
 export interface Jour {
@@ -16,6 +16,8 @@ export interface Jour {
   agenda: { time: string; title: string }[];
   anniversaires: { name: string; when: string; age?: number }[];
 }
+/** Le dossier du jour de News, montré pendant le segment de clôture : son sujet, son titre, 3 chiffres au plus. */
+export interface Dossier { label: string; title: string; kpis: { label: string; value: string; hint?: string }[] }
 export interface PodcastProps {
   [key: string]: unknown;
   date: string;
@@ -30,4 +32,5 @@ export interface PodcastProps {
   cast: CastMember[];
   turns: Turn[];
   jour: Jour;
+  dossier?: Dossier;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RATE, FPS, VOICES, assemble, assignVoices, cleanForSpeech, envelope, fitToDuration, jourFrom, jourText, parseMeteo, podcastPrompt, PODCAST_SYSTEM, parseScript, parseScriptFull, placeCards, sentences, toWav } from '../moteur/podcast.ts';
+import { RATE, FPS, VOICES, assemble, assignVoices, cleanForSpeech, dossierSegments, envelope, fitToDuration, jourFrom, jourText, parseMeteo, podcastPrompt, PODCAST_SYSTEM, parseScript, parseScriptFull, placeCards, sentences, toWav } from '../moteur/podcast.ts';
 
 test('podcast : une voix par agent, retenue d’une édition à l’autre', () => {
   const first = assignVoices(['chef-tech', 'journaliste', 'chef-projet'], {});
@@ -115,4 +115,40 @@ test('podcastPrompt : les vidéos de la nuit pour le récap du Journaliste', () 
   assert.match(p, /« Ma maison HA » \(SmartHome, 120000 vues, 30000 abonnés\) : Un tour\. Leçons : Accroche forte/);
   assert.match(podcastPrompt(e, cast, 'lundi'), /cette nuit \(ta veille vidéo\)\nAucune\./);
   assert.match(PODCAST_SYSTEM, /CHEF du daily/);
+});
+
+test('podcast : le dossier du jour, segment de clôture qui ne saute jamais', () => {
+  const t = (agent: string, seconds: number, keep?: boolean) => ({ agent, seconds, ...(keep ? { keep } : {}) });
+  const turns = [t('journaliste', 40), t('chef-tech', 90), t('chef-projet', 90), t('chef-maison', 60), t('journaliste', 32, true), t('journaliste', 15)];
+  const { kept, dropped } = fitToDuration(turns, 300, 5);
+  assert.deepEqual(kept.map((x) => x.seconds), [40, 90, 90, 32, 15]);
+  assert.deepEqual(dropped.map((x) => x.agent), ['chef-maison']);
+  // tout est fixe : rien ne saute, même au-delà (le son est coupé net ensuite)
+  assert.equal(fitToDuration([t('journaliste', 200), t('journaliste', 150, true)], 300, 5).dropped.length, 0);
+});
+
+test('podcast : le segment « dossier » seulement s’il y a un dossier, au Journaliste, juste avant sa conclusion', () => {
+  const segs = [
+    { agent: 'journaliste', text: 'Bonjour.' },
+    { agent: 'chef-tech', text: 'Dossier inventé.', rubrique: 'dossier' as const },
+    { agent: 'chef-tech', text: 'Les sauvegardes.' },
+    { agent: 'journaliste', text: 'À demain.' },
+  ];
+  const d = { label: 'Rapport du Coach', title: 'Une bonne semaine', summary: 'S', body: 'B', kpis: [] };
+  assert.deepEqual(dossierSegments(segs, null).map((s) => s.text), ['Bonjour.', 'Les sauvegardes.', 'À demain.']);
+  const r = dossierSegments(segs, d);
+  assert.deepEqual(r.map((s) => s.text), ['Bonjour.', 'Les sauvegardes.', 'Dossier inventé.', 'À demain.']);
+  assert.equal(r[2]!.agent, 'journaliste');
+  const { segments } = parseScriptFull('```podcast\n{"segments":[{"agent":"journaliste","rubrique":"dossier","text":"Le dossier."}]}\n```', new Set(['journaliste']));
+  assert.equal(segments[0]!.rubrique, 'dossier');
+});
+
+test('podcastPrompt : le dossier du jour dans la matière, ~30 s', () => {
+  const e = { date: '2026-12-22', title: 'T', summary: 'S', body: 'B', interviews: [] };
+  const cast = [{ agent: 'journaliste', name: 'Journaliste', role: 'journaliste', color: '#fff' }];
+  const d = { label: 'Rapport du Coach', title: 'Une semaine active', summary: 'Tu dors peu.', body: '## Conseils\n- marcher', kpis: [{ label: 'séances', value: '4' }] };
+  const p = podcastPrompt(e, cast, 'mardi', [], {}, undefined, undefined, [], d);
+  assert.match(p, /## Le dossier du jour \(segment de clôture, ~30 s\)\n« Rapport du Coach » : Une semaine active\nTu dors peu\.\nChiffres : séances 4/);
+  assert.match(podcastPrompt(e, cast, 'mardi'), /segment de clôture, ~30 s\)\nAucun aujourd’hui\./);
+  assert.match(PODCAST_SYSTEM, /"rubrique": "dossier" d'environ 30 secondes \(60 à 80 mots\)/);
 });

@@ -23,7 +23,7 @@ import { commandScript, expandHome, firstMessage, guardSettings } from './launch
 import { SESSION_TITLE, snapshot, startBeat, track } from './actifs.ts';
 import { REPOND, etatAgent } from './etat.ts';
 import { startLocal } from './local.ts';
-import { METEO_SYSTEM, jourFrom, makePodcast, parseMeteo, type CastInfo, type Feedback, type Jour } from './podcast.ts';
+import { METEO_SYSTEM, jourFrom, makePodcast, parseMeteo, type CastInfo, type Dossier, type Feedback, type Jour } from './podcast.ts';
 import { chantiers } from './chantiers.ts';
 import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
@@ -695,6 +695,11 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
     const done: string[] = [];
     let interviews: Interview[] = [];
     const doDaily = o.daily ?? !o.theme;
+    const themeId = o.theme !== undefined ? o.theme : settings.schedule[jourDe(day)] ?? null;
+    const theme = themeId ? settings.themes.find((t) => t.id === themeId) : undefined;
+    // le dossier du jour, que le podcast attend pour son segment de clôture (null : pas de dossier, ou il a échoué)
+    let finDossier: (d: Dossier | null) => void = () => {};
+    const dossierFait = new Promise<Dossier | null>((r) => { finDossier = r; });
     if (doDaily) {
       // 1. la réunion des chefs : chaque chef fait d'abord le tour de son équipe (chaque membre dit ce qui compte),
       //    puis lui seul répond au Journaliste, en ne gardant que le plus important. Personne ne fait rien (dry).
@@ -742,14 +747,19 @@ ${previous}${projetsText}`;
       await publish(ed);
       done.push(`📰 ${ed.title}\n${ed.summary}`);
       log(`édition du ${day} publiée`);
-      // le podcast du daily, en parallèle du dossier : il prévient sur Telegram quand la vidéo est dans News
-      void makeDailyPodcast(ed).catch(() => {});
+      // le podcast du daily, en parallèle du dossier : il attend le dossier pour son segment de clôture, puis prévient
+      // sur Telegram quand la vidéo est dans News
+      void makeDailyPodcast(ed, undefined, () => dossierFait).catch(() => {});
     }
     // 3. le dossier du jour
-    const themeId = o.theme !== undefined ? o.theme : settings.schedule[jourDe(day)] ?? null;
-    const theme = themeId ? settings.themes.find((t) => t.id === themeId) : undefined;
-    if (themeId && !theme) throw new Error(`sujet inconnu dans News : ${themeId}`);
-    if (theme) done.push(await dossier(theme, { day, asks, names, interviews, previous, actif, projetsText, projectIds }));
+    try {
+      if (themeId && !theme) throw new Error(`sujet inconnu dans News : ${themeId}`);
+      if (theme) {
+        const r = await dossier(theme, { day, asks, names, interviews, previous, actif, projetsText, projectIds });
+        done.push(r.text);
+        finDossier({ label: theme.label, title: r.ed.title, summary: r.ed.summary, body: r.ed.body, kpis: r.ed.kpis });
+      }
+    } finally { finDossier(null); }
     const text = `${done.join('\n\n')}\n\n${NEWS_URL}`;
     if (telegram && done.length) await telegram.notify(text, JOURNALISTE);
     return text;
@@ -779,7 +789,15 @@ async function podcastJour(date: string): Promise<Jour> {
   return jourFrom(board, contacts, date, meteo);
 }
 
-async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' | 'body' | 'interviews'> | null, date?: string): Promise<string> {
+/** Le dossier du jour déjà publié dans News à cette date (relance à la main du podcast), null s'il n'y en a pas. */
+async function dossierDuJour(date: string): Promise<Dossier | null> {
+  const [list, settings] = await Promise.all([news<Edition[]>('GET', `/api/agent/editions?kind=theme&limit=10`), newsSettings()]);
+  const ed = list.find((x) => x.date === date);
+  if (!ed) return null;
+  return { label: settings.themes.find((t) => t.id === ed.theme)?.label ?? ed.theme ?? 'Dossier', title: ed.title, summary: ed.summary, body: ed.body, kpis: ed.kpis ?? [] };
+}
+
+async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' | 'body' | 'interviews'> | null, date?: string, dossierP?: () => Promise<Dossier | null>): Promise<string> {
   if (podcastBusy) throw new Error('le podcast est déjà en cours');
   podcastBusy = true;
   const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
@@ -802,6 +820,8 @@ async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' 
       phase: (agent, step) => { const t = track({ agent, text: 'podcast du daily', step }); phases.push(t); return () => t.done(); },
       feedback: () => news<Feedback[]>('GET', '/api/agent/podcast/feedback'),
       jour: () => podcastJour(ed!.date),
+      // le dossier du jour : celui qui s'écrit en ce moment (le matin), sinon celui déjà publié ce jour-là
+      dossier: dossierP ?? (() => dossierDuJour(ed!.date)),
       // les vidéos de la veille de la nuit : analysées dans les 24 h avant le podcast
       videos: async () => (await news<VideoPlan>('GET', '/api/agent/videos/plan')).recent
         .filter((v) => v.analyzedAt && Date.now() - Date.parse(v.analyzedAt) < 24 * 3_600_000)
@@ -831,7 +851,7 @@ async function makeDailyPodcast(ed?: Pick<Edition, 'date' | 'title' | 'summary' 
 }
 
 /** Le dossier du jour, selon son type. */
-async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<string, string>; interviews: Interview[]; previous: string; actif: ReturnType<typeof track>; projetsText: string; projectIds: Set<string> }): Promise<string> {
+async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<string, string>; interviews: Interview[]; previous: string; actif: ReturnType<typeof track>; projetsText: string; projectIds: Set<string> }): Promise<{ text: string; ed: Edition }> {
   const me = AGENTS.find((a) => a.id === JOURNALISTE)!;
   const from = daysBefore(c.day, 7), to = daysBefore(c.day, 1);
   let prompt = `Nous sommes le ${today().long} (${c.day}). La semaine couverte : du ${from} au ${to}.\n\n## Tes derniers numéros (ne te répète pas)\n${c.previous}`;
@@ -861,7 +881,7 @@ async function dossier(t: Theme, c: { day: string; asks: Ask[]; names: Map<strin
   const ed: Edition = { date: c.day, kind: 'theme', theme: t.id, ...parsed, interviews: [], cost: (out.cost ?? 0) + extra };
   await publish(ed);
   console.log(`${new Date().toISOString()} Journaliste : dossier « ${t.label} » publié`);
-  return `🗞️ Dossier du jour · ${t.label}\n${ed.title}\n${ed.summary}`;
+  return { text: `🗞️ Dossier du jour · ${t.label}\n${ed.title}\n${ed.summary}`, ed };
 }
 
 if (process.env.JOURNALISTE !== 'off') {

@@ -1,6 +1,6 @@
 // Le podcast du daily : juste après l'édition quotidienne, le Journaliste en fait une vidéo de 5 min au plus, en mode
 // daily : il ouvre avec l'essentiel, puis chaque chef donne son récap à tour de rôle (du plus important au moins
-// important), et il conclut. La vidéo part dans News (`PUT /api/agent/podcast`), qui ne garde que la dernière.
+// important), referme sur le dossier du jour de News (~30 s), et il conclut. La vidéo part dans News (`PUT /api/agent/podcast`), qui ne garde que la dernière.
 //  1. le script : Claude (le modèle du Journaliste) écrit les prises de parole à partir de l'édition et des interviews ;
 //  2. les voix : Piper sur le Mac (service `fr.aylabs.piper`, port 8010, géré par Mac admin), UNE voix par agent,
 //     attribuée la première fois puis retenue dans `voix.json` (même voix d'une édition à l'autre) ;
@@ -78,7 +78,7 @@ export function loadVoices(agents: string[], changes: Record<string, string> = {
 // --- Le script ---
 /** Une info importante à écrire à l'écran : `quand` = les mots du texte où elle apparaît (l'encart surgit à cette phrase). */
 export interface CardIn { quand: string; big: string; label: string; tone?: 'alert' | 'ok' | 'info' }
-export type Rubrique = 'meteo' | 'taches' | 'anniversaires';
+export type Rubrique = 'meteo' | 'taches' | 'anniversaires' | 'dossier';
 export interface Segment { agent: string; text: string; title?: string; cards?: CardIn[]; rubrique?: Rubrique }
 
 /** Le point du jour, montré à l'écran pendant les rubriques (les vraies données, pas celles que Claude répète). */
@@ -89,6 +89,11 @@ export interface Jour {
   agenda: { time: string; title: string }[];
   anniversaires: { name: string; when: string; age?: number }[];
 }
+
+/** Le dossier du jour de News (même sujet que la newsletter, selon le jour de la semaine) : le segment de clôture du daily. */
+export interface Dossier { label: string; title: string; summary: string; body: string; kpis: { label: string; value: string; hint?: string }[] }
+/** ~30 s à l'oral : Piper lit environ 2,5 mots par seconde. */
+export const DOSSIER_MOTS = '60 à 80 mots';
 
 const hm = (m: number | null | undefined) => (m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
 /**
@@ -150,8 +155,9 @@ Tu es le CHEF du daily : tu le mènes et tu coordonnes, tu passes la parole, tu 
 2. Le point du jour, juste après (seulement ce qui existe dans « Le point du jour », rien d'inventé) : une prise de parole "rubrique": "meteo" par celui qui a la météo (15 à 35 mots, ce qu'il faut prévoir : parapluie, manteau), une "rubrique": "taches" par celui qui a la journée (les rendez-vous et les tâches du jour, 20 à 50 mots, sans tout lire si la liste est longue), une "rubrique": "anniversaires" s'il y en a dans les 7 jours (10 à 30 mots, celui d'aujourd'hui en premier). Pas de rubrique sans données.
 2 bis. Si « Les vidéos regardées cette nuit » n'est pas vide : toi, un récap de ta veille vidéo (20 à 60 mots) : combien de vidéos, la plus marquante et pourquoi elle marche, la leçon pour AyLabs. Rien d'inventé.
 3. Les chefs, un par prise de parole, du plus important au moins important : chacun parle à la première personne pour son équipe (« de mon côté », « le Sysadmin a vu… »), 35 à 90 mots, des faits, des chiffres, ce qu'Aymeric doit décider. Un chef sans rien d'important ne parle pas : tu le résumes d'une phrase dans ta conclusion. Tu peux passer la parole par une relance très courte (ta prise de parole, 12 mots au plus), sans en abuser.
-4. Toi pour conclure : ce qu'il faut surveiller ou décider aujourd'hui, en 15 à 35 mots, puis « À demain ».
-Au total 650 mots au plus (moins de 5 minutes). Le plus important est toujours dit en premier : la fin peut être coupée.
+4. Si « Le dossier du jour » n'est pas vide : toi, en clôture, une prise de parole "rubrique": "dossier" d'environ 30 secondes (${DOSSIER_MOTS}) : le sujet du dossier, son idée forte, un ou deux chiffres ou conseils qui en sortent, et une invitation à le lire dans News. Rien d'inventé, seulement ce qui est dans le dossier. Pas de dossier : pas de prise de parole "dossier".
+5. Toi pour conclure : ce qu'il faut surveiller ou décider aujourd'hui, en 15 à 35 mots, puis « À demain ».
+Au total 650 mots au plus (moins de 5 minutes). Le plus important est toujours dit en premier : les derniers chefs peuvent être coupés (le dossier du jour et ta conclusion restent).
 Écris pour l'oral : phrases courtes, pas de markdown, pas d'emoji, pas de parenthèses, pas d'abréviations (« par exemple », pas « ex. »), pas d'adresses web ni d'identifiants techniques illisibles, « pour cent » plutôt que « % », les heures en toutes lettres (« vingt-trois heures »). Tutoiement d'Aymeric, ton vivant mais sobre. N'invente rien : seulement ce qui est dans la matière.
 Les retours d'Aymeric sur les podcasts précédents (s'il y en a) passent avant ces consignes : applique-les.
 ## Ce que tu rends
@@ -162,7 +168,7 @@ UNIQUEMENT un bloc \`\`\`podcast contenant un JSON valide :
  "unhandled": ["<retour que tu ne peux pas appliquer seul (animation, image, technique), en une phrase>"]}
 - "title" : le titre écrit à l'écran pendant la prise de parole, 2 à 6 mots, percutant (« Les sauvegardes échouent », « Gris et frais »).
 - "cards" : les infos importantes ÉCRITES à l'écran pendant qu'il parle, 1 à 3 par chef (0 pour les relances et les rubriques) : "big" = un chiffre ou un mot très court (« 92 % », « 3 nuits », « 14 h », « Urgent »), "label" = 3 à 8 mots qui l'expliquent, "quand" = 2 à 5 mots recopiés tels quels de son texte, là où il en parle (l'encart apparaît à ce moment), "tone" = "alert" (problème, à décider), "ok" (bonne nouvelle) ou "info". Ici les chiffres s'écrivent en chiffres et avec « % ».
-- "rubrique" : seulement sur les prises de parole du point du jour.
+- "rubrique" : seulement sur les prises de parole du point du jour, et "dossier" sur celle du dossier du jour (1 à 2 "cards" possibles, tirées du dossier).
 - "voices" : seulement si un retour demande de changer la voix d'un agent (sinon {}), avec un id de la liste des voix.
 - "unhandled" : vide si tu as tout appliqué.`;
 
@@ -170,7 +176,7 @@ export interface NightVideo { title: string; channel: string; summary: string; t
 
 export interface Feedback { id: string; text: string; t: number | null; podcastDate: string | null; appliedIn: string | null }
 
-export function podcastPrompt(e: { date: string; title: string; summary: string; body: string; interviews: { agent: string; name: string; text: string; summary?: string }[] }, cast: CastInfo[], dateLong: string, feedback: Feedback[] = [], voices: Record<string, string> = {}, jour?: Jour, hosts?: Record<Rubrique, string>, videos: NightVideo[] = []): string {
+export function podcastPrompt(e: { date: string; title: string; summary: string; body: string; interviews: { agent: string; name: string; text: string; summary?: string }[] }, cast: CastInfo[], dateLong: string, feedback: Feedback[] = [], voices: Record<string, string> = {}, jour?: Jour, hosts?: Partial<Record<Rubrique, string>>, videos: NightVideo[] = [], dossier: Dossier | null = null): string {
   const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
   return `Le daily du ${dateLong} (${e.date}).
 
@@ -190,6 +196,9 @@ ${hosts ? `Qui le présente : météo = ${hosts.meteo}, journée (rendez-vous et
 
 ## Les vidéos regardées cette nuit (ta veille vidéo)
 ${videos.map((v) => `- « ${v.title} » (${v.channel}${v.views != null ? `, ${v.views} vues` : ''}${v.subscribers != null ? `, ${v.subscribers} abonnés` : ''}) : ${v.summary}${v.takeaways.length ? ` Leçons : ${v.takeaways.slice(0, 2).join(' / ')}` : ''}`).join('\n') || 'Aucune.'}
+
+## Le dossier du jour (segment de clôture, ~30 s)
+${dossier ? `« ${dossier.label} » : ${dossier.title}\n${dossier.summary}${dossier.kpis.length ? `\nChiffres : ${dossier.kpis.slice(0, 6).map((k) => `${k.label} ${k.value}${k.hint ? ` (${k.hint})` : ''}`).join(' ; ')}` : ''}\n\n${dossier.body.slice(0, 6000)}` : 'Aucun aujourd’hui.'}
 
 ## L'édition du jour : ${e.title}
 ${e.summary}
@@ -213,7 +222,7 @@ export function parseScriptFull(raw: string, allowed: Set<string>, feedbackIds: 
     .map((s): Segment => {
       const seg: Segment = { agent: s.agent as string, text: cleanForSpeech(s.text as string) };
       if (typeof s.title === 'string' && s.title.trim()) seg.title = s.title.trim().slice(0, 60);
-      if (s.rubrique === 'meteo' || s.rubrique === 'taches' || s.rubrique === 'anniversaires') seg.rubrique = s.rubrique;
+      if (s.rubrique === 'meteo' || s.rubrique === 'taches' || s.rubrique === 'anniversaires' || s.rubrique === 'dossier') seg.rubrique = s.rubrique;
       const cards = (Array.isArray(s.cards) ? s.cards : []).map((c) => c as Record<string, unknown>)
         .filter((c) => c && typeof c.big === 'string' && c.big.trim() && typeof c.label === 'string' && c.label.trim())
         .map((c): CardIn => ({ quand: typeof c.quand === 'string' ? c.quand : '', big: (c.big as string).trim().slice(0, 16), label: (c.label as string).trim().slice(0, 70),
@@ -248,6 +257,16 @@ export function sentences(t: string): string[] {
     else out.push(p);
   }
   return out;
+}
+
+/** Le segment du dossier : un seul, juste avant la conclusion du Journaliste ; aucun s'il n'y a pas de dossier. */
+export function dossierSegments(segs: Segment[], dossier: Dossier | null): Segment[] {
+  const d = segs.filter((s) => s.rubrique === 'dossier');
+  const rest = segs.filter((s) => s.rubrique !== 'dossier');
+  if (!dossier || !d.length) return rest;
+  const seg = { ...d[0]!, agent: 'journaliste' };
+  const last = rest.at(-1);
+  return last && last.agent === 'journaliste' && rest.length > 1 ? [...rest.slice(0, -1), seg, last] : [...rest, seg];
 }
 
 // --- Le son ---
@@ -314,13 +333,19 @@ export function placeCards(cards: CardIn[], lines: Line[], from: number): { from
 
 /**
  * Garde l'ordre (le plus important d'abord) et retire les dernières prises de parole des chefs tant que ça dépasse
- * `max` secondes ; la conclusion du Journaliste reste. Rend aussi ce qui a sauté.
+ * `max` secondes ; l'ouverture, la conclusion du Journaliste et le dossier du jour (`keep`) restent. Rend aussi ce qui a sauté.
  */
-export function fitToDuration<T extends { agent: string; seconds: number }>(turns: T[], max: number, fixed: number): { kept: T[]; dropped: T[] } {
+export function fitToDuration<T extends { agent: string; seconds: number; keep?: boolean }>(turns: T[], max: number, fixed: number): { kept: T[]; dropped: T[] } {
   const kept = [...turns], dropped: T[] = [];
   const len = () => fixed + kept.reduce((s, t) => s + t.seconds, 0);
-  const lastIsOutro = kept.length > 1 && kept.at(-1)!.agent === 'journaliste';
-  while (len() > max && kept.length > (lastIsOutro ? 2 : 1)) dropped.unshift(...kept.splice(kept.length - (lastIsOutro ? 2 : 1), 1));
+  const outro = turns.length > 1 && turns.at(-1)!.agent === 'journaliste' ? turns.at(-1) : undefined;
+  const fixedTurn = (t: T) => t === turns[0] || t === outro || !!t.keep;
+  while (len() > max) {
+    let i = kept.length - 1;
+    while (i >= 0 && fixedTurn(kept[i]!)) i--;
+    if (i < 0) break;
+    dropped.unshift(...kept.splice(i, 1));
+  }
   return { kept, dropped };
 }
 
@@ -390,6 +415,8 @@ export interface PodcastDeps {
   jour?: () => Promise<Jour>;
   /** les vidéos analysées pendant la nuit (vide si News ne répond pas) */
   videos?: () => Promise<NightVideo[]>;
+  /** le dossier du jour de News (null s'il n'y en a pas ce jour-là, ou s'il n'a pas pu sortir) */
+  dossier?: () => Promise<Dossier | null>;
   repo: string;
   work: string;
   log: (m: string) => void;
@@ -408,18 +435,22 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const jour: Jour = d.jour ? await d.jour().catch((err: Error) => { d.log(`point du jour illisible : ${err.message}`); return { meteo: null, taches: [], agenda: [], anniversaires: [] }; })
     : { meteo: null, taches: [], agenda: [], anniversaires: [] };
   const host = (id: string) => (byId.has(id) ? id : 'journaliste');
-  const hosts: Record<Rubrique, string> = { meteo: host('domoticien'), taches: host('intendant'), anniversaires: host('intendant') };
+  const hosts: Record<Exclude<Rubrique, 'dossier'>, string> = { meteo: host('domoticien'), taches: host('intendant'), anniversaires: host('intendant') };
   const extra = [...new Set(Object.values(hosts))].filter((id) => id !== 'journaliste' && !chefs.some((c) => c.agent === id)).map((id) => byId.get(id)!);
   const table = [{ ...journaliste, role: 'animateur du daily' }, ...chefs, ...extra];
   // 2. le script
-  d.step?.('écrit le script du podcast');
   const feedback = d.feedback ? await d.feedback().catch((err: Error) => { d.log(`retours illisibles : ${err.message}`); return []; }) : [];
   let current: Record<string, string> = {};
   try { current = JSON.parse(fs.readFileSync(VOICES_FILE, 'utf8')) as Record<string, string>; } catch { /* première fois */ }
   const videos = d.videos ? await d.videos().catch((err: Error) => { d.log(`vidéos de la nuit illisibles : ${err.message}`); return []; }) : [];
-  const out = await d.write(PODCAST_SYSTEM, podcastPrompt(e, table, dateLong, feedback, current, jour, hosts, videos));
+  // le dossier du jour s'écrit en même temps que le podcast : on l'attend avant le script
+  if (d.dossier) d.step?.('attend le dossier du jour');
+  const dossier = d.dossier ? await d.dossier().catch((err: Error) => { d.log(`dossier du jour illisible : ${err.message}`); return null; }) : null;
+  d.step?.('écrit le script du podcast');
+  const out = await d.write(PODCAST_SYSTEM, podcastPrompt(e, table, dateLong, feedback, current, jour, { ...hosts, dossier: 'journaliste' }, videos, dossier));
   const parsed = parseScriptFull(out.text, new Set(table.map((c) => c.agent)), new Set(feedback.map((f) => f.id)));
-  const script = parsed.segments;
+  // sans dossier, pas de segment « dossier » (il serait inventé)
+  const script = dossierSegments(parsed.segments, dossier);
   // 2. les voix
   d.step?.('l’Interprète enregistre les voix');
   const finVoix = d.phase?.('interprete', 'enregistre les voix du daily (Piper)');
@@ -428,13 +459,13 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const voices = loadVoices(table.map((c) => c.agent), parsed.voices);
   fs.rmSync(d.work, { recursive: true, force: true });
   fs.mkdirSync(path.join(d.work, 'public'), { recursive: true });
-  const spokenAll: (Spoken & { seconds: number; seg: Segment })[] = [];
+  const spokenAll: (Spoken & { seconds: number; seg: Segment; keep?: boolean })[] = [];
   for (const s of script) {
     const v = VOICES.find((x) => x.id === voices[s.agent]) ?? VOICES[0]!;
     const lines = [];
     for (const text of sentences(s.text)) lines.push({ text, audio: normalize(await speak(text, v, d.work)) });
     const seconds = lines.reduce((t, l) => t + l.audio.length / RATE + GAP_SENTENCE_S, GAP_TURN_S);
-    spokenAll.push({ agent: s.agent, lines, seconds, seg: s });
+    spokenAll.push({ agent: s.agent, lines, seconds, seg: s, ...(s.rubrique === 'dossier' ? { keep: true } : {}) });
   }
   // 3. 5 minutes au plus : les dernières prises de parole sautent (le plus important est dit en premier)
   finVoix?.();
@@ -453,6 +484,7 @@ export async function makePodcast(e: { date: string; title: string; summary: str
   const props = { date: e.date, dateLabel, title: e.title, audio: 'podcast.wav', fps: FPS, totalFrames, envelope: envelope(capped, voiced),
     cast: cast.map(({ agent, name, role, color, look }) => ({ agent, name, role, color, ...(look ? { look } : {}) })),
     jour,
+    ...(dossier ? { dossier: { label: dossier.label, title: dossier.title, kpis: dossier.kpis.slice(0, 3) } } : {}),
     turns: turns.map((t, k) => ({ ...t, seg: kept[k]!.seg })).filter((t) => t.from < totalFrames).map(({ seg, ...t }) => ({
       ...t, to: Math.min(t.to, totalFrames), title: seg.title ?? '', cards: placeCards(seg.cards ?? [], t.lines, t.from), ...(seg.rubrique ? { rubrique: seg.rubrique } : {}),
     })) };

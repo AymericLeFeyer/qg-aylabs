@@ -1,7 +1,8 @@
 // Le point du jour, écrit à l'écran pendant qu'on en parle : la météo (icône animée, températures qui défilent), les
-// tâches et rendez-vous du jour (qui arrivent une à une), les anniversaires (avec des confettis).
+// tâches et rendez-vous du jour (qui arrivent une à une), les anniversaires (avec des confettis), et en clôture le
+// dossier du jour de News (une une de journal qui se déplie, ses chiffres qui défilent).
 import { interpolate, spring } from 'remotion';
-import type { Jour, Meteo } from './types';
+import type { Dossier, Jour, Meteo } from './types';
 import { FONT, countUp } from './Texts';
 
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
@@ -126,7 +127,37 @@ function AnniversairesCard({ jour, from, frame, fps }: { jour: Jour; from: numbe
   );
 }
 
-export function RubriqueView({ kind, jour, from, frame, fps }: { kind: 'meteo' | 'taches' | 'anniversaires'; jour: Jour; from: number; frame: number; fps: number }) {
+function DossierCard({ d, from, frame, fps }: { d: Dossier; from: number; frame: number; fps: number }) {
+  const s = spring({ frame: frame - from - 4, fps, config: { damping: 16 } });
+  const p = interpolate(frame - from - 14, [0, 30], [0, 1], { ...clamp, easing: (t) => 1 - (1 - t) ** 3 });
+  return (
+    <div style={{ ...panel, padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, minWidth: 440, maxWidth: 520,
+      transform: `perspective(900px) rotateX(${(1 - s) * 70}deg)`, transformOrigin: 'center top', opacity: s }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ fontSize: 13, fontWeight: 900, letterSpacing: 2, color: '#0b1220', background: '#f5b14c', borderRadius: 6, padding: '3px 8px' }}>NEWS</span>
+        <span style={{ color: '#fde68a', fontSize: 16, fontWeight: 700 }}>{d.label}</span>
+      </div>
+      <div style={{ color: '#fff', fontSize: 23, fontWeight: 800, lineHeight: 1.22, fontFamily: 'Georgia, "Times New Roman", serif' }}>{d.title}</div>
+      {d.kpis.length > 0 && (
+        <div style={{ display: 'flex', gap: 10, marginTop: 2 }}>
+          {d.kpis.slice(0, 3).map((k, i) => {
+            const t = spring({ frame: frame - from - 16 - i * 7, fps, config: { damping: 14 } });
+            return (
+              <div key={i} style={{ flex: 1, background: 'rgba(245,177,76,0.1)', border: '1px solid rgba(245,177,76,0.35)', borderRadius: 10, padding: '8px 10px', opacity: t, transform: `translateY(${(1 - t) * 18}px)` }}>
+                <div style={{ color: '#f5b14c', fontSize: 24, fontWeight: 900, lineHeight: 1.05 }}>{countUp(k.value.slice(0, 14), p)}</div>
+                <div style={{ color: '#cbd5e1', fontSize: 13, fontWeight: 600, marginTop: 3, lineHeight: 1.2 }}>{k.label.slice(0, 40)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div style={{ color: '#94a3b8', fontSize: 14, fontWeight: 700, letterSpacing: 1 }}>À LIRE DANS NEWS</div>
+    </div>
+  );
+}
+
+export function RubriqueView({ kind, jour, dossier, from, frame, fps }: { kind: 'meteo' | 'taches' | 'anniversaires' | 'dossier'; jour: Jour; dossier?: Dossier; from: number; frame: number; fps: number }) {
+  if (kind === 'dossier') return dossier ? <DossierCard d={dossier} from={from} frame={frame} fps={fps} /> : null;
   if (kind === 'meteo') return jour.meteo ? <MeteoCard m={jour.meteo} from={from} frame={frame} fps={fps} /> : null;
   if (kind === 'taches') return <TachesCard jour={jour} from={from} frame={frame} fps={fps} />;
   return jour.anniversaires.length ? <AnniversairesCard jour={jour} from={from} frame={frame} fps={fps} /> : null;

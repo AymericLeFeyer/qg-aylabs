@@ -92,10 +92,10 @@ export function Podcast(p: PodcastProps) {
       {turn && speaker && panelIn > 0 && (
         <div style={{ position: 'absolute', left: 700, right: 44, top: 92, display: 'flex', flexDirection: 'column', gap: 14, opacity: panelIn, transform: `translateY(${(1 - panelIn) * 14}px)` }}>
           <div style={{ alignSelf: 'flex-start', color: speaker.color, fontSize: 14, fontWeight: 800, letterSpacing: 2, textTransform: 'uppercase', borderBottom: `2px solid ${speaker.color}`, paddingBottom: 3 }}>
-            {turn.rubrique === 'meteo' ? 'La météo' : turn.rubrique === 'taches' ? 'Ta journée' : turn.rubrique === 'anniversaires' ? 'Les anniversaires' : speaker.role}
+            {turn.rubrique === 'meteo' ? 'La météo' : turn.rubrique === 'taches' ? 'Ta journée' : turn.rubrique === 'anniversaires' ? 'Les anniversaires' : turn.rubrique === 'dossier' ? 'Le dossier du jour' : speaker.role}
           </div>
           {turn.title && <AnimatedTitle key={`t${k}`} text={turn.title} from={titleFrom} frame={frame} fps={fps} size={turn.title.length > 40 ? 36 : 44} />}
-          {turn.rubrique && <RubriqueView kind={turn.rubrique} jour={p.jour} from={titleFrom} frame={frame} fps={fps} />}
+          {turn.rubrique && <RubriqueView kind={turn.rubrique} jour={p.jour} {...(p.dossier ? { dossier: p.dossier } : {})} from={titleFrom} frame={frame} fps={fps} />}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {turn.cards.slice(0, turn.rubrique ? 2 : 4).map((c, i) => <InfoCard key={i} card={{ ...c, from: Math.max(c.from, titleFrom + 6) }} frame={frame} fps={fps} color={speaker.color} />)}
           </div>
