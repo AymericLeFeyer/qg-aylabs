@@ -40,6 +40,7 @@ import { expandUrl } from './context.ts';
 import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
 import { askedFor, PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
 import { startVeille } from './veille.ts';
+import { startRelanceLecture } from './lecture.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxConfig, proxmoxGet, proxmoxReport, type PveBackupJob, type PveNodeTask } from './proxmox.ts';
@@ -993,6 +994,11 @@ if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(
   { compta: { state: path.join(CACHE, 'compta-acces.txt'), notify: (t) => telegram.notify(t, 'comptable') } });
 // la ronde du Domoticien (en local, sans IA : un modèle Jinja lu par ha-mcp) : hors ligne et batteries faibles, toutes les 30 min
 if (telegram && process.env.RICK_RONDE !== 'off') startRonde({ cache: CACHE, notify: (t) => telegram.notify(t, RICK), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+// la relance de lecture du Bibliothécaire (Books) : chaque soir à RELANCE_LECTURE (20:30 par défaut, « off » pour la couper),
+// sans IA, un mot dans Loisirs pour chaque livre en cours qui dort (moteur/lecture.ts)
+const LECTURE = process.env.RELANCE_LECTURE ?? '20:30';
+if (telegram && /^\d{2}:\d{2}$/.test(LECTURE)) startRelanceLecture({ cache: CACHE, at: LECTURE,
+  send: (text, lien) => telegram.rappel(text, lien, 'bibliothecaire'), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 /** Watched : un film vient d'être fini sur Plex → le Vidéothécaire demande la note. */
 async function filmVu(f: FilmVu) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
@@ -1287,9 +1293,9 @@ Un commit qui couvre la tâche = TACHE_FAITE, jamais TACHE_A_VERIFIER « à conf
   return readReport(out.text, new Set(tasks.map((t) => t.id)));
 }
 
-// Une appli de la maison confie une tâche à son agent (la boîte mail de Creator Studio → la Secrétaire) :
+// Une appli de la maison confie une tâche à son agent (la boîte mail de Creator Studio → la Secrétaire, Books → le Bibliothécaire) :
 // les consignes de l'agent d'abord, puis celles de l'appli ; avec le modèle de l'agent (Ollama ou Claude, depuis le 22/12).
-const POUR_APPLI = new Set(['secretaire']);
+const POUR_APPLI = new Set(['secretaire', 'bibliothecaire']);
 async function forApp(p: { agent: string; label?: string; system: string; prompt: string; schema?: Record<string, unknown> }): Promise<{ text: string }> {
   const agent = AGENTS.find((a) => a.id === p.agent);
   if (!agent || !POUR_APPLI.has(agent.id)) throw new Error(`Agent non ouvert aux applis : ${p.agent}`);

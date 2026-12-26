@@ -89,6 +89,20 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (`WATCHED_URL`, réseau local : le Mac n'atteint pas le homelab en direct). Radarr/Sonarr : pas encore branchés (`server/watched.ts`).
 - Encore proposé : Interprète (pas de synthèse vocale installée).
 
+## Le Bibliothécaire (Books)
+- `bibliothecaire` (Loisirs, Sonnet, `running: 'appli'`, consignes `agents/bibliothecaire/CLAUDE.md`) : l'IA de Books
+  (`~/Git/books`, stack `books` :3330, https://books.lefeyer.fr), le journal de lecture d'Aymeric. Books appelle la route
+  générique `POST /api/agent/bibliothecaire` (AGENT_TOKEN, `{system, prompt, schema?, label}`) → travail `local` →
+  `forApp` (`POUR_APPLI` de `moteur/moteur.ts`) : relance de discussion (réponse courte lue à voix haute), résumé de
+  chapitre et question sur toute la base (schéma JSON). C'est l'appli qui donne la tâche précise.
+- Relance de lecture (`moteur/lecture.ts`, sans IA) : chaque soir à `RELANCE_LECTURE` (20:30 par défaut, heure de Paris,
+  `off` pour couper ; rattrapée jusqu'à 23 h si le moteur redémarre), `GET <BOOKS_URL>/api/agent/relance?days=3`
+  (`BOOKS_URL`, `BOOKS_TOKEN` dans le `.env` du Mac) ; pour chaque livre `sleeping` (3 au plus, les plus endormis
+  d'abord), un mot dans Loisirs avec un bouton vers `/livres/<id>` (`telegram.rappel`, sans résumé qui retirerait le
+  lien). Au plus une relance tous les 3 jours par livre (`relance-lecture.json` dans le cache). Books injoignable : une
+  ligne de log, pas d'alerte.
+- Poste dans le labo : un fauteuil de lecture dans le coin de la salle loisirs (`post('bibliothecaire', …)`).
+
 ## Conversation, modifications, Mécano
 - Telegram garde les 3 derniers échanges (oubliés après 12 h de silence, `/nouveau` pour repartir de zéro), dans
   `~/Library/Caches/qg-aylabs/telegram-conversation.json`. Ils vont au Standardiste (une suite reste chez le même agent)

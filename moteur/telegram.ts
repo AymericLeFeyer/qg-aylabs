@@ -599,6 +599,15 @@ export function startTelegram(d: TelegramDeps) {
       if (from) keep('(message spontané)', text, from, w);
       return { sent: true };
     },
+    /** Un rappel court, tel quel (sans résumé, qui retirerait le lien), avec un bouton vers la page (relance de lecture). */
+    rappel: async (text: string, lien: { label: string; url: string }, from?: string) => {
+      if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');
+      const w = whereFor(domainOf(d.teams ?? [], from) ?? 'general');
+      const body = w.key === 'prive' ? signe(text, nameOf(from)) : text;
+      await send(by(w, from) + md(body), { reply_markup: { inline_keyboard: [[{ text: lien.label, url: lien.url }]] } }, w);
+      if (from) keep('(message spontané)', text, from, w);
+      return { sent: true };
+    },
     /** Un film fini sur Plex : le Vidéothécaire demande la note dans son sujet, sans résumé (les boutons font tout). */
     filmVu: async (f: FilmVu, from = 'videothecaire') => {
       if (!d.chatId) throw new Error('TELEGRAM_CHAT_ID vide dans .env');

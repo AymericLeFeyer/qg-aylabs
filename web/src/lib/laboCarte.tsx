@@ -119,6 +119,7 @@ export const PLACE_LIST: Place[] = [
   // les postes à part : l'accueil, la cuisine, le studio son du coin tech
   post('standard', 31.2, 2.3, 28.4, 2.3, 'accueil'),
   post('cuisinier', 1.7, 18.4, 1.45, 18.4, 'maison'),
+  post('bibliothecaire', 6.4, 6.2, 5.85, 7.0, 'loisirs'), // son fauteuil de lecture, dans le coin de la salle loisirs
   post('transcripteur', 41.7, 16.95, 40.6, 16.95, 'infra'),
   post('interprete', 43.9, 16.95, 40.6, 16.95, 'infra'),
   // réunion (rez-de-chaussée) : six chaises de chaque côté ; celles du fond se rejoignent en contournant la table
@@ -255,6 +256,7 @@ export function decor0(): Item[] {
   for (const f of FLEX) { add(F.desk(f.desk.x, f.desk.y, 1.8, 0.9, f.screen)); add(F.chair(PLACES[f.id]!.seat.x, PLACES[f.id]!.seat.y)); }
   // loisirs : films et jeux sur l'étagère, la télé et sa console
   add(F.bookshelf(0.4, 0.3, 3.2)); add(F.tv(3.9, 0.3)); add(F.plant(6.4, 7.6, 0.9));
+  add(F.armchair(5.95, 5.9, '#8d6e63')); // le fauteuil du Bibliothécaire
   add(F.plant(7.3, 0.4, 0.9));
   // accueil : comptoir, logo au mur
   items.push({

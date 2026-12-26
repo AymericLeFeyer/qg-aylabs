@@ -83,6 +83,7 @@ export const TOOLS: Tool[] = [
   { id: 'awtrix', name: 'AWTRIX Manager', what: 'afficheurs AWTRIX par MQTT', where: 'homelab', probe: { host: 'homelab', port: 4444 }, repo: 'awtrix-manager', mcp: 'non' },
   { id: 'nfc', name: 'NFC Manager', what: 'puces NFC qui déclenchent des actions', where: 'homelab', probe: { host: 'homelab', port: 3240 }, repo: 'nfc-manager', mcp: 'non' },
   { id: 'watched', name: 'Watched', what: 'journal de films : notes /10, visionnages (Plex), sagas, tier lists, export Letterboxd', where: 'homelab', probe: { host: 'homelab', port: 3320 }, url: 'https://watched.lefeyer.fr', repo: 'watched', mcp: 'non' },
+  { id: 'books', name: 'Books', what: 'journal de lecture : chapitres racontés à la voix, résumés, questions sur tout ce qui a été lu', where: 'homelab', probe: { host: 'homelab', port: 3330 }, url: 'https://books.lefeyer.fr', repo: 'books', mcp: 'non' },
   { id: 'ayko', name: 'Ayko Core', what: 'assistant vocal : réveil, transcription, synthèse, Ollama ou Claude + MCP', where: 'homelab', probe: { host: 'homelab', port: 3340 }, url: 'https://ayko.lefeyer.fr', repo: 'ayko', mcp: 'non' },
   { id: 'dofus-kamas', name: 'Dofus Kamas', what: 'farm, brisage, hôtel des ventes', where: 'homelab', probe: { host: 'homelab', port: 3270 }, repo: 'dofus-farm', mcp: 'non' },
   // Mac mini (services natifs, logiciels, fichiers)
@@ -517,6 +518,20 @@ export const AGENTS: AgentDef[] = [
     ],
     today: 'Demande la note de chaque film fini sur Plex (boutons 1 à 10 dans Loisirs), sans IA : c’est le moteur qui envoie le message. Radarr et Sonarr restent à brancher.',
     running: 'autonome',
+  },
+  {
+    id: 'bibliothecaire', name: 'Bibliothécaire', role: 'Livres et lectures', kind: 'agent', team: 'loisirs', color: '#8d6e63',
+    look: { glasses: { kind: 'rondes', color: '#3b2416' }, shirt: { color: '#f5efe0', motif: 'uni' }, neck: { kind: 'echarpe', color: '#8d6e63' }, shoes: '#3b2416' },
+    llm: 'claude-sonnet', internet: false,
+    mission: 'Ton ami lecteur dans Books : après un chapitre, il écoute ce que tu en as retenu, te relance d’une question, puis le résume (TL;DR et points clés). Il répond à tes questions sur tout ce que tu as lu, en citant tes notes, et te relance le soir quand un livre en cours dort depuis quelques jours.',
+    open: { url: 'https://books.lefeyer.fr', label: 'Books' },
+    grants: [
+      { tool: 'books', access: 'ecriture', via: 'api', note: 'Books lui confie la discussion, les résumés et les questions (POST /api/agent/bibliothecaire du QG) ; le moteur lit les livres en cours pour la relance du soir' },
+    ],
+    schedules: [{ label: 'Relance de lecture', when: 'chaque soir à 20 h 30 dans Loisirs, pour un livre en cours sans nouvelles depuis 3 jours (une fois tous les 3 jours au plus par livre)' }],
+    today: 'Vit dans Books, sur Claude (Sonnet) : discussion à la voix après chaque chapitre, résumés, questions sur toute ta bibliothèque. Le soir, le moteur te relance sur Telegram (Loisirs) pour un livre qui dort, sans IA.',
+    running: 'appli',
+    with: ['videothecaire'],
   },
   {
     id: 'cuisinier', name: 'Cuisinier', role: 'Repas et courses', kind: 'agent', team: 'maison', color: '#f48fb1',
