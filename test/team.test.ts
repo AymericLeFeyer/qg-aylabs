@@ -106,7 +106,7 @@ test('checkTeam repère un LLM inconnu', () => {
 test('en local : Ayko, la voix (Whisper, synthèse), le Stagiaire, le Comptable, le Juriste, le Coach, le Cuisinier et le Voyagiste ; le reste passe par le cloud', () => {
   for (const a of AGENTS) {
     const llm = LLMS.find((l) => l.id === a.llm)!;
-    assert.equal(llm.where, ['ayko', 'transcripteur', 'interprete', 'intendant', 'comptable', 'contrats', 'coach', 'cuisinier', 'voyagiste'].includes(a.id) ? 'local' : 'cloud', a.id);
+    assert.equal(llm.where, ['ayko', 'transcripteur', 'interprete', 'intendant', 'comptable', 'contrats', 'coach', 'cuisinier', 'voyagiste', 'secretaire', 'deploiement', 'chef-loisirs', 'eclaireur', 'bibliothecaire', 'diffuseur', 'analyste'].includes(a.id) ? 'local' : 'cloud', a.id);
   }
 });
 

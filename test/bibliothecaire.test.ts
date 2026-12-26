@@ -5,11 +5,11 @@ import { AGENTS, TOOLS } from '../shared/team.ts';
 
 const livre = (o: Partial<LivreEnCours>): LivreEnCours => ({ id: 'a', title: 'Dune', authors: ['Frank Herbert'], currentChapter: 12, currentPage: null, currentVolume: null, lastActivity: '2026-12-21T20:00:00Z', idle: 5, sleeping: true, ...o });
 
-test('Bibliothécaire : un agent de Books, sur Claude, sans prénom', () => {
+test('Bibliothécaire : un agent de Books, en local, sans prénom', () => {
   const a = AGENTS.find((x) => x.id === 'bibliothecaire')!;
   assert.equal(a.name, 'Bibliothécaire');
   assert.equal(a.team, 'loisirs');
-  assert.equal(a.llm, 'claude-sonnet');
+  assert.equal(a.llm, 'local');
   assert.equal(a.running, 'appli');
   assert.ok(a.grants.some((g) => g.tool === 'books'));
   assert.equal(TOOLS.find((t) => t.id === 'books')!.probe?.port, 3330);

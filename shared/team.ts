@@ -273,8 +273,8 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'secretaire', name: 'Secrétaire', role: 'Mails des marques', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'carrees', color: '#7c2d12' }, shirt: { color: '#0f766e' }, neck: { kind: 'collier', color: '#facc15' }, shoes: '#111827', ring: '#e5e7eb' },
-    // sur Claude depuis le 2026-12-22 (choix d'Aymeric : l'IA locale peinait) ; avant, tout en local
-    llm: 'claude-sonnet', internet: false,
+    // en local depuis le 2026-12-26 (choix d'Aymeric) ; sur Claude du 22 au 26/12, en local avant
+    llm: 'local', internet: false,
     mission: 'Résume les échanges, vérifie les dates, tient la note « Échanges » de la vidéo et prépare brouillons, relances et traductions. N’envoie jamais rien.',
     open: { url: 'https://aylabs-creator-studio.lefeyer.fr/mails', label: 'Mails' },
     // moteur/mails.ts : les fils dont le dernier message n'est pas d'Aymeric ; sa ronde prévient dans Business
@@ -284,7 +284,7 @@ export const AGENTS: AgentDef[] = [
       { label: 'Le texte entier des mails dont parle Aymeric (boîte mail de Creator Studio)', url: 'mails-complets:' },
     ] },
     grants: [{ tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'boîte mail : propose, n’envoie jamais' }],
-    today: 'Sur Claude (Sonnet) depuis le 22/12 : sur Telegram, dans « Demander » et dans News (interview du matin), elle dit quels mails attendent ta réponse et trie les importants (qui traînent depuis 2 jours, alerte dans le sujet Business). Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo) : ces mails passent donc par le cloud.', running: 'appli',
+    today: 'De nouveau en local (Ollama) depuis le 26/12 : sur Telegram, dans « Demander » et dans News (interview du matin), elle dit quels mails attendent ta réponse et trie les importants (qui traînent depuis 2 jours, alerte dans le sujet Business). Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo) : aucun mail ne part dans le cloud.', running: 'appli',
     with: ['contrats'],
   },
 
@@ -301,14 +301,14 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'deploiement', name: 'Déployeur', role: 'Mises en prod', kind: 'agent', team: 'infra', color: '#7bd88f',
     look: { hat: { kind: 'casquette-envers', color: '#2563eb' }, shirt: { color: '#166534', motif: 'eclair', motifColor: '#fde047' }, shoes: '#ef4444' },
-    llm: 'claude-sonnet', internet: true,
+    llm: 'local', internet: true,
     mission: 'Commit, pousse, attend la pipeline Release et redéploie la stack si elle est verte (flux ship).',
     launch: { cwd: '~/Git' },
     grants: [
       { tool: 'github', access: 'ecriture', via: 'api' },
       { tool: 'dockhand', access: 'ecriture', via: 'api' },
     ],
-    today: 'Le flux ~/.claude/bin/ship, dans chaque session Claude Code, et après chaque modif du Développeur.', running: 'session',
+    today: 'Le flux ~/.claude/bin/ship (un script, sans IA), dans chaque session Claude Code, et après chaque modif du Développeur. Rangé en IA locale depuis le 26/12 ; une session ouverte avec lui reste sur Claude.', running: 'session',
     with: ['archiviste', 'developpeur'],
   },
   {
@@ -472,23 +472,23 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'chef-loisirs', name: 'Chef loisirs', role: 'Mène l’équipe loisirs', kind: 'chef', team: 'loisirs', color: '#a855f7',
     look: { hat: { kind: 'bonnet', color: '#a855f7' }, glasses: { kind: 'soleil', color: '#111827' }, shirt: { color: '#1e1b4b', motif: 'coeur', motifColor: '#f472b6' }, shoes: '#a855f7' },
-    llm: 'claude-sonnet', internet: false,
+    llm: 'local', internet: false,
     mission: 'Chef des loisirs : films et séries (Vidéothécaire), veille gaming, animes et sorties (Éclaireur), voyages (Voyagiste). Il te dit quoi regarder, jouer ou préparer, et fait travailler le bon agent. Sur Telegram, sujet « Loisirs ».',
     reply: { context: [{ label: 'Où en est son équipe maintenant (bulles, sessions, dernier échange de chacun)', url: 'atelier:' }] },
     grants: [{ tool: 'interrail', access: 'lecture', via: 'fichiers' }],
     running: 'demande',
-    today: 'Répond sur Telegram (sujet « Loisirs »), dans « Demander » et dans le labo.',
+    today: 'Répond en local (Ollama) sur Telegram (sujet « Loisirs »), dans « Demander » et dans le labo.',
     with: ['videothecaire', 'eclaireur', 'voyagiste'],
   },
   {
     id: 'eclaireur', name: 'Éclaireur', role: 'Veille gaming, animes, sorties', kind: 'agent', team: 'loisirs', color: '#a855f7',
     look: { hat: { kind: 'casque-audio', color: '#a855f7' }, shirt: { color: '#111827', motif: 'eclair', motifColor: '#a855f7' }, shoes: '#f472b6' },
-    llm: 'claude-sonnet', internet: true,
+    llm: 'local', internet: true,
     mission: 'Fait la veille de tes loisirs : sorties de jeux vidéo, patchs et annonces, saisons d’animes et de mangas, séries attendues. Il te fait un point quand tu le demandes et te signale ce qui sort cette semaine.',
     launch: { cwd: '~/Git/qg-aylabs/agents/eclaireur' },
     reply: { context: [] },
     grants: [{ tool: 'searxng', access: 'lecture', via: 'api', note: 'en session : recherche web sans pistage' }],
-    today: 'Nouveau : répond de ce qu’il sait, et fait une vraie veille sur le web en session.', running: 'session',
+    today: 'Répond en local (Ollama) de ce qu’il sait ; une vraie veille sur le web se fait en session, qui reste sur Claude.', running: 'session',
     with: ['videothecaire', 'journaliste'],
   },
   {
@@ -522,14 +522,14 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'bibliothecaire', name: 'Bibliothécaire', role: 'Livres et lectures', kind: 'agent', team: 'loisirs', color: '#8d6e63',
     look: { glasses: { kind: 'rondes', color: '#3b2416' }, shirt: { color: '#f5efe0', motif: 'uni' }, neck: { kind: 'echarpe', color: '#8d6e63' }, shoes: '#3b2416' },
-    llm: 'claude-sonnet', internet: false,
+    llm: 'local', internet: false,
     mission: 'Ton ami lecteur dans Books : après un chapitre, il écoute ce que tu en as retenu, te relance d’une question, puis le résume (TL;DR et points clés). Il répond à tes questions sur tout ce que tu as lu, en citant tes notes, et te relance le soir quand un livre en cours dort depuis quelques jours.',
     open: { url: 'https://books.lefeyer.fr', label: 'Books' },
     grants: [
       { tool: 'books', access: 'ecriture', via: 'api', note: 'Books lui confie la discussion, les résumés et les questions (POST /api/agent/bibliothecaire du QG) ; le moteur lit les livres en cours pour la relance du soir' },
     ],
     schedules: [{ label: 'Relance de lecture', when: 'chaque soir à 20 h 30 dans Loisirs, pour un livre en cours sans nouvelles depuis 3 jours (une fois tous les 3 jours au plus par livre)' }],
-    today: 'Vit dans Books, sur Claude (Sonnet) : discussion à la voix après chaque chapitre, résumés, questions sur toute ta bibliothèque. Le soir, le moteur te relance sur Telegram (Loisirs) pour un livre qui dort, sans IA.',
+    today: 'Vit dans Books, en local (Ollama) depuis le 26/12, rien ne part dans le cloud : discussion à la voix après chaque chapitre, résumés, questions sur toute ta bibliothèque. Le soir, le moteur te relance sur Telegram (Loisirs) pour un livre qui dort, sans IA.',
     running: 'appli',
     with: ['videothecaire'],
   },
@@ -577,7 +577,7 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'diffuseur', name: 'Diffuseur', role: 'Calendrier des sorties et diffusion', kind: 'agent', team: 'video', color: '#f0782f',
     look: { hat: { kind: 'casquette-envers', color: '#f0782f' }, shirt: { color: '#f4f6fb', motif: 'logo', motifColor: '#398fba' }, shoes: '#398fba' },
-    llm: 'claude-sonnet', internet: false,
+    llm: 'local', internet: false,
     mission: 'Tient le calendrier des sorties : la prochaine vidéo, ce qui sort quand, les vidéos en cours et leurs dates prévues, les shorts et les posts programmés. Gère la diffusion (shorts YouTube, Instagram, TikTok, relais Discord, linktree), toujours avec ta confirmation avant de publier.',
     grants: [
       { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'calendrier des vidéos (productions), planning (créneaux de travail, agenda) et brouillons de posts ; la publication reste dans Creator Studio' },
@@ -591,13 +591,13 @@ export const AGENTS: AgentDef[] = [
       AGENDA,
     ] },
     running: 'demande',
-    today: 'Répond sur Telegram, dans « Demander » et dans le labo : la prochaine sortie, le calendrier des vidéos et des posts, textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
+    today: 'Répond en local (Ollama) sur Telegram, dans « Demander » et dans le labo : la prochaine sortie, le calendrier des vidéos et des posts, textes et légendes de posts. Il ne publie rien : la publication reste dans Creator Studio.',
     with: ['referenceur'],
   },
   {
     id: 'analyste', name: 'Analyste', role: 'Analyse business', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'rondes', color: '#111827' }, shirt: { color: '#1e3a8a', motif: 'rayures', motifColor: '#93c5fd' }, shoes: '#f4f6fb' },
-    llm: 'claude-sonnet', internet: false,
+    llm: 'local', internet: false,
     mission: 'Analyse tout le business de la chaîne : audience, ce que rapporte chaque vidéo (AdSense, sponsos, affiliation, produits), marques et contrats (ce qu’ils rapportent, ce qui reste à encaisser). Te dit ce qui marche, ce qui rapporte, et où mettre ton temps. Le calendrier des sorties (prochaine vidéo, ce qui sort quand), c’est le Diffuseur.',
     grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'stats, revenus par vidéo, sponsos, marques, produits' }],
     reply: { context: [
@@ -622,7 +622,7 @@ export const AGENTS: AgentDef[] = [
       { label: 'Trafic de tous tes sites (Aynalytics, 30 derniers jours : visites, sites, pages, sources, pays, engagement)', url: 'aynalytics:' },
     ], relay: ['developpeur', 'comptable'] },
     running: 'demande',
-    today: 'Répond sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio), trafic des sites (Aynalytics, dès que ses jetons sont réglés).',
+    today: 'Répond en local (Ollama) sur Telegram et dans « Demander » : audience, revenus par vidéo, sponsos, marques et produits (Creator Studio), trafic des sites (Aynalytics, dès que ses jetons sont réglés).',
     with: ['comptable', 'contrats', 'referenceur'],
   },
   {

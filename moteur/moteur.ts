@@ -1363,7 +1363,7 @@ if (telegram && process.env.MAILS_ALERTES !== 'off') startMailWatch({
   cache: CACHE,
   notify: (text) => telegram.notify(text, 'secretaire'),
   triage: async (list) => {
-    // avec le modèle de la Secrétaire (Claude depuis le 22/12 : l'IA locale peinait)
+    // avec le modèle de la Secrétaire (en local depuis le 26/12 ; sur Claude du 22 au 26/12)
     const sec = AGENTS.find((a) => a.id === 'secretaire')!;
     const ask = {
       system: `Tu es la Secrétaire d'AyLabs (chaîne YouTube domotique d'Aymeric). Parmi ces mails qui attendent sa réponse, garde seulement ceux qui comptent vraiment : une marque ou un partenaire en discussion, un paiement, une facture, une date ou un délai, une vraie personne qui attend une réponse. Écarte les promos, newsletters, invitations automatiques à des programmes et prospections de masse. Réponds uniquement par les id gardés, un par ligne (rien si aucun).`,
