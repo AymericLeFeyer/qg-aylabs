@@ -56,7 +56,7 @@ import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripS
 import { startRelance } from './relance.ts';
 import { jsonOnly } from './ollama.ts';
 import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, triPrompt } from './nuit.ts';
-import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeMcpArgs, majMessage, claudeMcpFile, localRunsBrief, readRuns, startRonde, thinkLocal } from './maison.ts';
+import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeMcpArgs, majMessage, claudeMcpFile, fallbackMessage, localRunsBrief, onLocalFallback, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { captureLinks } from './captures.ts';
@@ -993,6 +993,8 @@ async function veilleAlert(text: string) {
 if (telegram && process.env.VEILLE !== 'off') startVeille((text) => veilleAlert(text), (msg) => console.log(`${new Date().toISOString()} ${msg}`), 10 * 60_000,
   { compta: { state: path.join(CACHE, 'compta-acces.txt'), notify: (t) => telegram.notify(t, 'comptable') } });
 // la ronde du Domoticien (en local, sans IA : un modèle Jinja lu par ha-mcp) : hors ligne et batteries faibles, toutes les 30 min
+// un agent local dont le modèle manque dans Ollama répond sur « maison » : le Sysadmin le dit dans le sujet Tech (6 h entre deux)
+if (telegram) onLocalFallback((id, missing) => telegram.notify(fallbackMessage(NAMES.get(id) ?? AGENTS.find((a) => a.id === id)?.name ?? id, missing), 'mecano'));
 if (telegram && process.env.RICK_RONDE !== 'off') startRonde({ cache: CACHE, notify: (t) => telegram.notify(t, RICK), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 // la relance de lecture du Bibliothécaire (Books) : chaque soir à RELANCE_LECTURE (20:30 par défaut, « off » pour la couper),
 // sans IA, un mot dans Loisirs pour chaque livre en cours qui dort (moteur/lecture.ts)

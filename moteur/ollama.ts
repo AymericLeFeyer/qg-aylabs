@@ -206,13 +206,31 @@ export function withModel(model: string): { model: string; keep_alive?: string }
   return /^maison(:latest)?$/.test(model) ? { model } : { model, keep_alive: '30m' };
 }
 
-/** Ollama répond-il, et le modèle est-il là ? (pour un message clair plutôt qu'une erreur obscure) */
-export async function localReady(model = localModel(), f: Fetch = fetch): Promise<string | null> {
+const MAISON = 'maison';
+const OLLAMA_DOWN = 'Ollama ne répond pas sur le Mac (Mac admin → services)';
+const absent = (model: string) => `le modèle ${model} n’est pas installé dans Ollama (Mac admin → Modèles)`;
+/** Les modèles installés dans Ollama, null s'il ne répond pas. */
+async function installed(f: Fetch): Promise<string[] | null> {
   try {
     const r = await f(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(5_000) });
-    const names = ((await r.json()) as { models?: { name: string }[] }).models?.map((m) => m.name) ?? [];
-    return names.some((n) => n === model || n === `${model}:latest`) ? null : `le modèle ${model} n’est pas installé dans Ollama (Mac admin → Modèles)`;
-  } catch {
-    return 'Ollama ne répond pas sur le Mac (Mac admin → services)';
-  }
+    return ((await r.json()) as { models?: { name: string }[] }).models?.map((m) => m.name) ?? [];
+  } catch { return null; }
+}
+const has = (names: string[], model: string) => names.some((n) => n === model || n === `${model}:latest`);
+
+/** Ollama répond-il, et le modèle est-il là ? (pour un message clair plutôt qu'une erreur obscure) */
+export async function localReady(model = localModel(), f: Fetch = fetch): Promise<string | null> {
+  const names = await installed(f);
+  return !names ? OLLAMA_DOWN : has(names, model) ? null : absent(model);
+}
+
+/** Le modèle à appeler : celui demandé, ou « maison » s'il manque dans Ollama (`fallback` = le modèle manquant, à signaler).
+ *  Le 24/12, un modèle fixé (qwen3:14b, désinstallé) a fait échouer toute l'équipe locale alors que « maison » était là.
+ *  Une erreur claire si Ollama ne répond pas, ou si « maison » manque aussi (mode libre de Mac admin). */
+export async function pickLocalModel(wanted = localModel(), f: Fetch = fetch): Promise<{ model: string; fallback?: string }> {
+  const names = await installed(f);
+  if (!names) throw new Error(OLLAMA_DOWN);
+  if (has(names, wanted)) return { model: wanted };
+  if (!/^maison(:latest)?$/.test(wanted) && has(names, MAISON)) return { model: MAISON, fallback: wanted };
+  throw new Error(absent(wanted));
 }

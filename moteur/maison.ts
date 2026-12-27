@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { connectMcp, type McpClient } from './mcp-http.ts';
-import { localAgent, localModel, localReady, pickTools, type LocalCall } from './ollama.ts';
+import { localAgent, localModel, pickLocalModel, pickTools, type LocalCall } from './ollama.ts';
 
 export const RICK = 'domoticien';
 
@@ -41,7 +41,7 @@ export async function openMcp(server: string): Promise<McpClient> {
 let file: Promise<unknown> = Promise.resolve();
 const unParUn = <T,>(f: () => Promise<T>): Promise<T> => { const p = file.then(f, f); file = p.catch(() => {}); return p; };
 
-export function thinkLocal(o: { agent: string; system: string; prompt: string; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> }; readOnly?: boolean; maxSteps?: number; timeoutMs?: number; schema?: Record<string, unknown> }): Promise<{ text: string; cost: number; writes: number }> {
+export function thinkLocal(o: { agent: string; system: string; prompt: string; mcp?: { server: string; tools?: string[]; params?: Record<string, string[]> }; readOnly?: boolean; maxSteps?: number; timeoutMs?: number; schema?: Record<string, unknown>; model?: string; fetch?: typeof fetch }): Promise<{ text: string; cost: number; writes: number }> {
   return unParUn(() => thinkLocalNow(o));
 }
 
@@ -50,15 +50,15 @@ async function thinkLocalNow(o: Parameters<typeof thinkLocal>[0]): Promise<{ tex
   let writes = 0, calls = 0, failed = 0;
   const run = (r: Partial<LocalRun>) => logRun({ at: new Date(start).toISOString(), agent: o.agent, ms: Date.now() - start, ok: false, calls, failed, writes, chars: 0, ...r });
   try {
-    const missing = await localReady();
-    if (missing) throw new Error(missing);
+    const { model, fallback } = await pickLocalModel(o.model ?? localModel(), o.fetch);
+    if (fallback) warnFallback(o.agent, fallback);
     const mcp = o.mcp ? await openMcp(o.mcp.server) : null;
     try {
       const r = await localAgent({
-        system: o.system, prompt: o.prompt, mcp, allow: o.mcp?.tools, params: o.mcp?.params, readOnly: o.readOnly, maxSteps: o.maxSteps, timeoutMs: o.timeoutMs, schema: o.schema,
+        model, fetch: o.fetch, system: o.system, prompt: o.prompt, mcp, allow: o.mcp?.tools, params: o.mcp?.params, readOnly: o.readOnly, maxSteps: o.maxSteps, timeoutMs: o.timeoutMs, schema: o.schema,
         onCall: (c) => { calls++; if (!c.ok) failed++; if (c.write) writes++; journal(o.agent, c); },
       });
-      run({ ok: true, chars: r.text.length });
+      run({ ok: true, chars: r.text.length, ...(fallback ? { fallback } : {}) });
       return { text: r.text, cost: 0, writes };
     } finally { await mcp?.close(); }
   } catch (e) {
@@ -67,8 +67,27 @@ async function thinkLocalNow(o: Parameters<typeof thinkLocal>[0]): Promise<{ tex
   }
 }
 
+// --- Modèle demandé absent d'Ollama : la réponse part sur « maison », et Aymeric est prévenu (Telegram, sujet Tech, par le
+// Sysadmin ; branché par moteur.ts avec `onLocalFallback`), une fois par modèle manquant toutes les 6 h, plus une ligne de log.
+type FallbackSink = (agent: string, missing: string) => unknown;
+let fallbackSink: FallbackSink | null = null;
+/** Qui prévenir quand un agent passe sur « maison » (moteur.ts : Telegram, avec le nom affiché de l'agent et `fallbackMessage`). */
+export function onLocalFallback(fn: FallbackSink | null) { fallbackSink = fn; }
+const warned = new Map<string, number>();
+export const FALLBACK_EVERY = 6 * 3_600_000;
+export const fallbackMessage = (agent: string, missing: string) =>
+  `⚠️ IA locale : le modèle ${missing} n’est pas installé dans Ollama. ${agent} a répondu quand même avec le modèle « maison » du mode IA. À faire : régler OLLAMA_MODEL sur « maison » (ou le retirer) dans le fichier d’environnement du moteur, ou installer ${missing} dans Mac admin → Modèles.`;
+function warnFallback(agent: string, missing: string, now = Date.now()) {
+  console.log(`${new Date(now).toISOString()} IA locale : ${missing} absent d’Ollama, ${agent} passe sur « maison »`);
+  if (now - (warned.get(missing) ?? 0) < FALLBACK_EVERY) return;
+  warned.set(missing, now);
+  try { void Promise.resolve(fallbackSink?.(agent, missing)).catch(() => {}); } catch { /* alerte facultative */ }
+}
+/** Pour les tests : oublie les alertes déjà envoyées. */
+export const resetFallbackWarnings = () => warned.clear();
+
 // --- Comment s'en sort l'IA locale : une ligne par réponse (durée, outils, échec), jamais le contenu. Lu par l'Améliorateur.
-export interface LocalRun { at: string; agent: string; ms: number; ok: boolean; calls: number; failed: number; writes: number; chars: number; error?: string }
+export interface LocalRun { at: string; agent: string; ms: number; ok: boolean; calls: number; failed: number; writes: number; chars: number; error?: string; fallback?: string }
 export const RUNS = path.join(os.homedir(), 'Library/Logs/qg-aylabs-local-runs.jsonl');
 function logRun(r: LocalRun) { if (r.agent === 'essai') return; try { fs.appendFileSync(RUNS, JSON.stringify(r) + '\n'); } catch { /* journal facultatif */ } }
 
@@ -90,11 +109,13 @@ export function localRunsBrief(runs: LocalRun[], names: Map<string, string>, now
     const med = ms.length ? ms[Math.floor(ms.length / 2)]! : 0, max = ms.length ? ms[ms.length - 1]! : 0;
     const calls = rs.reduce((n, r) => n + r.calls, 0), failed = rs.reduce((n, r) => n + r.failed, 0);
     const empty = ok.filter((r) => r.chars < 40).length;
+    const fb = rs.flatMap((r) => (r.fallback ? [r.fallback] : []));
     const errs = [...new Set(ko.map((r) => r.error ?? 'échec'))].slice(-3);
     return `- ${names.get(agent) ?? agent} : ${rs.length} réponse${rs.length > 1 ? 's' : ''}, ${ko.length} échec${ko.length > 1 ? 's' : ''}` +
       (ms.length ? `, durée médiane ${s(med)} (max ${s(max)})` : '') +
       (calls ? `, ${calls} appel${calls > 1 ? 's' : ''} d'outils dont ${failed} en erreur` : '') +
       (empty ? `, ${empty} réponse${empty > 1 ? 's' : ''} presque vide${empty > 1 ? 's' : ''}` : '') +
+      (fb.length ? `, ${fb.length} sur « maison » faute de ${[...new Set(fb)].join(', ')}` : '') +
       (errs.length ? `\n  erreurs : ${errs.join(' | ')}` : '');
   });
   return `IA locale (Ollama, ${localModel()}) sur ${days} jours, une demande à la fois :\n${lines.join('\n')}`;

@@ -338,6 +338,9 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   `OLLAMA_CTX` 16 384 par défaut, la même fenêtre que Mac admin et Ayko (sinon Ollama recharge), `OLLAMA_THINK=off`.
 - **Le `.env` se charge dans `moteur/env.ts`, importé en premier par `moteur.ts`** : les imports d'ESM passent avant le corps du
   fichier ; avant le 24/12, `OLLAMA_MODEL=maison` était ignoré et tout le monde demandait qwen3:14b (désinstallé).
+- **Modèle absent → « maison »** (27/12, `pickLocalModel` de `moteur/ollama.ts`) : si le modèle demandé manque dans Ollama, la
+  réponse part sur « maison » ; le Sysadmin le dit dans le sujet Tech (`onLocalFallback`, une fois par modèle toutes les 6 h),
+  la ligne de `qg-aylabs-local-runs.jsonl` porte `fallback`, et le bilan de l'Améliorateur le compte. « maison » absent aussi : échec clair.
 - **Une demande locale à la fois** (`thinkLocal`, file dans `moteur/maison.ts`) : la réunion du matin en lance plusieurs ; le délai
   de chacune court à partir de son tour. Le QG attend une réponse locale jusqu'à 15 min (`server/asks.ts`).
 - **Agents locaux (21/12)** : le Domoticien, le Stagiaire (`intendant` : tâches, agenda, proches ; ~20 k jetons lus), le Comptable,
