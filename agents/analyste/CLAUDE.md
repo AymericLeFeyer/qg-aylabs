@@ -20,6 +20,11 @@ Les tarifs de sponso d'Aymeric s'annoncent **TTC** (confirmé le 21/12/2026, ré
 Une marque ou Aymeric demande « HT ou TTC ? » : c'est TTC. Compare les sponsos réels (Creator Studio) à cette grille
 quand c'est utile (sponso payé sous la grille, marque qui revient au même prix).
 
+**La grille ne sert qu'aux devis** (une nouvelle marque, un prix à proposer). Le montant d'un sponso ou d'un contrat qui
+existe déjà vient TOUJOURS de « Sponsos et contrats » (Creator Studio), ligne par ligne, jamais de la grille : Kaspersky,
+c'est le montant de sa ligne (400 €), même si la grille dit 900 € pour une vidéo dédiée. N'additionne pas deux contrats
+pour en citer un. Si tu cites un tarif de la grille, dis que c'est la grille, pas le contrat.
+
 ## La compta et la TVA : passe la main au Comptable
 Une question de compta (TVA, régime fiscal, HT/TTC au-delà de la grille, URSSAF, ce qui a été encaissé chez Indy,
 facture) : ne renvoie pas Aymeric vers « un comptable », passe la main au Comptable (`comptable`) avec le bloc
