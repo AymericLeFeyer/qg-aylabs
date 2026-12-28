@@ -60,7 +60,7 @@ import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeM
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { captureLinks } from './captures.ts';
-import { DONE, DONE_WORD, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, stuckCommit, stuckNote, stuckTasks, tasksBrief, tasksForRepo, type ProjetItem, type ProjetProject, type Report } from './projets.ts';
+import { DONE, DONE_WORD, MAX_TACHES, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, backlogLine, byStory, planBacklog, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, stuckCommit, stuckNote, stuckTasks, tasksBrief, tasksForRepo, type ProjetItem, type ProjetProject, type Report } from './projets.ts';
 
 const QG_URL = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
 const TOKEN = process.env.MOTEUR_TOKEN || '';
@@ -1224,6 +1224,11 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
     if (f) { backlog.tasks = [f.task]; reopened = f.how; }
   }
   if (backlog && !backlog.tasks.length) throw new Error(`aucune tâche prête dans Projets pour ${story ? `la story « ${story.title} »` : backlog.project.name}`);
+  // tout le projet : story après story, les tâches sans story à la fin ; au-delà de MAX_TACHES, le reste attend le prochain
+  // dépilage et le compte rendu le dit (« 23 annoncées, 21 traitées », ce qui n'a pas été pris)
+  const announced = backlog ? [...delivered.map((d) => d.task), ...backlog.tasks] : [];
+  let cut: ProjetItem[] = [];
+  if (backlog) ({ given: backlog.tasks, cut } = planBacklog(backlog.tasks, backlog.stories));
   // main pris tout de suite s'il est libre ; vérifié s'il ne l'a pas été plus haut (libéré entre-temps)
   const held = mains.tryTake(repo);
   if (held && !free) await precheck(path.join(GIT, repo)).catch((e: Error) => { mains.release(repo); throw e; });
@@ -1245,7 +1250,8 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
       if (settled.length) await step('chef-projet', `passe « ${DONE_WORD} » ${settled.length > 1 ? `${settled.length} tâches déjà livrées` : 'une tâche déjà livrée'} (${settled.join(' · ')})`);
       const notStarted = await startTasks(backlog.tasks.map((t) => t.id), String(name), String(text));
       if (notStarted.length) await step('chef-projet', `Projets injoignable : ${notStarted.length} tâche(s) pas passée(s) en cours`);
-      await step('chef-projet', `donne au Tech lead ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}`} (en cours)`);
+      const per = byStory(backlog.tasks, backlog.stories);
+      await step('chef-projet', `donne au Tech lead ${backlog.tasks.length > 1 ? `les ${backlog.tasks.length} tâches` : 'la tâche'} ${backlog.story ? `de la story « ${backlog.story.title} »` : `prêtes de ${backlog.project.name}${per.includes(' · ') ? ` (${per})` : ''}`} (en cours)${cut.length ? ` ; ${cut.length} pour le prochain dépilage (plus de ${MAX_TACHES})` : ''}`);
     }
     // sur main (dépôt libre) ou dans une copie fusionnée ensuite ; main relâché dès la fin de son ship (avant les suites)
     handed = true;
@@ -1275,6 +1281,7 @@ ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(S
       const shippedLine = out.commits.length ? `Commits : ${out.commits.map((c) => c.split(' ')[0]).join(', ')} · ${out.shipped === 'ok' ? 'mis en ligne (pipeline verte, Dockhand)' : out.shipped === 'ko' ? 'mise en ligne ratée' : 'pas mis en ligne'}.` : '';
       const { done: ticked, check, asked, left, failed } = await settleTasks(report, backlog.tasks.map((t) => t.id), String(name), shippedLine, new Map(backlog.tasks.map((t) => [t.id, t.status])));
       out.text = stripReport(out.text);
+      if (announced.length > 1 || cut.length) out.text += `\n\n${backlogLine(announced, ticked.length + check.length + asked.length + settled.length, cut, backlog.stories)}`;
       if (ticked.length) out.text += doneLine(ticked);
       // « ses questions t’y attendent » seulement quand le commentaire posé pose vraiment une question (hasQuestion)
       if (asked.length) out.text += `\n\nÀ vérifier dans Projets (ses questions t’y attendent) : ${asked.join(' · ')}.`;

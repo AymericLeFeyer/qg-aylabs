@@ -94,3 +94,38 @@ test('Lancer : une tâche citée par son id est prise même « en cours », jama
   assert.equal(got.story, null);
   assert.deepEqual(got.named.map((i) => i.id), ['04facd15-dc5e-4d74-bee9-08f56d152a6f']);
 });
+
+test('Dépiler un projet : toutes ses stories, même si la consigne relayée en cite une, et le compte rendu dit ce qui est pris (23/12)', async () => {
+  const { pickBacklog, scopeOf, namedStory, planBacklog, backlogLine, tasksBrief } = await import('../moteur/projets.ts');
+  const t = (id: string, title: string, parentId: string | null, status: ProjetItem['status'] = 'a_faire', kind: ProjetItem['kind'] = 'tache'): ProjetItem =>
+    ({ id, projectId: 'qg', parentId, kind, title, description: '', status, dueDate: null });
+  const projets = [{ id: 'qg', name: 'QG AyLabs', folder: '~/Git/qg-aylabs', archived: false }];
+  const items = [t('sa', 'Suggestions d’amélioration', null, 'a_faire', 'story'), t('sn', 'Depuis News', null, 'a_faire', 'story'),
+    ...Array.from({ length: 19 }, (_, i) => t(`a${i}`, `Amélioration ${i}`, 'sa')),
+    ...Array.from({ length: 4 }, (_, i) => t(`n${i}`, `News ${i}`, 'sn')), t('libre', 'Sans story', null)];
+  const qg = scopeOf(projets[0]!, items);
+  // le 23/12 : la consigne de la Cheffe de projet citait la première story, la demande d'Aymeric voulait tout
+  const relaye = 'Dépile la story « Suggestions d’amélioration » puis le reste.\n\nLa demande d’origine d’Aymeric : « Dans le projet « QG AyLabs », dépile toutes les tâches « à faire » (23). »';
+  const got = pickBacklog(relaye, qg, items, projets);
+  assert.equal(got.story, null);
+  assert.equal(got.named.length, 0); // tout le projet : all.tasks
+  assert.equal(got.all?.tasks.length, 24);
+  assert.equal(namedStory('dépile toutes les stories du projet « QG AyLabs »', qg.stories), null);
+  // deux stories citées : les deux, story après story
+  const both = pickBacklog('fais les stories « Depuis News » et « Suggestions d’amélioration »', qg, items, projets);
+  assert.equal(both.story, null);
+  assert.equal(both.named.length, 23);
+  // une seule story voulue reste une seule story
+  assert.equal(pickBacklog('dépile toutes les tâches de la story « Depuis News »', qg, items, projets).story?.id, 'sn');
+  assert.equal(pickBacklog('Dans le projet « QG AyLabs », story « Depuis News » : dépile-la', qg, items, projets).story?.id, 'sn');
+  // story après story, sans story à la fin, coupé à 40 avec le reste dit
+  const shuffled = [...qg.tasks].reverse();
+  const plan = planBacklog(shuffled, qg.stories, 20);
+  assert.deepEqual(plan.given.map((x) => x.parentId).slice(0, 19), Array(19).fill('sa'));
+  assert.deepEqual(plan.cut.map((x) => x.id).at(-1), 'libre');
+  assert.equal(plan.given.length + plan.cut.length, 24);
+  const line = backlogLine(qg.tasks, 21, plan.cut, qg.stories);
+  assert.match(line, /^24 annoncées \(Suggestions d’amélioration 19 · Depuis News 4 · sans story 1\), 21 traitées\./);
+  assert.match(line, /Pas prises cette fois .* : News \d · .*Sans story\./);
+  assert.match(tasksBrief({ ...qg, story: null }), /chantier du projet « QG AyLabs » \(Suggestions d’amélioration 19 · Depuis News 4 · sans story 1\)/);
+});

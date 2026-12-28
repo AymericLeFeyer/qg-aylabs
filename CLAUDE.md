@@ -165,6 +165,7 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
 ## La Cheffe de projet (appli Projets) et « dépile les tâches »
 - `chef-projet` (business, Sonnet) répond avec le contexte spécial `projets:` (projets + stories + tâches ouvertes de https://projects.lefeyer.fr, `PROJETS_URL`) et les actions `projets` (`moteur/projets.ts` : bloc ```projets``` add / update, validé, jamais de suppression ; une tâche datée part dans Todo, c'est l'appli Projets qui s'en charge).
 - Dépiler : une demande au Développeur qui parle de tâches (`WANTS_TASKS`) reçoit les tâches ouvertes du projet du dépôt (projet dont `folder` = `~/Git/<repo>`). Il termine par `TACHES_FAITES: <id>, …` ; s'il y a eu un commit, le moteur passe ces tâches « fait » dans Projets (étapes « Cheffe de projet » dans le labo et le journal).
+- Tout le projet (28/12, `wantsAll`, `planBacklog`, `backlogLine` de `moteur/projets.ts`) : « toutes les stories / toutes les tâches / tout le projet » l'emporte sur une story citée à côté (le 23/12, la consigne relayée de la Cheffe de projet en citait une : 19 tâches sur 23) ; deux stories citées = les deux. Story après story, sans story à la fin, 40 au plus (`MAX_TACHES`) ; le compte rendu dit « N annoncées (par story), M traitées » et ce qui n'a pas été pris.
 - Bureau : salle business, à côté du Comptable et de l'Analyste.
 
 ## Agenda et planning (Stagiaire seul)

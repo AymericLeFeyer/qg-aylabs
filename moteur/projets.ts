@@ -219,7 +219,29 @@ export function byQuotedProject<T extends { name: string }>(text: string, projet
   return null;
 }
 
+/** « Toutes les stories », « tout le projet », « toutes les tâches à faire de QG AyLabs » : tout le projet, même si une story
+ *  est citée à côté. Le 23/12, la consigne de la Cheffe de projet citait « Suggestions d’amélioration » et la demande
+ *  d'Aymeric (« toutes les tâches à faire ») ne recevait que cette story : 19 tâches sur 23, sans un mot des 4 autres.
+ *  « Toutes les tâches de la story X » reste la story X. */
+export const wantsAll = (text: string) =>
+  /\btoute?s?\s+(?:les|ses)\s+stor(?:y|ies|ys)\b|\btout\s+le\s+(?:projet|backlog)\b/i.test(text)
+  || /\btoutes\s+(?:les|ses)\s+t[âa]ches\b(?![^.;:\n]{0,40}\bstory\b)/i.test(text);
+
+/** Les stories citées par leur titre entre guillemets, sans doublon, dans l'ordre de la demande. */
+export function quotedStories<T extends { title: string }>(text: string, stories: T[]): T[] {
+  const out: T[] = [];
+  for (const m of text.matchAll(/[«“"]\s*([^«»“”"]{2,120}?)\s*[»”"]/g)) {
+    const quoted = stems(m[1]!).join(' ');
+    const hit = quoted ? stories.find((s) => stems(s.title).join(' ') === quoted) : undefined;
+    if (hit && !out.includes(hit)) out.push(hit);
+  }
+  return out;
+}
+
 export function namedStory<T extends { title: string }>(text: string, stories: T[]): T | null {
+  if (wantsAll(text)) return null;
+  // deux stories citées : ce n'est pas l'une d'elles (`pickBacklog` les prend toutes les deux)
+  if (quotedStories(text, stories).length > 1) return null;
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
   for (const m of text.matchAll(/[«“"]\s*([^«»“”"]{2,120}?)\s*[»”"]/g)) {
     const quoted = stems(m[1]!);
@@ -301,7 +323,10 @@ export function pickBacklog(text: string, base: Scope | null, items: ProjetItem[
   if (storyId && storyId.projectId !== all?.project.id) all = scope(storyId.projectId) ?? all;
   const named = all ? namedTasks(text, all.named) : [];
   if (named.length) return { all, story: null, named };
-  const story = all ? (all.stories.find((s) => text.includes(s.id)) ?? namedStory(text, all.stories)) : null;
+  // plusieurs stories citées par leur titre (et pas « tout le projet ») : leurs tâches, story après story
+  const several = all && !wantsAll(text) ? quotedStories(text, all.stories) : [];
+  if (all && several.length > 1 && several.some((s) => all!.tasks.some((t) => t.parentId === s.id))) return { all, story: null, named: several.flatMap((s) => all!.tasks.filter((t) => t.parentId === s.id)) };
+  const story = all ? ((wantsAll(text) ? undefined : all.stories.find((s) => text.includes(s.id))) ?? namedStory(text, all.stories)) : null;
   if (story) return { all, story, named: [] };
   const other = pickElsewhere(text, all?.project.id ?? null, items, projets);
   return other ? { all: other, story: null, named: namedTasks(text, other.named) } : { all, story: null, named: [] };
@@ -471,19 +496,42 @@ export function pickRepo(text: string, repos: string[], all: ProjetProject[], it
 }
 
 /** La liste donnée au Développeur (avec les questions déjà posées et les réponses d'Aymeric), et comment rendre compte. */
+/** Au plus tant de tâches par chantier (la consigne du Tech lead les détaille toutes). */
+export const MAX_TACHES = 40;
+const rankIn = (stories: { id: string }[]) => (t: ProjetItem) => { const i = stories.findIndex((s) => s.id === t.parentId); return i < 0 ? stories.length : i; };
+/** Les tâches d'un dépilage rangées story après story (ordre de Projets, sans story à la fin), coupées à `max` : `cut` =
+ *  celles qui attendent le prochain dépilage, dites dans le compte rendu (jamais oubliées en silence). */
+export function planBacklog(tasks: ProjetItem[], stories: { id: string }[], max = MAX_TACHES): { given: ProjetItem[]; cut: ProjetItem[] } {
+  const rank = rankIn(stories);
+  const sorted = [...tasks].sort((a, b) => rank(a) - rank(b));
+  return { given: sorted.slice(0, max), cut: sorted.slice(max) };
+}
+/** « Suggestions d’amélioration 19 · Depuis News 4 · sans story 1 » : les tâches par story, dans l'ordre de Projets. */
+export function byStory(tasks: ProjetItem[], stories: { id: string; title: string }[]): string {
+  const count = new Map<string | null, number>();
+  for (const t of tasks) { const k = stories.some((s) => s.id === t.parentId) ? t.parentId : null; count.set(k, (count.get(k) ?? 0) + 1); }
+  return [...stories.filter((s) => count.has(s.id)).map((s) => `${s.title} ${count.get(s.id)}`), ...(count.has(null) ? [`sans story ${count.get(null)}`] : [])].join(' · ');
+}
+/** La ligne du compte rendu d'un dépilage : « 23 annoncées, 21 traitées », puis ce qui n'a pas été pris et pourquoi. */
+export function backlogLine(announced: ProjetItem[], handled: number, cut: ProjetItem[], stories: { id: string; title: string }[]): string {
+  const per = byStory(announced, stories);
+  const head = `${announced.length} annoncée${announced.length > 1 ? 's' : ''}${per.includes(' · ') ? ` (${per})` : ''}, ${handled} traitée${handled > 1 ? 's' : ''}.`;
+  return cut.length ? `${head} Pas prises cette fois (plus de ${MAX_TACHES} par chantier, elles restent « à faire » pour le prochain dépilage) : ${cut.map((t) => t.title).join(' · ')}.` : head;
+}
+
 export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; stories: ProjetItem[]; story?: ProjetItem | null }): string {
   const story = (id: string | null) => p.stories.find((s) => s.id === id)?.title;
   // story après story (dans l'ordre de Projets), les tâches sans story à la fin
-  const rank = (t: ProjetItem) => { const i = p.stories.findIndex((s) => s.id === t.parentId); return i < 0 ? p.stories.length : i; };
+  const rank = rankIn(p.stories);
   const tasks = p.story ? p.tasks : [...p.tasks].sort((a, b) => rank(a) - rank(b));
-  const lines = tasks.slice(0, 40).map((t) => {
+  const lines = tasks.slice(0, MAX_TACHES).map((t) => {
     const thread = (t.comments ?? []).map((c) => `  > ${c.author} : ${c.text.replace(/\s+/g, ' ').slice(0, 800)}`).join('\n');
     return `- [${t.id}] ${t.title}${story(t.parentId) ? ` (story « ${story(t.parentId)} »)` : ''}${t.description ? `\n  ${t.description.replace(/\s+/g, ' ').slice(0, 800)}` : ''}${thread ? `\n  Échanges précédents (tiens compte des réponses d'Aymeric) :\n${thread}` : ''}`;
   });
   return `Les tâches prêtes du projet « ${p.project.name} » dans l'appli Projets :
 ${lines.join('\n') || '(aucune)'}
 
-${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : `C'est le chantier du projet « ${p.project.name} » : toutes ses stories ouvertes, story après story, une tâche à la fois, avec un commit par tâche (si la demande ne vise qu’un thème, seulement les tâches de ce thème).`}
+${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : `C'est le chantier du projet « ${p.project.name} »${byStory(tasks, p.stories).includes(' · ') ? ` (${byStory(tasks, p.stories)})` : ''} : toutes ses stories ouvertes, story après story, une tâche à la fois, avec un commit par tâche (si la demande ne vise qu’un thème, seulement les tâches de ce thème).`}
 Une tâche qui touche une autre appli que ce dépôt, un accès ou un service extérieur : fais ce qui est possible ici, puis mets-la à vérifier avec tes questions.
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
 Ne t'arrête pas parce que certaines sont déjà faites : signale-les, puis fais les autres.
