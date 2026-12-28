@@ -39,10 +39,14 @@ const call = async <T>(method: string, p: string, body?: unknown): Promise<{ sta
 };
 const errorOf = (d: unknown) => (d && typeof d === 'object' && 'error' in d ? String((d as { error?: unknown }).error ?? '') : '');
 
-/** Le contexte `montage:` : les projets les plus récents, leurs étapes et leur rendu. */
+/** Montage Studio fermé : c'est l'état normal (Aymeric ne l'ouvre que pour monter), jamais un souci à remonter. */
+export const MONTAGE_FERME = 'Montage Studio est fermé. C’est normal : Aymeric ne l’ouvre que quand il monte une vidéo. Ce n’est PAS un souci : n’en parle pas, sauf s’il te demande de lancer une étape ou un export (dis-lui alors de l’ouvrir). L’avancée des vidéos se lit dans le planning de Creator Studio, pas ici.';
+
+/** Le contexte `montage:` : les projets les plus récents, leurs étapes et leur rendu ; fermé, il le dit simplement. */
 export async function montageBrief(max = 5): Promise<string> {
-  const { status, data } = await call<{ id: string; titre?: string; nom?: string }[]>('GET', '/projets');
-  if (status !== 200 || !Array.isArray(data)) throw new Error('Montage Studio ne répond pas (est-il ouvert sur le Mac ?)');
+  const r = await call<{ id: string; titre?: string; nom?: string }[]>('GET', '/projets').catch(() => null);
+  if (!r || r.status !== 200 || !Array.isArray(r.data)) return MONTAGE_FERME;
+  const data = r.data;
   const projets = await Promise.all(data.slice(0, max).map(async (p) => {
     const wf = await call<{ etapes: { id: string; statut: string; action?: string }[] }>('GET', `/projets/${encodeURIComponent(p.id)}/workflow`).catch(() => null);
     const ex = await call<{ principal?: { statut: string; progression?: number }; enCours?: boolean }>('GET', `/projets/${encodeURIComponent(p.id)}/exports`).catch(() => null);

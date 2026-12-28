@@ -96,9 +96,16 @@ export function commitsSince(root: string, since: string, until?: string): strin
 }
 
 // --- Consignes ---
-/** Les membres qu'un chef consulte avant la réunion : son équipe qui sait répondre et tourne (pas le Journaliste, ni ceux de PAS_INTERVIEW). */
+/** Un membre qui ne voit aucune donnée (ni contexte, ni MCP) n'a rien à raconter : interrogé quand même, il invente
+ *  (le 28/12, le Référenceur « attendait le script » d'une vidéo déjà en ligne, le Juriste parlait de RGPD). */
+const voitQuelqueChose = (reply: unknown) => {
+  const r = (reply ?? {}) as { context?: unknown[]; mcp?: unknown };
+  return Boolean(r.mcp) || (Array.isArray(r.context) && r.context.length > 0);
+};
+
+/** Les membres qu'un chef consulte avant la réunion : son équipe qui sait répondre, tourne et voit des données (pas le Journaliste, ni ceux de PAS_INTERVIEW). */
 export const equipeDe = <A extends { id: string; kind?: string; team?: string; reply?: unknown; running?: unknown }>(chef: A, agents: A[]): A[] =>
-  agents.filter((x) => x.id !== chef.id && x.kind !== 'chef' && x.team === chef.team && x.reply && x.running && !PAS_INTERVIEW.has(x.id));
+  agents.filter((x) => x.id !== chef.id && x.kind !== 'chef' && x.team === chef.team && x.reply && x.running && voitQuelqueChose(x.reply) && !PAS_INTERVIEW.has(x.id));
 
 /** Ce qu'un membre apporte de plus au tour d'équipe du matin (repris dans News et le daily en vidéo). */
 export const CONSIGNE_TOUR: Record<string, string> = {

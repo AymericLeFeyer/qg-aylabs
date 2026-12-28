@@ -84,3 +84,17 @@ test('tour d’équipe : le Coach donne des conseils pour la journée, pas des c
   const { PODCAST_SYSTEM } = await import('../moteur/podcast.ts');
   assert.match(PODCAST_SYSTEM, /jamais une liste de chiffres comme le nombre de pas/);
 });
+
+test('tour d’équipe : un membre sans aucune donnée n’est pas interrogé (il inventerait), le planning montre les vidéos programmées', async () => {
+  const { AGENTS } = await import('../shared/team.ts');
+  const video = equipeDe(AGENTS.find((a) => a.id === 'chef-video')!, AGENTS).map((a) => a.id);
+  assert.ok(!video.includes('referenceur') && !video.includes('redacteur'));
+  const chef = AGENTS.find((a) => a.id === 'chef-video')!;
+  const planning = chef.reply!.context.find((c) => /Planning des vidéos/.test(c.label))!;
+  const demain = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  const out = (planning as any).pick([
+    { title: 'Ayko #2', status: 'done', plannedDate: demain, videoExternalId: 'x', stepIds: ['ecriture'], steps: [{ stepId: 'ecriture' }] },
+    { title: 'Vieille vidéo', status: 'done', plannedDate: '2020-01-01' },
+  ]);
+  assert.deepEqual(out.map((p: any) => [p.titre, p.programmee]), [['Ayko #2', true]]);
+});

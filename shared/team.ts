@@ -6,15 +6,17 @@ const REMOTION = '-Users-aymeric-Git-aylabs-remotion';
 
 /** Le planning des vidéos (productions pas encore sorties de Creator Studio), sans les scripts. */
 const PLANNING = {
-  label: 'Planning des vidéos pas encore sorties (productions Creator Studio : idea = idée, in_progress = en cours ; prevue = date de sortie prévue)',
+  label: 'Planning des vidéos pas encore sorties (productions Creator Studio : idea = idée, in_progress = en cours, done = prête ; prevue = date de sortie prévue ; programmee = déjà mise en ligne sur YouTube, elle sortira toute seule à sa date : rien à faire ni à attendre ; etapes = ce qui est coché dans la fiche, la seule source de vérité sur l’avancée)',
   url: 'https://aylabs-creator-studio.lefeyer.fr/api/productions',
-  pick: (d: any) => (Array.isArray(d) ? d : d.items).filter((p: any) => p.status !== 'done')
+  // une vidéo « done » dont la sortie est à venir est programmée (le 28/12, Ayko #2, prête pour le 02/01, avait disparu
+  // du planning et le Chef vidéo croyait son script encore attendu)
+  pick: (d: any) => (Array.isArray(d) ? d : d.items).filter((p: any) => p.status !== 'done' || String(p.plannedDate ?? '') >= new Date().toISOString().slice(0, 10))
     .sort((a: any, b: any) => (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) || String(a.plannedDate ?? '9').localeCompare(String(b.plannedDate ?? '9')))
     .map((p: any) => {
       const fait = new Set((p.steps ?? []).map((s: any) => s.stepId));
       const nommees = (p.stepIds ?? []).filter((s: string) => !/^[0-9a-f-]{36}$/.test(s));
       return {
-        titre: p.title, statut: p.status, prevue: p.plannedDate, commencee: p.startDate, chaine: p.channelName, format: p.format,
+        titre: p.title, statut: p.status, prevue: p.plannedDate, programmee: p.status === 'done' && p.videoExternalId ? true : undefined, commencee: p.startDate, chaine: p.channelName, format: p.format,
         enPause: p.pausedAt ? (p.pausedReason || 'oui') : undefined,
         etapes: (p.stepIds ?? []).length ? `${fait.size}/${p.stepIds.length} faites${nommees.length ? ` (restent : ${nommees.filter((s: string) => !fait.has(s)).join(', ') || 'aucune nommée'})` : ''}` : undefined,
         aFaire: (p.todos ?? []).filter((t: any) => !t.checked).map((t: any) => t.label).slice(0, 8),
@@ -207,7 +209,8 @@ export const AGENTS: AgentDef[] = [
     // moteur/montage.ts : il transmet une consigne à un agent de Montage Studio, lance une étape ou le rendu (file d'attente si occupé)
     reply: { context: [
       { label: 'Où en est son équipe maintenant (bulles de Montage Studio, sessions Claude Code, dernier échange de chacun)', url: 'atelier:' },
-      { label: 'Montage Studio : les projets, leurs étapes, leur rendu et la file d’attente', url: 'montage:' },
+      { label: 'Montage Studio (ouvert seulement quand Aymeric monte) : les projets, leurs étapes, leur rendu et la file d’attente', url: 'montage:' },
+      PLANNING,
     ], actions: 'montage' },
     grants: [
       { tool: 'remotion', access: 'lecture', via: 'fichiers', note: 'l’état des montages dans Montage Studio' },
@@ -601,23 +604,24 @@ export const AGENTS: AgentDef[] = [
     mission: 'Analyse tout le business de la chaîne : audience, ce que rapporte chaque vidéo (AdSense, sponsos, affiliation, produits), marques et contrats (ce qu’ils rapportent, ce qui reste à encaisser). Te dit ce qui marche, ce qui rapporte, et où mettre ton temps. Le calendrier des sorties (prochaine vidéo, ce qui sort quand), c’est le Diffuseur.',
     grants: [{ tool: 'creator-studio', access: 'lecture', via: 'api', note: 'stats, revenus par vidéo, sponsos, marques, produits' }],
     reply: { context: [
-      { label: 'Les 30 derniers jours (audience et argent, Creator Studio ; montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={ago:30}&to={today}&granularity=week',
-        pick: (d: any) => ({
+      // tout en euros, comme pour le Comptable : en local, il lisait mal les centimes (le 28/12, Kaspersky annoncé à 900 € au daily au lieu de 400 €)
+      { label: 'Les 30 derniers jours (audience et argent, Creator Studio ; montants en euros)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={ago:30}&to={today}&granularity=week',
+        pick: (d: any) => euros({
           totaux: d.totals, periodePrecedente: d.previousTotals, parChaine: d.byChannel, parSemaine: d.series,
           videos: [...(d.videoPerformance ?? [])].sort((a: any, b: any) => (b.periodViews ?? 0) - (a.periodViews ?? 0)).slice(0, 30)
-            .map((v: any) => ({ titre: v.title, chaine: v.channelName, sortie: v.date, vues: v.views, vuesPeriode: v.periodViews, heures: v.periodWatchHours, abonnes: v.periodSubscribersGained, likes: v.likes, commentaires: v.comments, adsense: v.adsenseCents, cash: v.manualCashCents, nature: v.inKindCents, depenses: v.expenseCents })),
+            .map((v: any) => ({ titre: v.title, chaine: v.channelName, sortie: v.date, vues: v.views, vuesPeriode: v.periodViews, heures: v.periodWatchHours, abonnes: v.periodSubscribersGained, likes: v.likes, commentaires: v.comments, adsenseCents: v.adsenseCents, cashCents: v.manualCashCents, natureCents: v.inKindCents, depensesCents: v.expenseCents })),
         }) },
-      { label: 'Depuis janvier, mois par mois, et ce que rapporte chaque vidéo (montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={yearStart}&to={today}&granularity=month',
-        pick: (d: any) => ({
+      { label: 'Depuis janvier, mois par mois, et ce que rapporte chaque vidéo (montants en euros)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/analytics?from={yearStart}&to={today}&granularity=month',
+        pick: (d: any) => euros({
           totaux: d.totals, anneePrecedente: d.previousTotals, parMois: d.series, parCategorie: d.byCategory, depensesParCategorie: d.byExpenseCategory,
           videos: [...(d.catalogPerformance ?? [])]
-            .map((v: any) => ({ titre: v.title, sortie: v.date, vues: v.views, heures: v.watchHours, abonnes: v.subscribersGained, adsense: v.adsenseCents, cash: v.manualCashCents, nature: v.inKindCents, depenses: v.expenseCents }))
-            .sort((a: any, b: any) => (b.adsense + b.cash + b.nature) - (a.adsense + a.cash + a.nature) || b.vues - a.vues).slice(0, 60),
+            .map((v: any) => ({ titre: v.title, sortie: v.date, vues: v.views, heures: v.watchHours, abonnes: v.subscribersGained, adsenseCents: v.adsenseCents, cashCents: v.manualCashCents, natureCents: v.inKindCents, depensesCents: v.expenseCents }))
+            .sort((a: any, b: any) => (b.adsenseCents + b.cashCents + b.natureCents) - (a.adsenseCents + a.cashCents + a.natureCents) || b.vues - a.vues).slice(0, 60),
         }) },
-      { label: 'Sponsos et contrats (montants en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/sponsorships',
-        pick: (d: any) => d.map((s: any) => ({ sponso: s.label, marque: s.brandName, montant: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt, video: s.videoTitle ?? s.productionTitle, produits: s.productsCount, valeurProduits: s.productsValueCents, exigences: s.requirements ? String(s.requirements).slice(0, 300) : null })) },
-      { label: 'Produits reçus des marques (valeur en centimes)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
-        pick: (d: any) => d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeur: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) })) },
+      { label: 'Sponsos et contrats, un par ligne (montant en euros, celui du contrat : ne les additionne pas)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/sponsorships',
+        pick: (d: any) => euros(d.map((s: any) => ({ sponso: s.label, marque: s.brandName, montantCents: s.amountCents, statut: s.status, echeance: s.deadline, paye: s.paidAt, video: s.videoTitle ?? s.productionTitle, produits: s.productsCount, valeurProduitsCents: s.productsValueCents, exigences: s.requirements ? String(s.requirements).slice(0, 300) : null }))) },
+      { label: 'Produits reçus des marques (valeur en euros)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/products',
+        pick: (d: any) => euros(d.map((p: any) => ({ produit: p.name, marque: p.brandName, valeurCents: p.valueCents, statut: p.status, recuLe: p.receivedAt, echeance: p.deadline, video: p.videoTitle ?? (p.productionTitle ? `${p.productionTitle} (${p.productionStatus})` : null) }))) },
       // moteur/aynalytics.ts : tous les sites suivis, en lecture seule (éteint tant que les jetons manquent sur le Mac)
       { label: 'Trafic de tous tes sites (Aynalytics, 30 derniers jours : visites, sites, pages, sources, pays, engagement)', url: 'aynalytics:' },
     ], relay: ['developpeur', 'comptable'] },
