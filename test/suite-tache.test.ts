@@ -129,3 +129,22 @@ test('Dépiler un projet : toutes ses stories, même si la consigne relayée en 
   assert.match(line, /Pas prises cette fois .* : News \d · .*Sans story\./);
   assert.match(tasksBrief({ ...qg, story: null }), /chantier du projet « QG AyLabs » \(Suggestions d’amélioration 19 · Depuis News 4 · sans story 1\)/);
 });
+
+test('Lancer : une tâche en pause citée par son id ne part pas, ni le reste de sa story à sa place (28/12)', async () => {
+  const { pickBacklog, scopeOf, parseProjetActions } = await import('../moteur/projets.ts');
+  const t = (id: string, title: string, parentId: string | null, status: ProjetItem['status'] = 'a_faire', kind: ProjetItem['kind'] = 'tache'): ProjetItem =>
+    ({ id, projectId: 'bonap', parentId, kind, title, description: '', status, dueDate: null });
+  const projets = [{ id: 'bonap', name: 'Bonap', folder: '~/Git/bonap', archived: false }];
+  const items = [t('5b0c1d2e', 'Mobile', null, 'a_faire', 'story'),
+    t('fec5a083-8865-42b5-beeb-6cd7e9b8de0f', 'Améliorer la PWA', '5b0c1d2e', 'en_pause'), t('11112222-3333-4444-5555-666677778888', 'Autre', '5b0c1d2e')];
+  const scope = scopeOf(projets[0]!, items);
+  assert.deepEqual(scope.tasks.map((i) => i.id), ['11112222-3333-4444-5555-666677778888']);
+  assert.ok(!scope.named.some((i) => i.status === 'en_pause'));
+  const got = pickBacklog('Projet Bonap, story « Mobile », tâche fec5a083-8865-42b5-beeb-6cd7e9b8de0f « Améliorer la PWA »', scope, items, projets);
+  assert.deepEqual(got.named, []);
+  assert.equal(got.story, null);
+  assert.deepEqual(got.paused?.map((i) => i.id), ['fec5a083-8865-42b5-beeb-6cd7e9b8de0f']);
+  // la Cheffe de projet peut poser la pause
+  const a = parseProjetActions('ok\n```projets\n{"update": [{"id": "fec5a083-8865-42b5-beeb-6cd7e9b8de0f", "status": "en_pause"}]}\n```', new Set(['bonap']), new Map(items.map((i) => [i.id, i])));
+  assert.equal(a.actions.update[0]?.status, 'en_pause');
+});

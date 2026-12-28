@@ -51,3 +51,19 @@ test('nuit : chaque candidate porte le dossier de son projet', () => {
   const list = candidates([{ id: 'b', name: 'Bonap', folder: '~/Git/bonap', archived: false }, P('m')], [I('x', 'b'), I('y', 'm')], {});
   assert.deepEqual(list.map((c) => c.folder), ['~/Git/bonap', null]);
 });
+
+test('nuit : une tâche en pause n’est jamais candidate, et le départ comme le récap du matin la comptent (28/12)', async () => {
+  const { enPause } = await import('../moteur/nuit.ts');
+  const items = [I('a', 'bonap', { status: 'en_pause', title: 'Vibe Design' }), I('b', 'bonap', { status: 'en_pause', title: 'PWA' }), I('c', 'bonap'), I('d', 'vieux', { status: 'en_pause' })];
+  const projects = [{ ...P('bonap'), name: 'Bonap' }, P('vieux', true)];
+  assert.deepEqual(candidates(projects, items, {}).map((c) => c.id), ['c']);
+  const pauses = enPause(projects, items);
+  assert.deepEqual(pauses, [{ title: 'Vibe Design', projectName: 'Bonap' }, { title: 'PWA', projectName: 'Bonap' }]);
+  const t = { id: 'c', project: 'bonap', projectName: 'Bonap', story: null, title: 'T', description: '' };
+  assert.match(departMessage([t], 0, 0, 2)!, /2 tâches en pause, non lancées \(repasse-les « à faire » pour reprendre\)/);
+  assert.doesNotMatch(departMessage([t], 0)!, /en pause/);
+  const r = recapMessage([], pauses)!;
+  assert.match(r, /^☀️ Dépilage de la nuit : 2 tâches en pause, non lancées/);
+  assert.match(r, /• Bonap : Vibe Design\n• Bonap : PWA$/);
+  assert.match(recapMessage([], [pauses[0]!])!, /Une tâche en pause, non lancée \(repasse-la « à faire »/);
+});

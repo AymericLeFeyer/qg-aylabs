@@ -8,7 +8,7 @@
 export const PROJETS_URL = (process.env.PROJETS_URL || 'https://projects.lefeyer.fr').replace(/\/$/, '');
 
 export interface ProjetComment { author: string; text: string; at: string }
-export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'a_valider' | 'fait'; dueDate: string | null; comments?: ProjetComment[]; updatedAt?: string }
+export interface ProjetItem { id: string; projectId: string; parentId: string | null; kind: 'tache' | 'story'; title: string; description: string; status: 'a_faire' | 'en_cours' | 'a_verifier' | 'a_valider' | 'fait' | 'en_pause'; dueDate: string | null; comments?: ProjetComment[]; updatedAt?: string }
 export interface ProjetProject { id: string; name: string; folder: string | null; archived: boolean }
 
 /** Un projet créé par le bloc : `ref` sert de projectId à ses tâches et stories du même bloc. */
@@ -39,14 +39,15 @@ Tu peux créer un projet, noter des tâches et des stories dans un projet, et mo
 - kind : "story" pour un gros morceau qui regroupera des tâches ; sinon ne le mets pas (tâche).
 - parentId : la story où ranger la tâche, si une story ouverte du même projet colle clairement. Une story que tu crées dans ce même bloc : donne-lui un "ref" court ("s1") et mets ce ref en parentId de ses tâches. Une tâche qui découle d'une story est TOUJOURS rangée dedans.
 - dueDate : AAAA-MM-JJ, seulement s'il donne un jour (la tâche part alors dans Todo). Une idée « pour plus tard » n'a pas de date.
-- update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "a_verifier" | "a_valider" | "fait", dueDate, null retire la date, parentId).
+- update : son id, et seulement ce qui change (title, description, status "a_faire" | "en_cours" | "a_verifier" | "a_valider" | "fait" | "en_pause", dueDate, null retire la date, parentId).
 - « À vérifier » : une tâche bloquée ou pas assez claire, avec des questions pour Aymeric : pose-les dans "comments" (numérotées, précises) avec "status": "a_verifier". Il répond dans la tâche et la repasse « à faire ».
+- « En pause » : quand Aymeric dit « annule », « mets en pause », « pas pour le moment », « plus tard » sur une tâche (ou un projet) qui existe, passe chaque tâche visée en "status": "en_pause", avec un commentaire court qui dit pourquoi (ses mots, la date). Jamais « à vérifier » (il n'y a pas de question) ni « à faire » pour ça. Une tâche en pause n'est jamais lancée, ni la nuit ni par « Lancer » ; Aymeric la reprend en la repassant « à faire ». Une story suit ses tâches : mets en pause les tâches, pas la story.
 - Une tâche finie par un agent (un commit la fait) passe « fait » directement : Aymeric ne valide plus à la main (23/12). N'annonce jamais « à valider » ; « à vérifier » seulement avec une vraie question pour lui.
 - Une story suit ses tâches toute seule (Projets calcule son statut) : ne change pas son statut à la main si elle a des tâches.
 Ne supprime jamais rien. N'annonce pas toi-même le résultat : le QG confirme sous ta réponse ce que Projets a vraiment accepté.`;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'a_valider', 'fait']);
+const STATUS = new Set(['a_faire', 'en_cours', 'a_verifier', 'a_valider', 'fait', 'en_pause']);
 /** Le statut d'une tâche finie. Aymeric (23/12) : « les tâches terminées, valide-les automatiquement, j'ai pas besoin de valider à la main ».
  *  TACHES_A_VALIDER=on remet l'étape « à valider ». */
 export const DONE: ProjetItem['status'] = process.env.TACHES_A_VALIDER === 'on' ? 'a_valider' : 'fait';
@@ -149,7 +150,7 @@ export const listItems = (q = 'status=open') => projets<ProjetItem[]>('GET', `/a
 export const addTask = (n: { projectId: string; title: string; description?: string; kind?: 'tache' | 'story'; parentId?: string }) => projets<ProjetItem>('POST', '/api/items', n);
 export const commentItem = (id: string, author: string, text: string, status?: ProjetItem['status']) => comment(id, author, text, status);
 
-const STATUS_WORD = { a_faire: 'à faire', en_cours: 'en cours', a_verifier: 'à vérifier', a_valider: 'à valider', fait: 'fait' } as const;
+const STATUS_WORD = { a_faire: 'à faire', en_cours: 'en cours', a_verifier: 'à vérifier', a_valider: 'à valider', fait: 'fait', en_pause: 'en pause' } as const;
 function changeLabel(c: ItemChange): string {
   const parts: string[] = [];
   if (c.status) parts.push(STATUS_WORD[c.status]);
@@ -284,6 +285,7 @@ export async function tasksNamedElsewhere(text: string, projectId: string | null
 }
 
 type Scope = NonNullable<Awaited<ReturnType<typeof tasksForRepo>>>;
+// « en pause » (statut de Projets, 28/12) n'est jamais prête : ni la nuit, ni « Lancer », ni nommée dans une demande
 const ready = (i: ProjetItem) => i.kind === 'tache' && (i.status === 'a_faire' || i.status === 'a_verifier');
 const citable = (i: ProjetItem) => ready(i) || (i.kind === 'tache' && i.status === 'en_cours');
 /** Ce que le Tech lead peut recevoir d'un projet (comme `tasksForRepo`), tiré des éléments ouverts de tous les projets. */
@@ -307,7 +309,7 @@ export function pickElsewhere(text: string, projectId: string | null, items: Pro
  * seules (même si une story est nommée), ici puis ailleurs ; une tâche nommée par son titre entre guillemets, elle seule ;
  * une story citée par son id, puis par son titre, dans ce projet seulement ; enfin une tâche nommée dans un autre projet. `base` = le projet du dépôt (`tasksForRepo`).
  */
-export function pickBacklog(text: string, base: Scope | null, items: ProjetItem[], projets: ProjetProject[]): { all: Scope | null; story: ProjetItem | null; named: ProjetItem[] } {
+export function pickBacklog(text: string, base: Scope | null, items: ProjetItem[], projets: ProjetProject[]): { all: Scope | null; story: ProjetItem | null; named: ProjetItem[]; paused?: ProjetItem[] } {
   let all = base;
   const scope = (projectId: string) => { const p = projets.find((x) => x.id === projectId); return p ? scopeOf(p, items) : null; };
   const quoted = byQuotedProject(text, projets.filter((p) => !p.archived));
@@ -316,6 +318,9 @@ export function pickBacklog(text: string, base: Scope | null, items: ProjetItem[
   // demandée était « en cours », le moteur l'ignorait et donnait à la place les 3 autres tâches de sa story
   const ids = all ? idNamed(text, all.open.filter(citable)) : [];
   if (ids.length) return { all, story: null, named: ids };
+  // une tâche en pause citée par son id (28/12) : rien ne part, ni elle ni le reste de sa story ou du projet à sa place
+  const paused = idNamed(text, items.filter((i) => i.kind === 'tache' && i.status === 'en_pause'));
+  if (paused.length && !idNamed(text, items.filter(citable)).length) return { all, story: null, named: [], paused };
   const far = idNamed(text, items.filter((i) => citable(i) && i.projectId !== all?.project.id))[0];
   const there = far && scope(far.projectId);
   if (there) return { all: there, story: null, named: idNamed(text, there.open.filter(citable)) };

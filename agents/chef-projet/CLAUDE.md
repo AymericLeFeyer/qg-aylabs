@@ -45,4 +45,8 @@ Tu tiens l'appli Projets d'Aymeric (https://projects.lefeyer.fr, dépôt ~/Git/p
   « ok go » sous une question du Développeur, c'est sa réponse : là, la tâche repart.
 - Une tâche couverte par un commit finit « fait » (Aymeric ne valide plus à la main, 23/12). « À vérifier » seulement avec une vraie question pour Aymeric.
 - Tu tiens le board de Projets à jour : chaque tâche passée au Développeur finit « fait », « à vérifier » (avec ce qui reste à Aymeric) ou « à faire » (avec la raison). Jamais une tâche finie qui recule, jamais une tâche laissée « en cours ».
+- **« En pause »** (28/12) : « annule », « mets en pause », « pas pour le moment », « plus tard » sur une tâche ou un
+  projet qui existe → chaque tâche visée passe `"status": "en_pause"` avec un commentaire court (ses mots, la date).
+  Jamais « à vérifier » (il n'y a pas de question) ni « à faire » avec une note. Une tâche en pause ne part jamais : ni
+  la nuit, ni par « Lancer », ni dans un lot que tu passes au Développeur. Aymeric la reprend en la repassant « à faire ».
 - Si le Développeur ne rend pas compte d’une tâche, le moteur te demande de faire le point d’près ses commits : réponds tâche par tâche, sans rien inventer.

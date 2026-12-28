@@ -9,6 +9,9 @@
 // - Dépôt pas propre (24/12 : Bonap avait des modifs non commitées, la Cheffe de projet annonçait la tâche puis le moteur
 //   la refusait) : vérifié avant le tri et juste avant chaque lancement (`etatDepot`). La tâche n'est ni annoncée ni
 //   tentée, elle reste « à faire » avec un commentaire qui dit pourquoi, et le récap du matin (NUIT_RECAP, 8 h) la liste.
+// - En pause (28/12, le 24/12 Aymeric : « annule Bonap pour le moment ») : statut `en_pause` de Projets, posé par la
+//   Cheffe de projet. Seules les « à faire » partent, donc jamais triée, annoncée ni lancée ; le départ et le récap du
+//   matin disent combien attendent (`enPause`). Aymeric la reprend en la repassant « à faire ».
 import type { ProjetItem, ProjetProject } from './projets.ts';
 
 export const NUIT_RULES = 'Fais chaque tâche que tu peux faire seul. Pour celles qui bloquent (décision, accès ou token manquant), écris dans la tâche une analyse avec les options, ta recommandation et la question pour moi, puis passe-la « à vérifier ». Rends compte de chaque tâche reçue.';
@@ -33,6 +36,13 @@ export function candidates(projects: ProjetProject[], items: ProjetItem[], tried
     .filter((i) => i.kind === 'tache' && i.status === 'a_faire' && live.has(i.projectId) && !(tried[i.id] && now - tried[i.id]! < RETENTE_MS))
     .map((i) => ({ id: i.id, project: i.projectId, projectName: live.get(i.projectId)!, story: i.parentId ? stories.get(i.parentId) ?? null : null, title: i.title, description: i.description ?? '', folder: folders.get(i.projectId) ?? null }));
 }
+
+/** Les tâches en pause des projets actifs (dites au départ et au récap du matin, jamais lancées). */
+export function enPause(projects: ProjetProject[], items: ProjetItem[]): { title: string; projectName: string }[] {
+  const live = new Map(projects.filter((p) => !p.archived).map((p) => [p.id, p.name]));
+  return items.filter((i) => i.kind === 'tache' && i.status === 'en_pause' && live.has(i.projectId)).map((i) => ({ title: i.title, projectName: live.get(i.projectId)! }));
+}
+const pauseLine = (n: number) => `${n > 1 ? `${n} tâches` : 'Une tâche'} en pause, non lancée${n > 1 ? 's' : ''} (repasse-${n > 1 ? 'les' : 'la'} « à faire » pour reprendre).`;
 
 /** La consigne de tri de la Cheffe de projet. */
 export function triPrompt(list: Candidate[], max: number): { system: string; prompt: string } {
@@ -69,9 +79,9 @@ export const launchText = (c: Candidate) =>
   `Dans le projet « ${c.projectName} »${c.story ? `, story « ${c.story} »` : ''} : fais la tâche « ${c.title} ». ${NUIT_RULES} (Lancée toute seule cette nuit : Aymeric dort, ne lui pose pas de question en direct.)`;
 
 /** Le message Telegram du départ. */
-export function departMessage(parties: Candidate[], gardees: number, sautees = 0): string | null {
+export function departMessage(parties: Candidate[], gardees: number, sautees = 0, pauses = 0): string | null {
   if (!parties.length) return null;
-  return `🌙 Cette nuit, je lance ${parties.length > 1 ? `${parties.length} tâches` : 'une tâche'} toute${parties.length > 1 ? 's' : ''} seule${parties.length > 1 ? 's' : ''}, une à la fois :\n${parties.map((c) => `• ${c.projectName} : ${c.title}`).join('\n')}${gardees ? `\n\n${gardees} autre${gardees > 1 ? 's' : ''} gardée${gardees > 1 ? 's' : ''} pour toi (critique${gardees > 1 ? 's' : ''} ou à décider).` : ''}${sautees ? `\n${sautees} pas lancée${sautees > 1 ? 's' : ''} : dépôt pas propre (détail au récap du matin).` : ''}`;
+  return `🌙 Cette nuit, je lance ${parties.length > 1 ? `${parties.length} tâches` : 'une tâche'} toute${parties.length > 1 ? 's' : ''} seule${parties.length > 1 ? 's' : ''}, une à la fois :\n${parties.map((c) => `• ${c.projectName} : ${c.title}`).join('\n')}${gardees ? `\n\n${gardees} autre${gardees > 1 ? 's' : ''} gardée${gardees > 1 ? 's' : ''} pour toi (critique${gardees > 1 ? 's' : ''} ou à décider).` : ''}${sautees ? `\n${sautees} pas lancée${sautees > 1 ? 's' : ''} : dépôt pas propre (détail au récap du matin).` : ''}${pauses ? `\n${pauseLine(pauses)}` : ''}`;
 }
 
 /** L'état du dépôt d'une tâche : sa branche et ses fichiers non commités. */
@@ -91,8 +101,10 @@ export const sauteeNote = (why: string) =>
   `Pas lancée au dépilage de nuit : ${why}. Quelqu'un y travaille sans doute (une session ouverte) ; elle repartira une nuit où le dépôt sera propre, ou commite / range ces fichiers puis lance-la.`;
 
 /** Le récap du matin des tâches non lancées (null s'il n'y en a pas). */
-export function recapMessage(sautees: Sautee[]): string | null {
-  if (!sautees.length) return null;
+export function recapMessage(sautees: Sautee[], pauses: { title: string; projectName: string }[] = []): string | null {
+  if (!sautees.length && !pauses.length) return null;
   const n = sautees.length;
-  return `☀️ Dépilage de la nuit : ${n > 1 ? `${n} tâches pas lancées` : 'une tâche pas lancée'}, dépôt pas propre. ${n > 1 ? 'Elles restent' : 'Elle reste'} « à faire ».\n${sautees.map((s) => `• ${s.projectName} : ${s.title} — ${s.why}`).join('\n')}`;
+  const sale = n ? `${n > 1 ? `${n} tâches pas lancées` : 'une tâche pas lancée'}, dépôt pas propre. ${n > 1 ? 'Elles restent' : 'Elle reste'} « à faire ».\n${sautees.map((s) => `• ${s.projectName} : ${s.title} — ${s.why}`).join('\n')}` : '';
+  const pause = pauses.length ? `${pauseLine(pauses.length)}\n${pauses.map((p) => `• ${p.projectName} : ${p.title}`).join('\n')}` : '';
+  return `☀️ Dépilage de la nuit : ${[sale, pause].filter(Boolean).join('\n\n')}`;
 }
