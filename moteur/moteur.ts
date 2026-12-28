@@ -55,7 +55,7 @@ import { RAPPEL_TITLE, SOURCES, comptaBrief, staleSources, syncMoney } from './c
 import { CARTE, GIT, IDENTITY, SHARED_REPOS, deploy, develop, readSuites, stripSuites, leftovers, listRepos, parseRepo, precheck, repoPrompt, shorten, type DevDeps, type DevResult } from './dev.ts';
 import { startRelance } from './relance.ts';
 import { jsonOnly } from './ollama.ts';
-import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, triPrompt } from './nuit.ts';
+import { RETENTE_MS, candidates, departMessage, inWindow, launchText, parseTri, pasPropre, recapMessage, sauteeNote, triPrompt, type Candidate, type Sautee } from './nuit.ts';
 import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeMcpArgs, majMessage, claudeMcpFile, fallbackMessage, localRunsBrief, onLocalFallback, readRuns, startRonde, thinkLocal } from './maison.ts';
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
@@ -1431,11 +1431,35 @@ void recoverCut();
 // Relance sur le nouveau code de qg-aylabs, dès qu'aucun chantier ne tourne (moteur/relance.ts), puis un mot sur Telegram
 // le dépilage de la nuit (moteur/nuit.ts) : à NUIT_TACHES (1 h, « off » pour couper), les tâches « à faire » pas critiques
 // partent une à une chez la Cheffe de projet, comme le bouton « Lancer » de Projets ; rien ne démarre après NUIT_FIN (6 h)
+// un dépôt pas propre (modifs non commitées, pas sur main) : la tâche n'est ni annoncée ni lancée, elle reste « à faire »
+// avec un commentaire, et le récap du matin (NUIT_RECAP, 8 h, « off » pour le couper) la liste sur Telegram
 const NUIT = process.env.NUIT_TACHES ?? '01:00', NUIT_FIN = process.env.NUIT_FIN ?? '06:00', NUIT_MAX = Number(process.env.NUIT_MAX) || 6;
+const NUIT_RECAP = process.env.NUIT_RECAP ?? '08:00';
 if (/^\d{2}:\d{2}$/.test(NUIT)) {
   const file = path.join(CACHE, 'nuit-taches.json');
-  const read = (): { day: string; tried: Record<string, number> } => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { day: '', tried: {} }; } };
-  const save = (st: { day: string; tried: Record<string, number> }) => { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(file, JSON.stringify(st)); };
+  type NuitState = { day: string; tried: Record<string, number>; sautees?: Sautee[]; recap?: boolean };
+  const read = (): NuitState => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { day: '', tried: {} }; } };
+  const save = (st: NuitState) => { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(file, JSON.stringify(st)); };
+  const gitOut = (cwd: string, ...args: string[]) => new Promise<string>((resolve, reject) =>
+    execFile('git', args, { cwd, timeout: 20_000 }, (e, out) => (e ? reject(e) : resolve(String(out)))));
+  /** Pourquoi le dépôt de la tâche n'est pas propre (null : propre, ou pas de dépôt connu : le Développeur choisira). */
+  const depotSale = async (c: Candidate): Promise<{ repo: string; why: string } | null> => {
+    if (!c.folder) return null;
+    const dir = expandHome(c.folder.trim()).replace(/\/+$/, '');
+    if (!fs.existsSync(path.join(dir, '.git'))) return null;
+    const repo = path.basename(dir);
+    const [branch, status] = await Promise.all([gitOut(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), gitOut(dir, 'status', '--porcelain')])
+      .catch((e: Error) => [null, e.message] as const);
+    if (branch === null) return { repo, why: `${repo} illisible (git : ${String(status).slice(0, 120)})` };
+    const why = pasPropre({ repo, branch: branch.trim(), files: status.split('\n').filter(Boolean).map((l) => l.slice(3)) }, SHARED_REPOS);
+    return why ? { repo, why } : null;
+  };
+  const sauter = async (st: NuitState, c: Candidate, d: { repo: string; why: string }) => {
+    log(`« ${c.title} » pas lancée : ${d.why}`);
+    st.sautees = [...(st.sautees ?? []).filter((s) => s.id !== c.id), { id: c.id, title: c.title, projectName: c.projectName, repo: d.repo, why: d.why }];
+    save(st);
+    await commentItem(c.id, 'Cheffe de projet', sauteeNote(d.why)).catch((e: Error) => log(`commentaire de « ${c.title} » : ${e.message}`));
+  };
   const devBusy = () => devAsks.size > 0 || mains.size > 0 || copies.size > 0;
   const log = (m: string) => console.log(`${new Date().toISOString()} nuit : ${m}`);
   const paris = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).split(' ') as [string, string];
@@ -1447,20 +1471,28 @@ if (/^\d{2}:\d{2}$/.test(NUIT)) {
     void (async () => {
       const st = read();
       // la nuit est notée dès le départ : une nuit ratée ne repart pas toutes les minutes
-      st.day = day; save(st);
+      st.day = day; st.sautees = []; st.recap = false; save(st);
       const [projects, items] = await Promise.all([listProjets(), projetItems('status=open')]);
-      const list = candidates(projects, items, st.tried);
-      if (!list.length) return log('aucune tâche à faire');
+      const list: Candidate[] = [];
+      // un dépôt pas propre : la tâche ne va pas au tri, n'est pas annoncée et reste « à faire » (commentaire + récap du matin)
+      for (const c of candidates(projects, items, st.tried)) {
+        const d = await depotSale(c);
+        if (d) await sauter(st, c, d); else list.push(c);
+      }
+      if (!list.length) return log('aucune tâche à lancer');
       const ask = triPrompt(list, NUIT_MAX);
       const tri = parseTri((await think({ model: 'claude-sonnet-5-5', agent: 'chef-projet', ...ask }, 180_000)).text, new Set(list.map((c) => c.id)), NUIT_MAX);
       const parties = tri.nuit.map((id) => list.find((c) => c.id === id)!);
       log(`${parties.length} tâche(s) lancée(s), ${list.length - parties.length} gardée(s)`);
-      const msg = departMessage(parties, list.length - parties.length);
+      const msg = departMessage(parties, list.length - parties.length, st.sautees?.length ?? 0);
       if (msg && telegram) await telegram.notify(msg, 'chef-projet').catch((e: Error) => log(`Telegram : ${e.message}`));
       for (const c of parties) {
         // une à la fois : on attend que le Développeur ait fini la précédente, et rien ne démarre après la fin de la nuit
         while (devBusy()) await new Promise((r) => setTimeout(r, 60_000));
         if (!inWindow(paris()[1], NUIT, NUIT_FIN)) { log('fin de la nuit : le reste attend'); break; }
+        // revérifié juste avant : quelqu'un a pu ouvrir une session dans le dépôt depuis le tri
+        const d = await depotSale(c);
+        if (d) { await sauter(st, c, d); continue; }
         st.tried[c.id] = Date.now(); save(st);
         log(`lance « ${c.title} » (${c.projectName})`);
         const res = await fetch(`${QG_URL}/api/agents/chef-projet/talk`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ text: launchText(c), mode: 'reply' }), signal: AbortSignal.timeout(15 * 60_000) })
@@ -1473,6 +1505,15 @@ if (/^\d{2}:\d{2}$/.test(NUIT)) {
       for (const [id, at] of Object.entries(st.tried)) if (Date.now() - at > RETENTE_MS) delete st.tried[id];
       save(st);
     })().catch((e: Error) => log(e.message)).finally(() => { running = false; });
+  }, 60_000).unref();
+  // le récap du matin : les tâches de la nuit pas lancées (dépôt pas propre), une fois, après NUIT_RECAP et avant midi
+  if (/^\d{2}:\d{2}$/.test(NUIT_RECAP)) setInterval(() => {
+    const [day, time] = paris();
+    const st = read();
+    if (running || st.day !== day || st.recap || time.slice(0, 5) < NUIT_RECAP || time.slice(0, 5) >= '12:00') return;
+    st.recap = true; save(st);
+    const msg = recapMessage(st.sautees ?? []);
+    if (msg && telegram) void telegram.notify(msg, 'chef-projet').catch((e: Error) => log(`Telegram : ${e.message}`));
   }, 60_000).unref();
 }
 // les mises à jour Proxmox de la nuit (moteur/majnuit.ts) : de PROXMOX_MAJ (23 h, « off » pour couper) à PROXMOX_MAJ_FIN (5 h),

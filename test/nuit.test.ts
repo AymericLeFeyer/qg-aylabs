@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidates, departMessage, inWindow, launchText, parseTri, RETENTE_MS } from '../moteur/nuit.ts';
+import { candidates, departMessage, inWindow, launchText, parseTri, pasPropre, recapMessage, RETENTE_MS, sauteeNote } from '../moteur/nuit.ts';
 import type { ProjetItem, ProjetProject } from '../moteur/projets.ts';
 
 const P = (id: string, archived = false): ProjetProject => ({ id, name: id.toUpperCase(), folder: null, archived });
@@ -30,4 +30,24 @@ test('nuit : le tri ne garde que des ids connus, dans l’ordre, au plus max', (
   assert.deepEqual(r.garde, [{ id: 'b', why: 'infra' }]);
   assert.equal(departMessage([], 3), null);
   assert.match(departMessage([{ id: 'a', project: 'qg', projectName: 'QG', story: null, title: 'T', description: '' }], 2)!, /une tâche[\s\S]*2 autres gardées/);
+});
+
+test('nuit : un dépôt pas propre est sauté, annoncé à part au départ et listé le matin', () => {
+  assert.equal(pasPropre({ repo: 'bonap', branch: 'main', files: [] }), null);
+  assert.match(pasPropre({ repo: 'bonap', branch: 'main', files: ['CLAUDE.md', 'README.md', 'package.json', 'a.tsx', 'b.tsx'] })!, /^bonap a des modifications non commitées \(CLAUDE\.md, README\.md, package\.json, a\.tsx, \+1\)$/);
+  assert.match(pasPropre({ repo: 'bonap', branch: 'essai', files: [] })!, /branche essai, pas main/);
+  assert.equal(pasPropre({ repo: 'aylabs-remotion', branch: 'main', files: ['x'] }, new Set(['aylabs-remotion'])), null);
+  assert.match(sauteeNote('bonap a des modifications non commitées (CLAUDE.md)'), /^Pas lancée au dépilage de nuit : bonap a des modifications/);
+  const t = { id: 'a', project: 'qg', projectName: 'QG', story: null, title: 'T', description: '' };
+  assert.match(departMessage([t], 0, 2)!, /2 pas lancées : dépôt pas propre/);
+  assert.doesNotMatch(departMessage([t], 0)!, /pas lancée/);
+  assert.equal(recapMessage([]), null);
+  const r = recapMessage([{ id: 'a', title: 'Appliquer le Vibe Design', projectName: 'Bonap', repo: 'bonap', why: 'bonap a des modifications non commitées (CLAUDE.md)' }])!;
+  assert.match(r, /une tâche pas lancée, dépôt pas propre\. Elle reste « à faire »/);
+  assert.match(r, /• Bonap : Appliquer le Vibe Design — bonap a des modifications non commitées \(CLAUDE\.md\)/);
+});
+
+test('nuit : chaque candidate porte le dossier de son projet', () => {
+  const list = candidates([{ id: 'b', name: 'Bonap', folder: '~/Git/bonap', archived: false }, P('m')], [I('x', 'b'), I('y', 'm')], {});
+  assert.deepEqual(list.map((c) => c.folder), ['~/Git/bonap', null]);
 });

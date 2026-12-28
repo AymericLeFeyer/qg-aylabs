@@ -6,6 +6,9 @@
 // - Une tâche à la fois : la suivante attend que le Développeur ait fini ; rien ne démarre après NUIT_FIN (6 h), au plus
 //   NUIT_MAX tâches (6). Une tâche tentée une nuit n'est pas retentée avant 7 jours (si elle est revenue « à faire »).
 // - Un message Telegram au départ (ce qui part, ce qui est gardé pour Aymeric) ; chaque tâche a ensuite le sien.
+// - Dépôt pas propre (24/12 : Bonap avait des modifs non commitées, la Cheffe de projet annonçait la tâche puis le moteur
+//   la refusait) : vérifié avant le tri et juste avant chaque lancement (`etatDepot`). La tâche n'est ni annoncée ni
+//   tentée, elle reste « à faire » avec un commentaire qui dit pourquoi, et le récap du matin (NUIT_RECAP, 8 h) la liste.
 import type { ProjetItem, ProjetProject } from './projets.ts';
 
 export const NUIT_RULES = 'Fais chaque tâche que tu peux faire seul. Pour celles qui bloquent (décision, accès ou token manquant), écris dans la tâche une analyse avec les options, ta recommandation et la question pour moi, puis passe-la « à vérifier ». Rends compte de chaque tâche reçue.';
@@ -19,15 +22,16 @@ export function inWindow(time: string, start: string, end: string): boolean {
   return start <= end ? t >= start && t < end : t >= start || t < end;
 }
 
-export interface Candidate { id: string; project: string; projectName: string; story: string | null; title: string; description: string }
+export interface Candidate { id: string; project: string; projectName: string; story: string | null; title: string; description: string; folder?: string | null }
 
 /** Les tâches qui peuvent être proposées au tri : « à faire », projet actif et pas interdit, pas tentée récemment. */
 export function candidates(projects: ProjetProject[], items: ProjetItem[], tried: Record<string, number>, now = Date.now()): Candidate[] {
   const live = new Map(projects.filter((p) => !p.archived && !JAMAIS.has(p.id)).map((p) => [p.id, p.name]));
+  const folders = new Map(projects.map((p) => [p.id, p.folder]));
   const stories = new Map(items.filter((i) => i.kind === 'story').map((s) => [s.id, s.title]));
   return items
     .filter((i) => i.kind === 'tache' && i.status === 'a_faire' && live.has(i.projectId) && !(tried[i.id] && now - tried[i.id]! < RETENTE_MS))
-    .map((i) => ({ id: i.id, project: i.projectId, projectName: live.get(i.projectId)!, story: i.parentId ? stories.get(i.parentId) ?? null : null, title: i.title, description: i.description ?? '' }));
+    .map((i) => ({ id: i.id, project: i.projectId, projectName: live.get(i.projectId)!, story: i.parentId ? stories.get(i.parentId) ?? null : null, title: i.title, description: i.description ?? '', folder: folders.get(i.projectId) ?? null }));
 }
 
 /** La consigne de tri de la Cheffe de projet. */
@@ -65,7 +69,30 @@ export const launchText = (c: Candidate) =>
   `Dans le projet « ${c.projectName} »${c.story ? `, story « ${c.story} »` : ''} : fais la tâche « ${c.title} ». ${NUIT_RULES} (Lancée toute seule cette nuit : Aymeric dort, ne lui pose pas de question en direct.)`;
 
 /** Le message Telegram du départ. */
-export function departMessage(parties: Candidate[], gardees: number): string | null {
+export function departMessage(parties: Candidate[], gardees: number, sautees = 0): string | null {
   if (!parties.length) return null;
-  return `🌙 Cette nuit, je lance ${parties.length > 1 ? `${parties.length} tâches` : 'une tâche'} toute${parties.length > 1 ? 's' : ''} seule${parties.length > 1 ? 's' : ''}, une à la fois :\n${parties.map((c) => `• ${c.projectName} : ${c.title}`).join('\n')}${gardees ? `\n\n${gardees} autre${gardees > 1 ? 's' : ''} gardée${gardees > 1 ? 's' : ''} pour toi (critique${gardees > 1 ? 's' : ''} ou à décider).` : ''}`;
+  return `🌙 Cette nuit, je lance ${parties.length > 1 ? `${parties.length} tâches` : 'une tâche'} toute${parties.length > 1 ? 's' : ''} seule${parties.length > 1 ? 's' : ''}, une à la fois :\n${parties.map((c) => `• ${c.projectName} : ${c.title}`).join('\n')}${gardees ? `\n\n${gardees} autre${gardees > 1 ? 's' : ''} gardée${gardees > 1 ? 's' : ''} pour toi (critique${gardees > 1 ? 's' : ''} ou à décider).` : ''}${sautees ? `\n${sautees} pas lancée${sautees > 1 ? 's' : ''} : dépôt pas propre (détail au récap du matin).` : ''}`;
+}
+
+/** L'état du dépôt d'une tâche : sa branche et ses fichiers non commités. */
+export interface EtatDepot { repo: string; branch: string; files: string[] }
+/** Une tâche sautée cette nuit parce que son dépôt n'était pas propre. */
+export interface Sautee { id: string; title: string; projectName: string; repo: string; why: string }
+
+/** Pourquoi on ne lance pas dans ce dépôt (null = propre, on peut). Même règle que `precheck` de dev.ts : main, rien qui traîne. */
+export function pasPropre(e: EtatDepot, shared: Set<string> = new Set()): string | null {
+  if (e.branch !== 'main') return `${e.repo} est sur la branche ${e.branch}, pas main`;
+  if (e.files.length && !shared.has(e.repo)) return `${e.repo} a des modifications non commitées (${e.files.slice(0, 4).join(', ')}${e.files.length > 4 ? `, +${e.files.length - 4}` : ''})`;
+  return null;
+}
+
+/** Le commentaire posé dans la tâche sautée (elle reste « à faire »). */
+export const sauteeNote = (why: string) =>
+  `Pas lancée au dépilage de nuit : ${why}. Quelqu'un y travaille sans doute (une session ouverte) ; elle repartira une nuit où le dépôt sera propre, ou commite / range ces fichiers puis lance-la.`;
+
+/** Le récap du matin des tâches non lancées (null s'il n'y en a pas). */
+export function recapMessage(sautees: Sautee[]): string | null {
+  if (!sautees.length) return null;
+  const n = sautees.length;
+  return `☀️ Dépilage de la nuit : ${n > 1 ? `${n} tâches pas lancées` : 'une tâche pas lancée'}, dépôt pas propre. ${n > 1 ? 'Elles restent' : 'Elle reste'} « à faire ».\n${sautees.map((s) => `• ${s.projectName} : ${s.title} — ${s.why}`).join('\n')}`;
 }
