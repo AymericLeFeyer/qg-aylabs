@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byAymeric, deliveredCommit, deliveredReply, hasQuestion, pickRepo, storyOfOrigin, withoutProjetWord, type ProjetComment, type ProjetItem, type ProjetProject } from '../moteur/projets.ts';
+import { byAymeric, deliveredCommit, deliveredReply, hasQuestion, pickRepo, storyOfOrigin, stuckCommit, stuckNote, stuckTasks, withoutProjetWord, type ProjetComment, type ProjetItem, type ProjetProject } from '../moteur/projets.ts';
 
 const projet = (id: string, name: string, folder: string | null): ProjetProject => ({ id, name, folder, archived: false });
 const tache = (id: string, projectId: string, title: string, parentId: string | null = null, kind: ProjetItem['kind'] = 'tache'): ProjetItem =>
@@ -73,4 +73,27 @@ test('une tâche de suivi va dans la story de la tâche d’origine', () => {
   assert.equal(storyOfOrigin('suite de la tâche fb735fa1 : ajoute aussi la courbe', items), 's-money');
   assert.equal(storyOfOrigin('dans la story « Lancement de Money », ajoute la courbe', items), 's-money');
   assert.equal(storyOfOrigin('ajoute une plante', items), null);
+});
+
+test('25/12 : une tâche restée « en cours » sans chantier repart, ou passe « fait » si un commit la livre', () => {
+  const now = Date.parse('2026-12-25T08:00:00Z');
+  const at = (iso: string) => ({ author: 'Cheffe de projet', text: 'Je m’y mets (demande : « … »).', at: iso });
+  const enCours = (id: string, projectId: string, iso: string, comments: ProjetComment[] = []): ProjetItem =>
+    ({ ...tache(id, projectId, `Tâche ${id}`, 'st'), status: 'en_cours', updatedAt: iso, comments: [at(iso), ...comments] });
+  const bloquee = enCours('04facd15-aaaa-4bbb-8ccc-ddddeeeeffff', 'qg-aylabs', '2026-12-24T23:30:00Z');
+  const recente = enCours('11111111-aaaa-4bbb-8ccc-ddddeeeeffff', 'qg-aylabs', '2026-12-25T07:30:00Z');
+  const news = enCours('22222222-aaaa-4bbb-8ccc-ddddeeeeffff', 'news', '2026-12-24T20:00:00Z');
+  const list = [bloquee, recente, news, tache('a', 'qg-aylabs', 'à faire')];
+  // personne ne travaille : seules les tâches « en cours » depuis plus de 2 h
+  assert.deepEqual(stuckTasks(list, projets, [], now).map((t) => t.id), [bloquee.id, news.id]);
+  // un chantier dans le dépôt du projet, ou une demande qui cite la tâche (id abrégé) : elle est encore tenue
+  assert.deepEqual(stuckTasks(list, projets, [{ repo: 'qg-aylabs', text: 'autre chose' }], now).map((t) => t.id), [news.id]);
+  assert.deepEqual(stuckTasks(list, projets, [{ repo: 'money', text: 'fais la tâche 22222222' }], now).map((t) => t.id), [bloquee.id]);
+  // un commentaire récent compte comme une activité
+  const commentee = { ...bloquee, comments: [...bloquee.comments!, { author: 'Aymeric', text: 'alors ?', at: '2026-12-25T07:00:00Z' }] };
+  assert.deepEqual(stuckTasks([commentee], projets, [], now), []);
+  // livrée : le dernier compte rendu d'agent qui cite un commit ; « Je m'y mets », « Pas faite » et Aymeric ne comptent pas
+  assert.equal(stuckCommit({ comments: [said('Tech lead', 'Fait dans le commit e403c27 : le récap dit « fait ».'), said('Cheffe de projet', 'Pas faite cette fois (commit abcdef12 ?)'), said('Aymeric', 'commit 1234567 ?')] }), 'e403c27');
+  assert.equal(stuckCommit(bloquee), null);
+  assert.match(stuckNote(2), /« à faire ».*plus de 2 h/);
 });

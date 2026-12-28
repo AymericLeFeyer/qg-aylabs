@@ -388,6 +388,31 @@ export function deliveredCommit(task: Pick<ProjetItem, 'comments'>, agents: stri
   const hit = /\bcommits?\b[^0-9a-f\n]{0,20}`?([0-9a-f]{7,40})\b/i.exec(report.text);
   return hit ? hit[1]!.toLowerCase() : null;
 }
+/**
+ * Les tâches restées « en cours » sans personne dessus (25/12 : 04facd15, laissée « en cours » par un premier lancement
+ * raté, n'était plus jamais donnée au Tech lead). Bloquée = « en cours » depuis plus de `hours` heures (dernier
+ * changement ou commentaire ; un chantier dure 90 min au plus), et aucun chantier du moteur en cours (`active`) dans le
+ * dépôt de son projet ni sur une demande qui la cite. Le moteur les reprend (`stuckCommit`) avant chaque dépilage.
+ */
+export function stuckTasks(items: ProjetItem[], projects: ProjetProject[], active: { repo: string; text: string }[], now = Date.now(), hours = 2): ProjetItem[] {
+  const repoOf = new Map(projects.map((p) => [p.id, p.folder?.trim().replace(/\/+$/, '').split('/').at(-1) ?? null]));
+  const last = (i: ProjetItem) => Math.max(Date.parse(i.updatedAt ?? '') || 0, ...(i.comments ?? []).map((c) => Date.parse(c.at) || 0));
+  return items.filter((i) => i.kind === 'tache' && i.status === 'en_cours' && now - last(i) > hours * 3600_000
+    && !active.some((a) => (repoOf.get(i.projectId) && a.repo === repoOf.get(i.projectId)) || idNamed(a.text, [i]).length));
+}
+/** Le commit qui livre une tâche bloquée « en cours » : le plus récent cité par un compte rendu d'agent (« commit e403c27 »),
+ *  hors « Je m'y mets » / « Pas faite cette fois ». null = rien de livré : elle repasse « à faire ». */
+export function stuckCommit(task: Pick<ProjetItem, 'comments'>, agents: string[] = []): string | null {
+  for (const c of [...(task.comments ?? [])].reverse()) {
+    if (byAymeric(c.author, agents) || /^\s*(je m'y mets|pas faite cette fois)/i.test(c.text.replace(/[’]/g, "'"))) continue;
+    const hit = /\bcommits?\b[^0-9a-f\n]{0,20}`?([0-9a-f]{7,40})\b/i.exec(c.text);
+    if (hit) return hit[1]!.toLowerCase();
+  }
+  return null;
+}
+/** Le commentaire d'une tâche bloquée remise « à faire ». */
+export const stuckNote = (hours: number) => `Remise « à faire » : restée « en cours » plus de ${hours} h sans chantier qui y travaille (lancement raté ou coupé). Elle repart au prochain dépilage.`;
+
 /** La réponse posée dans la tâche quand elle passe « fait » (DONE) sans repartir au Tech lead. */
 export const deliveredReply = (commit: string) => DONE === 'a_valider' ? `Livrée par le commit ${commit} : elle aurait dû passer à valider, c'est corrigé.` : `Livrée par le commit ${commit} : elle est faite.`;
 

@@ -60,7 +60,7 @@ import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeM
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { captureLinks } from './captures.ts';
-import { DONE, DONE_WORD, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, tasksBrief, tasksForRepo, type ProjetItem, type Report } from './projets.ts';
+import { DONE, DONE_WORD, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, stuckCommit, stuckNote, stuckTasks, tasksBrief, tasksForRepo, type ProjetItem, type ProjetProject, type Report } from './projets.ts';
 
 const QG_URL = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
 const TOKEN = process.env.MOTEUR_TOKEN || '';
@@ -1055,6 +1055,31 @@ pas. Installe les dépendances (npm ci ou l'équivalent du projet) avant de lanc
 const commitExists = (dir: string, sha: string) => new Promise<boolean>((resolve) =>
   execFile('git', ['-C', dir, 'merge-base', '--is-ancestor', sha, 'HEAD'], { timeout: 10_000 }, (e) => resolve(!e)));
 
+/**
+ * Avant chaque dépilage (nuit et « Lancer ») : les tâches restées « en cours » sans chantier (`stuckTasks`). Livrée par
+ * un commit (cité dans un compte rendu de la tâche, ou dont le message cite son id) déjà sur main → « fait » avec une
+ * ligne ; sinon → « à faire » avec la raison, et elle rentre dans le lot. `items` est mis à jour sur place.
+ */
+const STUCK_HOURS = Number(process.env.TACHE_BLOQUEE_H) || 2;
+async function recoverStuck(items: ProjetItem[], projects?: ProjetProject[]): Promise<void> {
+  const active = Object.values((() => { try { return JSON.parse(fs.readFileSync(EN_COURS, 'utf8')) as Record<string, EnCours>; } catch { return {}; } })())
+    .map((e) => ({ repo: e.repo, text: e.text }));
+  const projs = projects ?? await listProjets();
+  for (const t of stuckTasks(items, projs, active, Date.now(), STUCK_HOURS)) {
+    const folder = projs.find((p) => p.id === t.projectId)?.folder;
+    const dir = folder ? expandHome(folder.trim()).replace(/\/+$/, '') : '';
+    const git = dir && fs.existsSync(path.join(dir, '.git'));
+    let commit = stuckCommit(t, AGENTS.map((a) => a.name));
+    if (commit && git && !(await commitExists(dir, commit))) commit = null;
+    if (!commit && git && /^[0-9a-f]{8}-/.test(t.id)) commit = await new Promise<string | null>((resolve) =>
+      execFile('git', ['-C', dir, 'log', '-1', '--format=%h', `--grep=${t.id.slice(0, 8)}`, 'HEAD'], { timeout: 10_000 }, (e, out) => resolve(e ? null : String(out).trim() || null)));
+    const to = commit ? DONE : 'a_faire';
+    const ok = await commentItem(t.id, 'Cheffe de projet', commit ? deliveredReply(commit) : stuckNote(STUCK_HOURS), to).then(() => true, () => false);
+    console.log(`${new Date().toISOString()} tâche bloquée « ${t.title} » : ${ok ? (commit ? `livrée par ${commit}, « ${DONE_WORD} »` : 'remise à faire') : 'Projets a refusé'}`);
+    if (ok) t.status = to;
+  }
+}
+
 /** Le résultat d'un chantier : `merge` pour une copie (sa branche fusionnée dans main ou non), `refused` s'il n'a pas pu commencer. */
 type Work = DevResult & { merge?: 'ok' | 'conflit' | 'refus'; branch?: string; refused?: string };
 const stopped = (e: Error): Work => ({ text: `Le travail s’est arrêté : ${e.message}`, commits: [], shipped: 'non' });
@@ -1169,6 +1194,8 @@ async function startDevelop({ ask, agent: id, name, text, history = [] }: { ask:
   // le projet nommé, puis les tâches citées par leur id, puis la story (dans ce projet seulement : « Depuis News » existe
   // dans plusieurs), puis les tâches nommées par leur titre ; nommées dans un autre projet que celui du dépôt (Money,
   // travaillé dans un autre dépôt) : c'est elles qu'on suit et qu'on commente, jamais une copie dans le projet du dépôt
+  // une tâche restée « en cours » après un lancement raté repart (ou passe « fait » si un commit la livre) avant le tri
+  await projetItems('status=open').then((items) => recoverStuck(items)).catch((e: Error) => console.log(`${new Date().toISOString()} tâches bloquées : ${e.message}`));
   const base = await tasksForRepo(repo).catch(() => null);
   const picked = await backlogFor(String(text), base).catch(() => {
     const story = base ? namedStory(String(text), base.stories) : null;
@@ -1473,6 +1500,8 @@ if (/^\d{2}:\d{2}$/.test(NUIT)) {
       // la nuit est notée dès le départ : une nuit ratée ne repart pas toutes les minutes
       st.day = day; st.sautees = []; st.recap = false; save(st);
       const [projects, items] = await Promise.all([listProjets(), projetItems('status=open')]);
+      // une tâche restée « en cours » après un lancement raté : « fait » si un commit la livre, sinon remise dans le lot
+      await recoverStuck(items, projects).catch((e: Error) => log(`tâches bloquées : ${e.message}`));
       const list: Candidate[] = [];
       // un dépôt pas propre : la tâche ne va pas au tri, n'est pas annoncée et reste « à faire » (commentaire + récap du matin)
       for (const c of candidates(projects, items, st.tried)) {

@@ -219,6 +219,10 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   → la demande (ou une `SUITE_DANS`) part dans un worktree `~/Git/.qg-copies/<dépôt>-<demande>` sur la branche
   `qg/<demande>` ; le moteur la fusionne dans main (`--no-ff`) quand main est libre, une fusion et un ship à la fois par
   dépôt (`RepoLocks`) ; conflit → fusion annulée, branche gardée, tâches « à vérifier ».
+- **Tâche bloquée « en cours »** (28/12, `recoverStuck` de `moteur/moteur.ts`, `stuckTasks` / `stuckCommit` de
+  `moteur/projets.ts`) : avant chaque dépilage (nuit et « Lancer »), une tâche « en cours » depuis plus de 2 h
+  (`TACHE_BLOQUEE_H`) sans chantier dans le dépôt de son projet ni demande qui la cite passe « fait » si un commit déjà sur
+  main la livre (cité dans un compte rendu de la tâche, ou son id abrégé dans un message de commit), sinon « à faire » avec la raison.
 - **Captures du testeur** (`moteur/capture.ts`, testé dans `test/capture.test.ts`) : pour une modif d'interface, le
   testeur lance depuis l'appli `node ~/Git/qg-aylabs/moteur/capture.ts --serve "<serveur de dev>" <http://127.0.0.1:PORT/page>`
   (plusieurs adresses, `--wait <ms>`) : ordinateur 1280 px et mobile 375 px, clair et sombre, pleine page, 4 PNG par
