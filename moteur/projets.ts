@@ -443,6 +443,16 @@ export function stuckCommit(task: Pick<ProjetItem, 'comments'>, agents: string[]
 /** Le commentaire d'une tâche bloquée remise « à faire ». */
 export const stuckNote = (hours: number) => `Remise « à faire » : restée « en cours » plus de ${hours} h sans chantier qui y travaille (lancement raté ou coupé). Elle repart au prochain dépilage.`;
 
+/** L'id court d'une tâche (8 premiers caractères d'un UUID), celui que chaque commit qui la livre cite (« (tâche 3e91a7e8) »).
+ *  null pour un id qui n'est pas un UUID : trop court ou trop vague pour être cherché dans les messages de commit. */
+export const shortId = (id: string): string | null => /^[0-9a-f]{8}-/i.test(id) ? id.slice(0, 8).toLowerCase() : null;
+/** Les arguments de `git log` qui trouvent le dernier commit de main dont le message cite l'id court de la tâche
+ *  (texte exact, casse ignorée). null = id pas cherchable. */
+export const taskCommitArgs = (dir: string, id: string): string[] | null => {
+  const short = shortId(id);
+  return short ? ['-C', dir, 'log', '-1', '--format=%h', '-i', '-F', `--grep=${short}`, 'HEAD'] : null;
+};
+
 /** La réponse posée dans la tâche quand elle passe « fait » (DONE) sans repartir au Tech lead. */
 export const deliveredReply = (commit: string) => DONE === 'a_valider' ? `Livrée par le commit ${commit} : elle aurait dû passer à valider, c'est corrigé.` : `Livrée par le commit ${commit} : elle est faite.`;
 
@@ -537,6 +547,7 @@ export function tasksBrief(p: { project: ProjetProject; tasks: ProjetItem[]; sto
 ${lines.join('\n') || '(aucune)'}
 
 ${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : `C'est le chantier du projet « ${p.project.name} »${byStory(tasks, p.stories).includes(' · ') ? ` (${byStory(tasks, p.stories)})` : ''} : toutes ses stories ouvertes, story après story, une tâche à la fois, avec un commit par tâche (si la demande ne vise qu’un thème, seulement les tâches de ce thème).`}
+Chaque commit qui livre une tâche cite son id court (les 8 premiers caractères de l'id) dans son message, par exemple « (tâche ${shortId(tasks[0]?.id ?? '') ?? '3e91a7e8'}) » : le moteur s'en sert pour la passer « ${DONE_WORD} » même sans compte rendu.
 Une tâche qui touche une autre appli que ce dépôt, un accès ou un service extérieur : fais ce qui est possible ici, puis mets-la à vérifier avec tes questions.
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
 Ne t'arrête pas parce que certaines sont déjà faites : signale-les, puis fais les autres.

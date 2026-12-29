@@ -60,7 +60,7 @@ import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeM
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { captureLinks } from './captures.ts';
-import { DONE, DONE_WORD, MAX_TACHES, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, backlogLine, byStory, planBacklog, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, stuckCommit, stuckNote, stuckTasks, tasksBrief, tasksForRepo, type ProjetItem, type ProjetProject, type Report } from './projets.ts';
+import { DONE, DONE_WORD, MAX_TACHES, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, backlogLine, byStory, planBacklog, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, stuckCommit, stuckNote, stuckTasks, taskCommitArgs, tasksBrief, tasksForRepo, type ProjetItem, type ProjetProject, type Report } from './projets.ts';
 
 const QG_URL = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
 const TOKEN = process.env.MOTEUR_TOKEN || '';
@@ -1071,8 +1071,9 @@ async function recoverStuck(items: ProjetItem[], projects?: ProjetProject[]): Pr
     const git = dir && fs.existsSync(path.join(dir, '.git'));
     let commit = stuckCommit(t, AGENTS.map((a) => a.name));
     if (commit && git && !(await commitExists(dir, commit))) commit = null;
-    if (!commit && git && /^[0-9a-f]{8}-/.test(t.id)) commit = await new Promise<string | null>((resolve) =>
-      execFile('git', ['-C', dir, 'log', '-1', '--format=%h', `--grep=${t.id.slice(0, 8)}`, 'HEAD'], { timeout: 10_000 }, (e, out) => resolve(e ? null : String(out).trim() || null)));
+    const args = git ? taskCommitArgs(dir, t.id) : null;
+    if (!commit && args) commit = await new Promise<string | null>((resolve) =>
+      execFile('git', args, { timeout: 10_000 }, (e, out) => resolve(e ? null : String(out).trim() || null)));
     const to = commit ? DONE : 'a_faire';
     const ok = await commentItem(t.id, 'Cheffe de projet', commit ? deliveredReply(commit) : stuckNote(STUCK_HOURS), to).then(() => true, () => false);
     console.log(`${new Date().toISOString()} tâche bloquée « ${t.title} » : ${ok ? (commit ? `livrée par ${commit}, « ${DONE_WORD} »` : 'remise à faire') : 'Projets a refusé'}`);

@@ -29,6 +29,9 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
    n'y arrives pas, ne commite pas et explique pourquoi.
 4. Commite sur `main` : seulement tes fichiers (`git add <fichiers>`, jamais `-A` ni `.`), message en français qui dit ce
    qui change pour Aymeric. L'identité Git (AymericLeFeyer) est déjà réglée par le moteur.
+   Un commit qui livre une tâche de Projets cite toujours son id court (les 8 premiers caractères de l'id) dans son
+   message, par exemple « … (tâche 3e91a7e8) » ; plusieurs tâches dans un commit : tous leurs ids courts. Le moteur
+   cherche cet id dans les messages de commit pour passer la tâche « fait » si le compte rendu manque ou est coupé.
 5. Ne pousse pas et ne lance pas `ship` : c'est le Déployeur qui met en ligne juste après toi, si tu as commité.
 6. Termine par ton compte rendu, court (1 500 caractères au plus), sans titre : d'abord ce qu'Aymeric doit faire ou trancher
    (questions numérotées), puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits.

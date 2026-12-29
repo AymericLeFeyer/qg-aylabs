@@ -97,3 +97,31 @@ test('25/12 : une tâche restée « en cours » sans chantier repart, ou passe �
   assert.equal(stuckCommit(bloquee), null);
   assert.match(stuckNote(2), /« à faire ».*plus de 2 h/);
 });
+
+test('id court d’une tâche : cité dans le brief et retrouvé dans un message de commit (tâche 3e91a7e8)', async () => {
+  const { shortId, taskCommitArgs, tasksBrief } = await import('../moteur/projets.ts');
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const id = '3e91a7e8-b97c-47c4-b92f-0540009616b8';
+  assert.equal(shortId(id), '3e91a7e8');
+  assert.equal(shortId('3E91A7E8-B97C-47C4-B92F-0540009616B8'), '3e91a7e8');
+  assert.equal(shortId('t1'), null);
+  assert.equal(taskCommitArgs('/x', 't1'), null);
+  const brief = tasksBrief({ project: projet('p', 'QG AyLabs', '~/Git/qg-aylabs'), stories: [], tasks: [tache(id, 'p', 'Commits')] });
+  assert.match(brief, /id court.*« \(tâche 3e91a7e8\) »/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qg-tache-'));
+  try {
+    const git = (...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    git('commit', '-q', '--allow-empty', '-m', 'Autre chose');
+    const find = () => execFileSync('git', taskCommitArgs(dir, id)!, { encoding: 'utf8' }).trim();
+    assert.equal(find(), '');
+    git('commit', '-q', '--allow-empty', '-m', 'Consignes : citer l’id court\n\n(Tâche 3E91A7E8)');
+    const sha = git('log', '-1', '--format=%h');
+    git('commit', '-q', '--allow-empty', '-m', 'Encore autre chose');
+    assert.equal(find(), sha);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

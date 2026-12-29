@@ -224,6 +224,8 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   `moteur/projets.ts`) : avant chaque dépilage (nuit et « Lancer »), une tâche « en cours » depuis plus de 2 h
   (`TACHE_BLOQUEE_H`) sans chantier dans le dépôt de son projet ni demande qui la cite passe « fait » si un commit déjà sur
   main la livre (cité dans un compte rendu de la tâche, ou son id abrégé dans un message de commit), sinon « à faire » avec la raison.
+  Pour ça, chaque commit qui livre une tâche cite son id court (29/12, « (tâche 3e91a7e8) ») : règle des consignes du Tech
+  lead et du brief des tâches (`tasksBrief`), cherchée par `taskCommitArgs` (`git log -i -F --grep`).
 - **Tâche en pause** (28/12) : statut `en_pause` de Projets (ajouté dans l'appli Projets), posé par la Cheffe de projet
   sur « annule / mets en pause / pour le moment ». Jamais prête (`ready`, `candidates`) : ni triée, ni annoncée, ni lancée,
   la nuit comme par « Lancer » ; citée par son id, rien ne part à sa place (`paused` de `pickBacklog`). Le départ de la nuit
