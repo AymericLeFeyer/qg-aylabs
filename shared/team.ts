@@ -276,8 +276,8 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'secretaire', name: 'Secrétaire', role: 'Mails des marques', kind: 'agent', team: 'business', color: '#e9c46a',
     look: { glasses: { kind: 'carrees', color: '#7c2d12' }, shirt: { color: '#0f766e' }, neck: { kind: 'collier', color: '#facc15' }, shoes: '#111827', ring: '#e5e7eb' },
-    // en local depuis le 2026-12-26 (choix d'Aymeric) ; sur Claude du 22 au 26/12, en local avant
-    llm: 'local', internet: false,
+    // sur Claude Haiku depuis le 2026-12-29 (choix d'Aymeric : réponses aux mails trop faibles en local) ; en local du 26 au 29/12, sur Claude du 22 au 26/12
+    llm: 'claude-haiku', internet: false,
     mission: 'Résume les échanges, vérifie les dates, tient la note « Échanges » de la vidéo et prépare brouillons, relances et traductions. N’envoie jamais rien.',
     open: { url: 'https://aylabs-creator-studio.lefeyer.fr/mails', label: 'Mails' },
     // moteur/mails.ts : les fils dont le dernier message n'est pas d'Aymeric ; sa ronde prévient dans Business
@@ -287,7 +287,7 @@ export const AGENTS: AgentDef[] = [
       { label: 'Le texte entier des mails dont parle Aymeric (boîte mail de Creator Studio)', url: 'mails-complets:' },
     ] },
     grants: [{ tool: 'creator-studio', access: 'ecriture', via: 'api', note: 'boîte mail : propose, n’envoie jamais' }],
-    today: 'De nouveau en local (Ollama) depuis le 26/12 : sur Telegram, dans « Demander » et dans News (interview du matin), elle dit quels mails attendent ta réponse et trie les importants (qui traînent depuis 2 jours, alerte dans le sujet Business). Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo) : aucun mail ne part dans le cloud.', running: 'appli',
+    today: 'Sur Claude Haiku depuis le 29/12 : sur Telegram, dans « Demander » et dans News (interview du matin), elle dit quels mails attendent ta réponse et trie les importants (qui traînent depuis 2 jours, alerte dans le sujet Business). Dans Creator Studio, c’est elle qui tient la boîte mail (résumés, brouillons, traductions, dates, note de vidéo).', running: 'appli',
     with: ['contrats'],
   },
 
