@@ -226,6 +226,11 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   main la livre (cité dans un compte rendu de la tâche, ou son id abrégé dans un message de commit), sinon « à faire » avec la raison.
   Pour ça, chaque commit qui livre une tâche cite son id court (29/12, « (tâche 3e91a7e8) ») : règle des consignes du Tech
   lead et du brief des tâches (`tasksBrief`), cherchée par `taskCommitArgs` (`git log -i -F --grep`).
+- **Défaut repéré en chemin** (29/12, `readDefauts` / `noteDefauts` / `defautsSansTache` de `moteur/projets.ts`) : un
+  défaut laissé de côté ou une vérification restante, le Tech lead le note par une ligne `DEFAUT_NOTE: <dépôt ou projet> |
+  <titre> | <constat>` (`DEFAUT_RULES`, dans chaque chantier et dans `tasksBrief`) ; le moteur crée la tâche (story
+  « Défauts repérés » du projet, sans doublon de titre ouvert) et le compte rendu dit « Noté dans Projets : … ». Filet : un
+  « non corrigé », « reste à voir »… sans aucune ligne DEFAUT_NOTE → « ⚠️ Défaut cité sans tâche » au compte rendu.
 - **Tâche en pause** (28/12) : statut `en_pause` de Projets (ajouté dans l'appli Projets), posé par la Cheffe de projet
   sur « annule / mets en pause / pour le moment ». Jamais prête (`ready`, `candidates`) : ni triée, ni annoncée, ni lancée,
   la nuit comme par « Lancer » ; citée par son id, rien ne part à sa place (`paused` de `pickBacklog`). Le départ de la nuit

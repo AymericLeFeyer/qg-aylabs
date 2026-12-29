@@ -549,6 +549,7 @@ ${lines.join('\n') || '(aucune)'}
 ${p.story ? `C'est le chantier de la story « ${p.story.title} »${p.story.description ? ` (${p.story.description.replace(/\s+/g, ' ').slice(0, 600)})` : ''} : prends toutes ses tâches ci-dessus, une par une, avec un commit par tâche.` : `C'est le chantier du projet « ${p.project.name} »${byStory(tasks, p.stories).includes(' · ') ? ` (${byStory(tasks, p.stories)})` : ''} : toutes ses stories ouvertes, story après story, une tâche à la fois, avec un commit par tâche (si la demande ne vise qu’un thème, seulement les tâches de ce thème).`}
 Chaque commit qui livre une tâche cite son id court (les 8 premiers caractères de l'id) dans son message, par exemple « (tâche ${shortId(tasks[0]?.id ?? '') ?? '3e91a7e8'}) » : le moteur s'en sert pour la passer « ${DONE_WORD} » même sans compte rendu.
 Une tâche qui touche une autre appli que ce dépôt, un accès ou un service extérieur : fais ce qui est possible ici, puis mets-la à vérifier avec tes questions.
+Un défaut repéré en chemin et non corrigé (hors périmètre), ou une vérification qui reste à faire : ne sors pas du périmètre, mais note-le en tâche par une ligne DEFAUT_NOTE (voir plus haut), en plus du compte rendu.
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
 Ne t'arrête pas parce que certaines sont déjà faites : signale-les, puis fais les autres.
 À la toute fin de ton compte rendu, une ligne pour CHAQUE tâche ci-dessus, sans en oublier, exactement sous l'une de ces formes :
@@ -633,4 +634,65 @@ export async function settleTasks(r: Report, taken: string[], author: string, ex
     await comment(id, author, `Pas faite cette fois : ${why}.`, back).then((i) => left.push(`${i.title} (${why})`), () => failed.push(id));
   }
   return { done, check, asked, left, failed };
+}
+
+// ── Défauts repérés pendant un chantier (29/12, tâche 9c9718c1) ────────────────────────────────────────────────────────
+// Le 28/12, le Tech lead avait écrit « défaut antérieur, non corrigé » dans un compte rendu de nuit, sans tâche : perdu.
+// Il note désormais chaque défaut hors périmètre par une ligne DEFAUT_NOTE ; le moteur la change en tâche dans le bon projet
+// (story « Défauts repérés »), et signale un défaut cité dans le compte rendu sans cette ligne.
+export const DEFAUTS_STORY = 'Défauts repérés';
+export const DEFAUT_RULES = `Un défaut repéré pendant le chantier que tu ne corriges pas (hors périmètre, antérieur) ou une vérification qui reste
+à faire (« à voir à l'écran ») : ne le corrige pas, mais note-le en tâche, en plus de le dire dans le compte rendu, par une
+ligne à la fin (3 au plus), le moteur la crée dans le bon projet de Projets :
+DEFAUT_NOTE: <dossier dans ~/Git ou nom du projet dans Projets> | <titre court> | <le constat : où, ce qu'on voit, comment le revoir>`;
+
+export interface Defaut { where: string; title: string; text: string }
+/** Les défauts notés par le Tech lead (3 au plus, sans doublon de titre). */
+export function readDefauts(report: string): Defaut[] {
+  const out: Defaut[] = [];
+  for (const m of report.matchAll(/^\s*DEFAUT_NOTE\s*:\s*([^|\n]+)\|\s*([^|\n]+)(?:\|\s*(.+))?$/gim)) {
+    const where = m[1]!.trim().replace(/^~\/Git\//, '').replace(/\/$/, ''), title = m[2]!.trim().replace(/^[«“"]\s*|\s*[»”"]$/g, '').slice(0, 200);
+    if (where && title && !out.some((d) => d.title.toLowerCase() === title.toLowerCase())) out.push({ where, title, text: (m[3] ?? '').trim().slice(0, 4000) });
+  }
+  return out.slice(0, 3);
+}
+export const stripDefauts = (s: string) => s.replace(/^\s*DEFAUT_NOTE\s*:.*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+
+/** Ce qui, dans un compte rendu, annonce un défaut laissé de côté. « par défaut » ne compte pas. */
+const DEFAUT_HINT = /\bnon corrig|\bpas corrig|\breste[s]? à (voir|vérifier|essayer|regarder|corriger)\b|\bdéfauts? (antérieur|repéré|existant|vu|constaté|hors)|\bbug (antérieur|repéré|existant)/i;
+/** Le filet : les phrases du compte rendu qui citent un défaut alors qu'aucune ligne DEFAUT_NOTE n'en a fait une tâche. */
+export function defautsSansTache(report: string, notes: Defaut[]): string[] {
+  if (notes.length) return [];
+  return stripDefauts(report).split(/\n+|(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Ý«*-])/).map((s) => s.replace(/^[\s*>-]+/, '').trim())
+    .filter((s) => s && !/^TACHE_/.test(s) && DEFAUT_HINT.test(s)).map((s) => s.slice(0, 240)).slice(0, 3);
+}
+
+/** Le projet d'un défaut : dossier ~/Git/<where>, nom ou id de projet ; sinon le projet du dépôt du chantier. */
+export function defautProject(where: string, projects: ProjetProject[], repo: string): ProjetProject | null {
+  const live = projects.filter((p) => !p.archived);
+  const w = where.trim().toLowerCase();
+  return live.find((p) => p.folder === `~/Git/${where}`) ?? live.find((p) => p.name.trim().toLowerCase() === w || p.id === where)
+    ?? live.find((p) => p.folder === `~/Git/${repo}`) ?? null;
+}
+
+/** Crée les tâches des défauts (story « Défauts repérés » du projet, créée au besoin ; une tâche ouverte du même titre
+ *  n'est pas refaite) et rend les lignes du compte rendu. */
+export async function noteDefauts(defauts: Defaut[], repo: string, origin: string, author = 'Cheffe de projet'): Promise<string[]> {
+  if (!defauts.length) return [];
+  const [projects, open] = await Promise.all([listProjets(), listItems('status=open')]);
+  const lines: string[] = [];
+  for (const d of defauts) {
+    const project = defautProject(d.where, projects, repo);
+    if (!project) { lines.push(`« ${d.title} » pas noté : aucun projet « ${d.where} » dans Projets`); continue; }
+    const mine = open.filter((i) => i.projectId === project.id);
+    if (mine.some((i) => i.kind === 'tache' && i.title.trim().toLowerCase() === d.title.toLowerCase())) { lines.push(`« ${d.title} » (${project.name}, déjà notée)`); continue; }
+    try {
+      let story = mine.find((i) => i.kind === 'story' && i.title === DEFAUTS_STORY);
+      if (!story) { story = await addTask({ projectId: project.id, kind: 'story', title: DEFAUTS_STORY, description: 'Les défauts repérés par le Tech lead pendant un chantier, laissés de côté (hors périmètre).' }); open.push(story); }
+      const task = await addTask({ projectId: project.id, parentId: story.id, title: d.title, description: `${d.text || d.title}\n\nRepéré par le Tech lead pendant ${origin.slice(0, 300)}, noté par la ${author}.` });
+      open.push(task);
+      lines.push(`« ${d.title} » (${project.name})`);
+    } catch (e) { lines.push(`« ${d.title} » pas noté (${(e as Error).message})`); }
+  }
+  return lines;
 }

@@ -60,7 +60,7 @@ import { Indisponible, LOCAL_TOOLS_RULES, MAJ_DEMANDE, MAJ_OUTILS, RICK, claudeM
 import { cutMessage, forget, note, step as noteStep, takeOrphans, type EnCours } from './coupes.ts';
 import { RepoLocks, addCopy, aheadOf, branchExists, branchOf, copyDir, mergeCopy, removeCopy } from './copies.ts';
 import { captureLinks } from './captures.ts';
-import { DONE, DONE_WORD, MAX_TACHES, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, backlogLine, byStory, planBacklog, commentItem, deliveredCommit, deliveredReply, followUp, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, stuckCommit, stuckNote, stuckTasks, taskCommitArgs, tasksBrief, tasksForRepo, type ProjetItem, type ProjetProject, type Report } from './projets.ts';
+import { DONE, DONE_WORD, MAX_TACHES, doneLine, PROJETS_RULES, WANTS_TASKS, backlogFor, backlogLine, byStory, planBacklog, commentItem, deliveredCommit, deliveredReply, defautsSansTache, followUp, noteDefauts, readDefauts, stripDefauts, namedStory, namedTasks, repoFromProjets, listItems as projetItems, listProjets, parseProjetActions, mergeReport, readReport, runProjets, settleTasks, startTasks, stripReport, stuckCommit, stuckNote, stuckTasks, taskCommitArgs, tasksBrief, tasksForRepo, type ProjetItem, type ProjetProject, type Report } from './projets.ts';
 
 const QG_URL = (process.env.QG_URL || 'https://qg.lefeyer.fr').replace(/\/$/, '');
 const TOKEN = process.env.MOTEUR_TOKEN || '';
@@ -1297,6 +1297,20 @@ ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(S
       const toCheck = check.length + asked.length;
       if (ticked.length || toCheck) await step('chef-projet', [ticked.length && `${ticked.length} ${DONE_WORD}`, toCheck && `${toCheck} à vérifier`].filter(Boolean).join(', ') + ' dans Projets');
     }
+    // défauts repérés et laissés de côté : notés en tâche par la Cheffe de projet (lignes DEFAUT_NOTE), sinon signalés
+    const defauts = async (body: string, where: string, said = ''): Promise<string> => {
+      const notes = readDefauts(`${body}\n${said}`);
+      const loose = defautsSansTache(body, notes);
+      let add = '';
+      if (notes.length) {
+        await step('chef-projet', `note ${notes.length > 1 ? `${notes.length} défauts repérés` : 'un défaut repéré'} dans Projets`);
+        const lines = await noteDefauts(notes, where, `le chantier « ${summary(String(text))} » (${where})`).catch((e: Error) => [`pas notés (${e.message})`]);
+        add += `\n\nNoté dans Projets : ${lines.join(' · ')}.`;
+      }
+      if (loose.length) add += `\n\n⚠️ Défaut cité sans tâche dans Projets (à noter) : ${loose.map((l) => `« ${l} »`).join(' · ')}`;
+      return stripDefauts(body) + add;
+    };
+    out.text = await defauts(out.text, repo, 'said' in out && out.said ? out.said : '');
     // la partie de la demande qui se fait dans un autre dépôt (le QG surtout) : un second chantier dans la foulée
     const suites = readSuites(out.text, repos, repo);
     out.text = stripSuites(out.text);
@@ -1306,7 +1320,7 @@ ${tasksBrief(backlog)}` : String(text), history, model, held, summary: summary(S
       const more = await work({ ask: String(ask), repo: s.repo, name: String(name).slice(0, 40), suite: true, history, model, summary: summary(s.text), step, log, mark,
         text: `${s.text}\n\nC'est la suite d'une demande d'Aymeric, déjà faite dans ${repo}${out.commits.length ? ` (commits ${out.commits.map((c) => c.split(' ')[0]).join(', ')})` : ''} :\n« ${String(text).slice(0, 1500)} »` });
       if (more.refused) { out.text += `\n\nSuite dans ${s.repo} pas lancée : ${more.refused}. À redemander : ${s.text.slice(0, 300)}`; continue; }
-      out.text += `\n\n**Suite dans ${s.repo}**\n${stripSuites(stripReport(more.text))}`;
+      out.text += `\n\n**Suite dans ${s.repo}**\n${await defauts(stripSuites(stripReport(more.text)), s.repo, 'said' in more && more.said ? more.said : '')}`;
       out.commits.push(...more.commits);
       if (more.shipped === 'ko' || (more.shipped === 'ok' && out.shipped === 'non')) out.shipped = more.shipped;
     }

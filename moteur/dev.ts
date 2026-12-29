@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { conversation } from '../shared/routing.ts';
 import { publishCaptures } from './captures.ts';
+import { DEFAUT_RULES } from './projets.ts';
 import type { Turn } from '../shared/types.ts';
 
 export const GIT = path.join(os.homedir(), 'Git');
@@ -125,6 +126,8 @@ et ne les commite pas ; ajoute seulement tes propres fichiers (git add <tes fich
 ${opts.busy.slice(0, 40).map((f) => `- ${f}`).join('\n')}
 ` : ''}
 ${opts.suite ? '' : `\n${SUITE_RULES}\n`}
+${DEFAUT_RULES}
+
 ${before}La demande :
 ${opts.text.slice(0, 6000)}`;
 }

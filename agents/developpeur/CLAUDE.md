@@ -44,6 +44,11 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
    (la raison, elle repasse à faire). Une tâche faite n'est jamais « à vérifier » sans question.
    Une tâche d'un projet sans dépôt à lui (Money, Homelab…) faite dans un autre dépôt : tes lignes TACHE_ gardent l'id de
    la tâche d'origine (le moteur la commente et change son statut). Jamais de tâche de suivi dans le projet du dépôt.
+7. Un défaut repéré en chemin que tu ne corriges pas (antérieur, hors périmètre) ou une vérification qui reste à faire
+   (« à voir à l'écran ») : ne sors pas du périmètre, mais note-le en tâche, en plus de le dire dans le compte rendu, par
+   une ligne à la fin (3 au plus) : `DEFAUT_NOTE: <dossier dans ~/Git ou nom du projet> | <titre court> | <constat>`.
+   Le moteur crée la tâche dans le bon projet de Projets (story « Défauts repérés ») et ajoute « Noté dans Projets : … ».
+   Un « non corrigé » ou « reste à voir » sans cette ligne est signalé à Aymeric comme défaut sans tâche.
 
 ## Mémoire du projet
 Tu peux ajouter ou mettre à jour un souvenir dans la mémoire Claude Code du projet travaillé

@@ -125,3 +125,40 @@ test('id court d’une tâche : cité dans le brief et retrouvé dans un message
     assert.equal(find(), sha);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('défaut repéré pendant un chantier : noté par DEFAUT_NOTE, sinon signalé (tâche 9c9718c1)', async () => {
+  const { readDefauts, stripDefauts, defautsSansTache, defautProject, tasksBrief, DEFAUT_RULES } = await import('../moteur/projets.ts');
+  // le compte rendu du 28/12 (aa1f4d0 dans Projets) : deux points laissés de côté, aucune tâche
+  const cr = `- Commit aa1f4d0 : colonne « En pause ».
+- Défaut antérieur, non corrigé : le titre d'une fiche de story est écrasé, et la fin d'un titre est coupée sur mobile.
+- La colonne « En pause » d'un projet reste à voir à l'écran.
+- Le tri par défaut est gardé.
+TACHE_FAITE: abc | fait`;
+  const filet = defautsSansTache(cr, []);
+  assert.equal(filet.length, 2);
+  assert.match(filet[0]!, /fiche de story/);
+  assert.match(filet[1]!, /En pause/);
+  assert.ok(!filet.some((l) => /tri par défaut/.test(l)), '« par défaut » n’est pas un défaut');
+
+  const noted = `${cr}
+DEFAUT_NOTE: projets | Fiche de story : titre écrasé et fin de titre coupée sur mobile | Vu en livrant aa1f4d0.
+DEFAUT_NOTE: ~/Git/projets/ | « Vérifier à l'écran la colonne En pause d'un projet »
+DEFAUT_NOTE: projets | fiche de story : titre écrasé et fin de titre coupée sur mobile | doublon`;
+  const d = readDefauts(noted);
+  assert.deepEqual(d.map((x) => [x.where, x.title]), [['projets', 'Fiche de story : titre écrasé et fin de titre coupée sur mobile'], ['projets', "Vérifier à l'écran la colonne En pause d'un projet"]]);
+  assert.equal(d[0]!.text, 'Vu en livrant aa1f4d0.');
+  assert.deepEqual(defautsSansTache(noted, d), [], 'noté : pas de filet');
+  assert.ok(!/DEFAUT_NOTE/.test(stripDefauts(noted)));
+
+  // le bon projet : dossier, nom, sinon celui du dépôt du chantier
+  assert.equal(defautProject('projets', projets, 'qg-aylabs')?.id, 'projets');
+  assert.equal(defautProject('Money', projets, 'qg-aylabs')?.id, 'money');
+  assert.equal(defautProject('inconnu', projets, 'qg-aylabs')?.id, 'qg-aylabs');
+  assert.equal(defautProject('inconnu', projets, 'ailleurs'), null);
+
+  // la règle est dans le brief des tâches et dans les consignes de chaque chantier
+  assert.match(tasksBrief({ project: projets[2]!, tasks: [items[2]!], stories: [] }), /DEFAUT_NOTE/);
+  assert.match(DEFAUT_RULES, /DEFAUT_NOTE: <dossier/);
+  const { devPrompt } = await import('../moteur/dev.ts');
+  assert.match(devPrompt({ repo: 'qg-aylabs', name: 'Tech lead', text: 'x' }), /DEFAUT_NOTE/);
+});
