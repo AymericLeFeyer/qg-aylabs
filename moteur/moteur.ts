@@ -103,10 +103,11 @@ function claudeBin(): string {
 
 /** Un appel à Claude sans outils : la consigne, la demande, le texte de la réponse. */
 /** `mcp` : les outils d'un serveur MCP pour cet appel (le Domoticien et ha-mcp), rien d'autre. */
-function think({ model, system, prompt, agent, mcp }: { model: string; system: string; prompt: string; agent?: string; mcp?: { server: string; tools?: string[]; readOnly?: boolean; unlock?: string[] } }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
+/** `bare` : sans les réglages ni la mémoire de l'utilisateur (~/.claude/CLAUDE.md…), seulement la consigne donnée (tâches des applis). */
+function think({ model, system, prompt, agent, mcp, bare }: { model: string; system: string; prompt: string; agent?: string; mcp?: { server: string; tools?: string[]; readOnly?: boolean; unlock?: string[] }; bare?: boolean }, ms = 80_000): Promise<{ text: string; cost: number | null }> {
   const tools = mcp ? claudeMcpArgs({ file: claudeMcpFile(mcp.server, CACHE), server: mcp.server, tools: mcp.tools ?? [], readOnly: mcp.readOnly, unlock: mcp.unlock }) : [];
   return new Promise((resolve, reject) => {
-    const child = spawn(claudeBin(), ['-p', '--model', model, '--output-format', 'json', '--tools', '', ...tools, '--system-prompt', system], {
+    const child = spawn(claudeBin(), ['-p', '--model', model, '--output-format', 'json', '--tools', '', ...(bare ? ['--setting-sources', ''] : []), ...tools, '--system-prompt', system], {
       cwd: CACHE, env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'qg-aylabs-moteur' },
     });
     let out = '', err = '';
@@ -1349,15 +1350,21 @@ Un commit qui couvre la tâche = TACHE_FAITE, jamais TACHE_A_VERIFIER « à conf
 // Une appli de la maison confie une tâche à son agent (la boîte mail de Creator Studio → la Secrétaire, Books → le Bibliothécaire) :
 // les consignes de l'agent d'abord, puis celles de l'appli ; avec le modèle de l'agent (Ollama ou Claude, depuis le 22/12).
 const POUR_APPLI = new Set(['secretaire', 'bibliothecaire']);
+/** La fiche d'un agent pour une appli : sans ses sections de conversation (« ## Quand Aymeric te pose… »). */
+function appRules(md: string): string {
+  return md.split(/^(?=## )/m).filter((part) => !/^## Quand Aymeric te pose/.test(part)).join('').trim();
+}
 async function forApp(p: { agent: string; label?: string; system: string; prompt: string; schema?: Record<string, unknown> }): Promise<{ text: string }> {
   const agent = AGENTS.find((a) => a.id === p.agent);
   if (!agent || !POUR_APPLI.has(agent.id)) throw new Error(`Agent non ouvert aux applis : ${p.agent}`);
   const persona = path.join(ROOT, 'agents', agent.id, 'CLAUDE.md');
-  const rules = fs.existsSync(persona) ? fs.readFileSync(persona, 'utf8') : `Tu es ${agent.name} (${agent.role}) : ${agent.mission}`;
+  // les consignes de conversation (« Quand Aymeric te pose une question ») ne servent pas aux applis : la Secrétaire en faisait des comptes rendus au lieu d'un brouillon (29/12)
+  const rules = appRules(fs.existsSync(persona) ? fs.readFileSync(persona, 'utf8') : `Tu es ${agent.name} (${agent.role}) : ${agent.mission}`);
   const system = `${rules}\n\n## La tâche que te confie l'appli\n${p.system}`;
   if (agent.llm === 'local') return { text: (await thinkLocal({ agent: agent.id, system, prompt: p.prompt, schema: p.schema, timeoutMs: 420_000 })).text };
   // Claude n'a pas le `format` d'Ollama : le schéma passe dans la consigne, et la réponse est débarrassée d'un éventuel ```json
-  const out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', prompt: p.prompt,
+  // `bare` : sans la mémoire globale d'Aymeric, qui la faisait parler de ses sorties du samedi dans un mail (29/12)
+  const out = await think({ agent: agent.id, model: MODELS[agent.llm] ?? 'claude-sonnet-5-5', prompt: p.prompt, bare: true,
     system: p.schema ? `${system}\n\nRéponds UNIQUEMENT par un objet JSON valide qui suit ce schéma JSON, sans texte autour :\n${JSON.stringify(p.schema)}` : system }, 300_000);
   return { text: p.schema ? jsonOnly(out.text) : out.text };
 }
