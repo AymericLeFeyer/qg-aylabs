@@ -1578,9 +1578,9 @@ if (/^\d{2}:\d{2}$/.test(NUIT)) {
     if (msg && telegram) void telegram.notify(msg, 'chef-projet').catch((e: Error) => log(`Telegram : ${e.message}`));
   }, 60_000).unref();
 }
-// les mises à jour Proxmox de la nuit (moteur/majnuit.ts) : de PROXMOX_MAJ (23 h, « off » pour couper) à PROXMOX_MAJ_FIN (5 h),
+// les mises à jour Proxmox de la nuit (moteur/majnuit.ts) : de PROXMOX_MAJ (3 h, « off » pour couper) à PROXMOX_MAJ_FIN (6 h),
 // juste après les sauvegardes ; pas cassant → intervention du Sysadmin avec le GO de la demande d'Aymeric (24/12), sinon elle attend son GO
-const MAJ_NUIT = process.env.PROXMOX_MAJ ?? '23:00', MAJ_NUIT_FIN = process.env.PROXMOX_MAJ_FIN ?? '05:00';
+const MAJ_NUIT = process.env.PROXMOX_MAJ ?? '03:00', MAJ_NUIT_FIN = process.env.PROXMOX_MAJ_FIN ?? '06:00';
 if (/^\d{2}:\d{2}$/.test(MAJ_NUIT) && process.env.INTERVENTIONS !== 'off') {
   const file = path.join(CACHE, 'proxmox-maj-nuit.txt');
   const log = (m: string) => console.log(`${new Date().toISOString()} mises à jour Proxmox : ${m}`);
@@ -1606,7 +1606,7 @@ if (/^\d{2}:\d{2}$/.test(MAJ_NUIT) && process.env.INTERVENTIONS !== 'off') {
       try { cfg = proxmoxConfig(); } catch { cfg = null; }
       if (!cfg) return log('Proxmox pas branché sur le Mac');
       const [jobs, tasks] = await Promise.all([proxmoxGet<PveBackupJob[]>(cfg, '/cluster/backup'), proxmoxGet<PveNodeTask[]>(cfg, '/cluster/tasks')]);
-      const wait = apresSauvegardes(jobs, tasks, at(nuit, '20:00'), Date.now(), at(nuit, '02:00'));
+      const wait = apresSauvegardes(jobs, tasks, at(nuit, '20:00'), Date.now(), at(nuit, MAJ_NUIT));
       if (wait) { if (wait !== waitLogged) log(`attend : ${wait}`); waitLogged = wait; return; }
       // la nuit est notée dès le départ : une erreur ne la relance pas toutes les 10 minutes
       fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(file, nuit);

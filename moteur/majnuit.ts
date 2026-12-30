@@ -1,9 +1,10 @@
 // Les mises à jour Proxmox de la nuit (demande d'Aymeric, 24/12/2026) : « une routine la nuit qui check les mises à jour
 // proxmox, regarde si rien n'est breaking, et les applique directement. Optiplex en dernier, pas de GO attendu. […] Programme
 // ça toujours juste après les backups proxmox. »
-// - À partir de PROXMOX_MAJ (23 h par défaut, « off » pour couper) et jusqu'à PROXMOX_MAJ_FIN (5 h), toutes les 10 min :
+// - À partir de PROXMOX_MAJ (3 h par défaut, « off » pour couper) et jusqu'à PROXMOX_MAJ_FIN (6 h), toutes les 10 min :
+//   (30/12 : plus à 23 h, le redémarrage de l'optiplex avait coupé le film d'Aymeric sur Plex ; sauvegardes à 1 h)
 //   on part seulement quand les sauvegardes de la nuit sont finies (un vzdump de la nuit terminé, aucun en cours, aucun job
-//   qui démarre dans les 3 h : le samedi, on attend celui du dimanche 1 h). Sans aucune sauvegarde cette nuit : départ à 2 h.
+//   qui démarre dans les 3 h : ). Sans aucune sauvegarde cette nuit : départ dès PROXMOX_MAJ.
 // - Chaque nœud : apt-get update puis simulation (apt-get -s full-upgrade) par SSH. Rien n'est « breaking » si la simulation
 //   passe, ne retire aucun paquet et ne change pas de version majeure de Proxmox VE.
 // - Pas breaking : une intervention du Sysadmin (moteur/intervention.ts) avec le GO déjà donné par cette demande, plan
