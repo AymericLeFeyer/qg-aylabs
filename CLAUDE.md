@@ -103,6 +103,13 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   ligne de log, pas d'alerte.
 - Poste dans le labo : un fauteuil de lecture dans le coin de la salle loisirs (`post('bibliothecaire', …)`).
 
+## Les rappels de Cars
+- `moteur/voitures.ts`, sans IA : chaque matin à `RAPPELS_VOITURE` (09:00 par défaut, heure de Paris, `off` pour couper),
+  `GET <CARS_URL>/api/rappels` (`~/Git/cars`, stack `cars` :3350, par le tunnel Pangolin du Mac, sans jeton) → un mot par
+  voiture dans Maison, avec un bouton vers sa page. Redit si l'état change, ou chaque semaine tant qu'un contrôle ou un
+  entretien dépassé n'est pas fait (`rappels-voiture.json` dans le cache). Cars injoignable : nouvel essai toutes les
+  15 min jusqu'à 21 h, une ligne de log.
+
 ## Conversation, modifications, Mécano
 - Telegram garde les 3 derniers échanges (oubliés après 12 h de silence, `/nouveau` pour repartir de zéro), dans
   `~/Library/Caches/qg-aylabs/telegram-conversation.json`. Ils vont au Standardiste (une suite reste chez le même agent)

@@ -41,6 +41,7 @@ import { PEOPLE_RULES, parsePeopleActions, runPeople } from './people.ts';
 import { askedFor, PLANNING_RULES, knownFrom, parsePlanningActions, runPlanning, studioCall, type PlanningKnown } from './planning.ts';
 import { startVeille } from './veille.ts';
 import { startRelanceLecture } from './lecture.ts';
+import { startRappelsVoiture } from './voitures.ts';
 import { startCi } from './ci.ts';
 import { REPAS_RULES, parseRepas, runRepas, type Meal } from './repas.ts';
 import { proxmoxBrief, proxmoxConfig, proxmoxGet, proxmoxReport, type PveBackupJob, type PveNodeTask } from './proxmox.ts';
@@ -1002,6 +1003,11 @@ if (telegram && process.env.RICK_RONDE !== 'off') startRonde({ cache: CACHE, not
 const LECTURE = process.env.RELANCE_LECTURE ?? '20:30';
 if (telegram && /^\d{2}:\d{2}$/.test(LECTURE)) startRelanceLecture({ cache: CACHE, at: LECTURE,
   send: (text, lien) => telegram.rappel(text, lien, 'bibliothecaire'), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
+// les rappels de Cars : chaque matin à RAPPELS_VOITURE (09:00 par défaut, « off » pour couper), sans IA, un mot par voiture
+// dans Maison (pression des pneus, révision, contrôle technique… ; moteur/voitures.ts)
+const VOITURES = process.env.RAPPELS_VOITURE ?? '09:00';
+if (telegram && /^\d{2}:\d{2}$/.test(VOITURES)) startRappelsVoiture({ cache: CACHE, at: VOITURES,
+  send: (text, lien) => telegram.rappel(text, lien, 'domotique'), log: (m) => console.log(`${new Date().toISOString()} ${m}`) });
 /** Watched : un film vient d'être fini sur Plex → le Vidéothécaire demande la note. */
 async function filmVu(f: FilmVu) {
   if (!telegram) throw new Error('Telegram n’est pas configuré sur le Mac (TELEGRAM_BOT_TOKEN)');
