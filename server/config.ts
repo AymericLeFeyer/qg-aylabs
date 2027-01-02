@@ -43,7 +43,7 @@ export const NO_PROBES = process.env.NO_PROBES === '1';
 /** Adresses des machines sondées : le homelab, le Mac mini, le NAS, Home Assistant. */
 export const HOSTS: Record<ProbeHost, string> = {
   homelab: process.env.HOMELAB_HOST || '192.168.68.87',
-  mac: process.env.MAC_HOST || '192.168.68.97',
+  mac: process.env.MAC_HOST || '192.168.68.79',
   nas: process.env.NAS_HOST || '192.168.68.99',
   /** Home Assistant OS (ha-mcp en module complémentaire). */
   ha: process.env.HA_HOST || '192.168.68.65',

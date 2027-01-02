@@ -17,7 +17,7 @@ services:
       AGENT_TOKEN: ${AGENT_TOKEN:-}
       # Machines sondées pour l'état des outils.
       HOMELAB_HOST: ${HOMELAB_HOST:-192.168.68.87}
-      MAC_HOST: ${MAC_HOST:-192.168.68.97}
+      MAC_HOST: ${MAC_HOST:-192.168.68.79}
       NAS_HOST: ${NAS_HOST:-192.168.68.99}
     volumes:
       - qg-aylabs-data:/app/data
