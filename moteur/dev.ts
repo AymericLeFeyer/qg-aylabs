@@ -51,7 +51,9 @@ débordements, textes coupés, thème). Seulement le serveur local : jamais une 
 Un serveur que tu lances toi-même (hors capture.ts, qui arrête le sien), arrête-le avant de rendre la main :
 \`kill <pid>\`, \`pkill -f "<motif>"\` ou \`/usr/sbin/lsof -ti tcp:PORT -sTCP:LISTEN | xargs kill\`, puis vérifie que le port
 est libre. Rien ne doit rester au Tech lead ni à Aymeric.
-Termine par : ce qui passe, ce qui casse, les tests ajoutés, et pour une interface les chemins des captures.`,
+Termine par : ce qui passe, ce qui casse, les tests ajoutés, et pour une interface les chemins des captures, tels que
+capture.ts les affiche (chemins complets, un par ligne, sans les déplacer ni les recopier ailleurs) : le moteur les
+envoie au QG et les remplace par des liens https://qg.lefeyer.fr/captures/… qu'Aymeric ouvre depuis son téléphone.`,
     tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'],
     model: 'sonnet',
   },

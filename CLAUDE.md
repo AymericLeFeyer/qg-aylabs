@@ -250,6 +250,10 @@ Pas d'interface d'habillage. Quand Aymeric dit « mets une casquette rouge au Mo
   (`https://qg.lefeyer.fr/captures/<lot>` = galerie, ou le PNG). Le QG les garde 7 jours dans `DATA_DIR/captures`
   (`server/captures.ts`, purge au démarrage puis chaque heure). Le résumé Telegram garde ces liens ; le QG rend les URL
   des réponses cliquables (`web/src/components/Linked.tsx`).
+  Le 01/01, les liens manquaient : la session du testeur a son propre dossier temporaire (`…/scratchpad/qg-captures`),
+  le moteur ne cherchait que dans le sien. Il lit maintenant aussi le dossier cité dans le compte rendu (seulement sous
+  /private/tmp ou /private/var/folders, `inTempDir`), et des PNG cités hors d'un lot (`…/scratchpad/shots/x.png`,
+  `findLoose`) partent dans un lot `vrac-<heure>`.
 - **Chef vidéo** (`chef-video`, `agents/chef-video/CLAUDE.md`) : pilote chaque vidéo ; son contexte `atelier:` réunit
   l'état de toute son équipe (`with`). L'orchestration vit dans Montage Studio (`~/Git/aylabs-remotion/montage`).
 - **Sysadmin** (id `mecano`, ex-Veilleur + Mécano) : rondes du Veilleur (veille 10 min, CI 30 min) ; une alerte

@@ -271,3 +271,54 @@ test('Telegram : les liens des captures restent sous le résumé, 3 au plus, san
   assert.deepEqual(captureLinks(t), ['https://qg.lefeyer.fr/captures/2026-12-23T10-00-00-000Z', 'https://qg.lefeyer.fr/captures/lot-2/1-a-mobile-clair.png', 'https://qg.lefeyer.fr/captures/lot-3']);
   assert.deepEqual(captureLinks('rien ici https://qg.lefeyer.fr/demander'), []);
 });
+
+// 01/01 : la session du testeur a son propre dossier temporaire (…/scratchpad), que le moteur ne connaît pas ; ses
+// captures restaient des chemins du Mac dans le compte rendu
+test('captures : le lot est lu dans le dossier cité par le compte rendu (scratchpad de la session du testeur)', async () => {
+  const scratch = fs.realpathSync(tmp('scratchpad'));
+  const dir = path.join(scratch, 'qg-captures', LOT);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['1-fiche-ordinateur-clair.png', '1-fiche-mobile-sombre.png']) fs.writeFileSync(path.join(dir, f), PNG);
+  const moteurRoot = tmp('moteur-vide'); // le dossier du moteur ne contient pas ce lot
+  const sent: string[] = [];
+  const report = `Captures :\n  - ${dir}/1-fiche-ordinateur-clair.png\n  - ${dir}/1-fiche-mobile-sombre.png`;
+  const out = await publishCaptures(report, { root: moteurRoot, base: BASE, post: async (lot, file) => { sent.push(`${lot}/${file}`); return true; } });
+  assert.deepEqual(sent.sort(), [`${LOT}/1-fiche-mobile-sombre.png`, `${LOT}/1-fiche-ordinateur-clair.png`]);
+  assert.equal(out, `Captures :\n  - ${BASE}/captures/${LOT}/1-fiche-ordinateur-clair.png\n  - ${BASE}/captures/${LOT}/1-fiche-mobile-sombre.png`);
+  assert.ok(!out.includes(scratch));
+  fs.rmSync(scratch, { recursive: true, force: true }); fs.rmSync(moteurRoot, { recursive: true, force: true });
+});
+
+test('captures : un dossier cité hors des dossiers temporaires n’est jamais lu', async () => {
+  const home = path.join(os.homedir(), 'qg-captures-jamais-la');
+  const sent: string[] = [];
+  const text = `${home}/qg-captures/${LOT}/1-a.png`;
+  assert.equal(await publishCaptures(text, { root: tmp('vide'), base: BASE, post: async (l, f) => { sent.push(`${l}/${f}`); return true; } }), text);
+  assert.deepEqual(sent, []);
+});
+
+test('captures : des images rangées hors d’un lot (…/scratchpad/shots/x.png) partent dans un lot « vrac »', async () => {
+  const scratch = fs.realpathSync(tmp('scratchpad2'));
+  fs.mkdirSync(path.join(scratch, 'shots'));
+  fs.writeFileSync(path.join(scratch, 'shots', 'apres-board-ordinateur-clair.png'), PNG);
+  fs.writeFileSync(path.join(scratch, 'shots', 'apres.board sombre.png'), PNG);
+  fs.writeFileSync(path.join(scratch, 'shots', 'faux.png'), 'pas une image');
+  const a = path.join(scratch, 'shots', 'apres-board-ordinateur-clair.png');
+  const now = new Date('2027-01-01T00-05-00.000Z'.replace(/T(\d\d)-(\d\d)-/, 'T$1:$2:'));
+  const lot = 'vrac-2027-01-01T00-05-00-000Z';
+  const sent: string[] = [];
+  const post = async (l: string, f: string) => { sent.push(`${l}/${f}`); return true; };
+  const out = await publishCaptures(`Après : ${a} et ${path.join(scratch, 'shots', 'faux.png')}.`, { root: tmp('vide2'), base: BASE, post, now });
+  assert.ok(sent.includes(`${lot}/apres-board-ordinateur-clair.png`));
+  assert.ok(!sent.some((s) => s.endsWith('/faux.png')), 'un faux PNG ne quitte pas le Mac');
+  assert.ok(out.startsWith(`Après : ${BASE}/captures/${lot}/apres-board-ordinateur-clair.png et `), out);
+  // au-delà de 3 liens : la galerie du lot
+  const many = ['a', 'b', 'c', 'd'].map((n) => { const f = path.join(scratch, 'shots', `${n}.png`); fs.writeFileSync(f, PNG); return f; });
+  const out2 = await publishCaptures(many.join('\n'), { root: tmp('vide3'), base: BASE, post, now });
+  assert.equal(out2, many.map(() => `${BASE}/captures/${lot}`).join('\n'));
+  // un nom à points ou espaces devient un nom que le QG accepte
+  sent.length = 0;
+  await publishCaptures(`\`${path.join(scratch, 'shots', 'apres.board sombre.png')}\``, { root: tmp('vide4'), base: BASE, post, now });
+  assert.deepEqual(sent, []); // l'espace coupe le chemin : rien d'inventé
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
