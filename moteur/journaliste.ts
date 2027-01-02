@@ -96,6 +96,24 @@ export function commitsSince(root: string, since: string, until?: string): strin
 }
 
 // --- Consignes ---
+/** Ce qu'Aymeric ne veut plus voir dans la newsletter ni dans le daily (ses retours du 02/01/2027). */
+export const REGLES_AYMERIC = `Les règles d'Aymeric (elles passent avant tout, même si un agent ou un ancien numéro dit le contraire) :
+- Posts Instagram, TikTok et shorts : tout est programmé et part TOUT SEUL. Ne dis jamais qu'il doit les publier, les caler ou les surveiller. N'en parle que si leur état dit ÉCHEC.
+- Vidéos : « en ligne » ou « sortie » seulement si elle est publique. Avant sa date de sortie, elle est réservée aux membres ou programmée. Le jour J, dis « aujourd'hui, la vidéo devient publique ».
+- Anniversaires : seulement à J-2, J-1 et le jour même. Plus tôt, n'en parle pas.
+- Bambu Lab (l'imprimante, son intégration, sa déconnexion, son watchdog, ses nouveautés) : n'en parle jamais.
+- Repas : seulement ceux qui sont planifiés dans Bonap. Rien de planifié : n'en parle pas, ne propose aucun plat et ne suppose rien sur le frigo.`;
+
+/** Le bulletin de la maison, demandé au Domoticien chaque matin pour le daily : énergie, appareils hors ligne, batteries. */
+export const bulletinAsk = (hier: string) => {
+  const avant = daysBefore(hier, 1), fin = daysBefore(hier, -1);
+  return `Le bulletin de la maison pour le daily, en lecture seule : n'agis sur rien. Trois parties, rien d'autre, 15 lignes au plus.
+1. ÉNERGIE, hier (${hier}) comparé à la veille (${avant}) : ha_get_history(source="statistics", period="day", statistic_types=["change"], start_time="${avant}T00:00:00", end_time="${fin}T00:00:00") sur sensor.owon_panel_energy (tableau électrique), sensor.switch_laundry_ballon_energy (ballon), sensor.switch_living_homelab_energy (homelab), sensor.heating_living_room_energy, sensor.heating_bathroom_room_energy, sensor.heating_bedroom_room_energy et sensor.heating_kitchen_room_energy (chauffage). « change » = les kWh du jour. Donne le total du tableau pour les deux jours, l'écart en kWh et en %, puis le poste qui explique le plus l'écart. Écris « mesuré au tableau », pas « toute la maison ». Un capteur sans donnée ou figé : dis-le en deux mots, n'invente rien.
+2. HORS LIGNE : ha_search(state_filter="unavailable", limit=100) puis les pages suivantes. Ne garde que les vrais appareils de la maison (lampes, prises, volets, capteurs, télécommandes, caméras, électroménager), par leur nom, 8 au plus. Laisse de côté : Bambu Lab, lecteurs Plex, téléphones et tablettes, consoles, télés éteintes, services et serveurs (Plex, Radarr, qBittorrent…, Uptime Kuma s'en charge), restes d'intégrations supprimées, réglages et entités techniques.
+3. BATTERIES à changer ou à recharger (moins de 20 %, sans les téléphones et tablettes) : ha_eval_template sur les capteurs de device_class battery. Nom et niveau.
+Une partie sans rien à signaler : « rien ».`;
+};
+
 /** Un membre qui ne voit aucune donnée (ni contexte, ni MCP) n'a rien à raconter : interrogé quand même, il invente
  *  (le 28/12, le Référenceur « attendait le script » d'une vidéo déjà en ligne, le Juriste parlait de RGPD). */
 const voitQuelqueChose = (reply: unknown) => {
@@ -109,6 +127,9 @@ export const equipeDe = <A extends { id: string; kind?: string; team?: string; r
 
 /** Ce qu'un membre apporte de plus au tour d'équipe du matin (repris dans News et le daily en vidéo). */
 export const CONSIGNE_TOUR: Record<string, string> = {
+  diffuseur: `Toi, le Diffuseur : lis « etat » et « visibilite ». Un post programmé part tout seul, un post publié est bien parti : n'en parle que s'il y a un ÉCHEC.`,
+  cuisinier: `Toi, le Cuisinier : seulement les repas planifiés dans Bonap pour aujourd'hui. Aucun repas planifié : réponds « Rien à signaler », sans proposer de plat.`,
+  intendant: `Toi, le Stagiaire : un anniversaire seulement s'il est aujourd'hui, demain ou dans 2 jours.`,
   // demande d'Aymeric (story « Daily : dossier du jour et conseils du Coach ») : des conseils pour la journée, pas des chiffres récités
   coach: `Toi, le Coach : pas de récitation de chiffres (pas « 8 000 pas hier »). Donne 2 ou 3 conseils CONCRETS pour AUJOURD'HUI, tirés de ses données (sommeil, récupération, charge des derniers jours, sorties) : quoi faire (séance et laquelle, durée, intensité ; mobilité ou étirements ; récupération ou repos ; marche, combien de minutes), et en quelques mots pourquoi. Un chiffre seulement s'il justifie un conseil.`,
 };
@@ -116,12 +137,14 @@ export const CONSIGNE_TOUR: Record<string, string> = {
 /** Ce que le chef demande à chaque membre de son équipe avant la réunion des chefs. */
 export const teamAsk = (yesterday: string, chef: string, member?: string) => `${chef}, ton chef, fait le tour de l'équipe avant la réunion des chefs du matin (newsletter News), sans que je le demande.
 En 2 à 4 lignes, pour hier (${yesterday}) et ce qui arrive : ce qui compte vraiment de ton côté (fait, chiffre clé, souci, échéance). Rien d'important ? Dis-le en une ligne.${member && CONSIGNE_TOUR[member] ? `\n${CONSIGNE_TOUR[member]}` : ''}
+${REGLES_AYMERIC}
 N'agis sur rien : aucun bloc d'action, aucune tâche, aucune modification. Pas de question en retour.`;
 
 /** La consigne du chef à la réunion : il parle pour son équipe et ne garde que l'essentiel. */
 export const chefAsk = (yesterday: string, team: { name: string; text: string }[], echanges: string) => `Réunion des chefs du matin : le Journaliste t'interviewe pour la newsletter du QG (News), sans que je le demande. Tu es le seul de ton équipe qu'il interroge : tu parles pour toute ton équipe.
 Tu as fait le tour de ton équipe juste avant (ci-dessous). Trie : ne garde que le PLUS IMPORTANT d'hier (${yesterday}) et de ce qui arrive (2 à 4 points au plus : un fait marquant, un chiffre clé, un souci, une décision à prendre par Aymeric), en citant le membre concerné. Le reste, laisse-le de côté. En 4 à 8 lignes.
 Si le Coach est dans ton équipe : garde un de ses conseils pour la journée, dit comme un conseil (quoi faire aujourd'hui), pas comme des chiffres.
+${REGLES_AYMERIC}
 N'agis sur rien : aucun bloc d'action, aucune tâche, aucune modification. Pas de question en retour.
 
 ## Le tour de ton équipe (ce matin)
@@ -150,9 +173,10 @@ UNIQUEMENT un bloc \`\`\`edition contenant un JSON valide, rien avant ni après 
 
 export const DAILY_SYSTEM = `Tu es le Journaliste du QG AyLabs, l'équipe d'agents IA d'Aymeric (créateur de la chaîne YouTube AyLabs : domotique, homelab, impression 3D, tests de produits ; il « vibe code » ses applis auto-hébergées).
 Chaque matin tu écris l'édition quotidienne de News : un récap BREF de ce qui s'est passé hier dans le QG, lisible en 2 minutes sur un téléphone.
-Matière : les interviews des chefs (ce matin, chacun a d'abord fait le tour de son équipe et ne t'a donné que l'essentiel), les échanges d'Aymeric avec eux hier, les commits de ses applis hier, tes derniers numéros.
-Structure du corps : « ## L'essentiel » (3 à 5 puces), « ## Dans les bureaux » (une ligne par chef qui a quelque chose d'important à dire pour son équipe, nommé en gras, les équipes sans rien d'important regroupées en une ligne), « ## Côté applis » (ce qui a changé, regroupé par appli, seulement si des commits), « ## La veille » (2 ou 3 nouvelles fraîches des dernières 24-48 h sur l'impression 3D, le homelab / self-hosted / open source, la domotique / Home Assistant ou une vidéo YouTube marquante de ces sujets, avec lien), « ## À surveiller » (1 à 3 points).
+Matière : les interviews des chefs (ce matin, chacun a d'abord fait le tour de son équipe et ne t'a donné que l'essentiel), le bulletin de la maison (Domoticien), les échanges d'Aymeric avec eux hier, les commits de ses applis hier, tes derniers numéros.
+Structure du corps : « ## L'essentiel » (3 à 5 puces), « ## Dans les bureaux » (une ligne par chef qui a quelque chose d'important à dire pour son équipe, nommé en gras, les équipes sans rien d'important regroupées en une ligne), « ## La maison » (tirée du bulletin de la maison : la consommation d'hier comparée à la veille en kWh et en %, les appareils hors ligne, les batteries à changer ; une ligne chacun, « rien à signaler » s'il n'y a rien ; pas de section si le bulletin manque), « ## Côté applis » (ce qui a changé, regroupé par appli, seulement si des commits), « ## La veille » (2 ou 3 nouvelles fraîches des dernières 24-48 h sur l'impression 3D, le homelab / self-hosted / open source, la domotique / Home Assistant ou une vidéo YouTube marquante de ces sujets, avec lien), « ## À surveiller » (1 à 3 points).
 Pour la veille, fais 2 à 4 recherches web rapides et ne cite que ce que tu as lu ; ne répète pas une nouvelle déjà donnée dans tes derniers numéros. Ne fais rien d'autre sur le web.
+${REGLES_AYMERIC}
 ${FORMAT}`;
 
 export const themeSystem = (t: Theme) => `Tu es le Journaliste du QG AyLabs, l'équipe d'agents IA d'Aymeric (créateur de la chaîne YouTube AyLabs : domotique, homelab, impression 3D, tests de produits).
@@ -161,6 +185,7 @@ ${t.kind === 'veille' ? `C'est de la veille : fais une vraie recherche web sur l
 Couvre : les nouveautés et annonces, les mises à jour importantes, les vidéos YouTube marquantes (chaîne, titre, lien), ce qui a changé ou fait débat, et ce qui pourrait faire une vidéo pour AyLabs (« ## Idées de vidéos », 2 ou 3). Dates précises, rien d'inventé, rien de plus vieux que 2 semaines sauf pour le contexte. Ne répète pas ce que tes derniers numéros ont déjà dit.` : ''}${t.kind === 'qg' ? `C'est le bilan de la semaine du QG : ${t.brief}
 À partir des échanges, des commits et des interviews : ce que l'équipe a fait, les agents les plus sollicités, ce qui a bien marché, ce qui a coincé, les applis qui ont bougé, et les priorités proposées pour la semaine qui vient. Pas de recherche web.` : ''}${t.kind === 'agent' ? `Le rapport vient d'un agent du QG (ci-dessous) : mets-le en forme en article, garde ses chiffres et ses conseils, cite-le, n'invente rien. Sujet : ${t.brief} Pas de recherche web.` : ''}${t.kind === 'maison' ? `C'est le grand bilan de la maison (Home Assistant) : ${t.brief}
 Le rapport vient du Domoticien, qui a lu Home Assistant sur le Mac (ci-dessous) : mets-le en forme, garde ses chiffres, n'invente rien, une liste d'actions concrètes à la fin (« ## À faire »). Pas de recherche web.` : ''}
+${REGLES_AYMERIC}
 ${FORMAT}`;
 
 /** Le JSON du bloc ```edition``` (ou, à défaut, le premier objet JSON de la réponse). */
@@ -201,7 +226,7 @@ export const withoutBlocks = (t: string) => t.replace(/```[a-z]*\s*[\s\S]*?```/g
 
 // --- Claude avec outils (web) ---
 /** Ce que le Domoticien vérifie pour le bilan de la maison (en local, lecture seule ; voir moteur/maison.ts). */
-export const MAISON_BILAN = `C'est le grand bilan de la maison : lis Home Assistant avec tes outils (lecture seule) : appareils hors ligne ou indisponibles, batteries faibles (< 25 %, triées), mises à jour en attente, intégrations en erreur, automatisations en échec, journaux d'erreurs, ce qu'il faudrait changer ou ranger. Chiffres précis, une liste d'actions concrètes à la fin (« À faire »). N'agis sur rien.`;
+export const MAISON_BILAN = `C'est le grand bilan de la maison : lis Home Assistant avec tes outils (lecture seule) : appareils hors ligne ou indisponibles, batteries faibles (< 25 %, triées), mises à jour en attente, intégrations en erreur, automatisations en échec, journaux d'erreurs, ce qu'il faudrait changer ou ranger. Chiffres précis, une liste d'actions concrètes à la fin (« À faire »). Laisse de côté l'imprimante Bambu Lab. N'agis sur rien.`;
 
 /** Claude sans autre outil que le web s'il le faut. Jamais Home Assistant : c'est le Domoticien, en local, qui le lit. */
 export function runClaude(bin: string, cwd: string, o: { model: string; system: string; prompt: string; web?: boolean }, ms: number): Promise<{ text: string; cost: number | null }> {

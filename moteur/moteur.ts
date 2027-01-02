@@ -29,7 +29,7 @@ import { parseRelay, relayRules, type Relay } from './relais.ts';
 import { AMELIORATEUR, RECENT, addNoted, eveningAsk, exchangesBrief, newSince, notedTitles, readNoted, recentChanges, roundAsk } from './ameliorateur.ts';
 import { startTelegram, type FilmVu } from './telegram.ts';
 import { VEILLE_SYSTEM, budgetVideos, costEach, decide, mcpConfig, readJournal, runNote, runVeille, veilleArgs, veillePrompt, type Trigger, type VideoPlan } from './veille-video.ts';
-import { DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, news, commitsSince, daysBefore, deepAsk, MAISON_BILAN, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
+import { bulletinAsk, DAILY_SYSTEM, JOURNALISTE, NEWS_URL, chefAsk, news, commitsSince, daysBefore, deepAsk, MAISON_BILAN, equipeDe, exchangesBetween, teamAsk, jourDe, lastEditions, newsSettings, parseEdition, pool, projetsBrief, publish, runClaude, themeSystem, withSummaries, withoutBlocks, type Edition, type Interview, type Theme } from './journaliste.ts';
 import { TODO_RULES, confirmation, parseActions, type NewTask, type TaskChange } from './actions.ts';
 import { conversation } from '../shared/routing.ts';
 import { TEAMS, TEAM_LABEL, type Ask, type ReplyContext, type Turn } from '../shared/types.ts';
@@ -708,6 +708,11 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
       //    puis lui seul répond au Journaliste, en ne gardant que le plus important. Personne ne fait rien (dry).
       const chefs = AGENTS.filter((a) => a.kind === 'chef' && a.reply);
       actif.step('réunion des chefs');
+      // le bulletin de la maison (énergie, hors ligne, batteries), à part : le tour du Chef maison n'en garderait que des miettes
+      const dom = AGENTS.find((a) => a.id === RICK)!;
+      const bulletinTrack = track({ agent: dom.id, text: 'bulletin de la maison', step: 'relève énergie, appareils et batteries' });
+      const bulletinP = reply({ agent: dom.id, name: dom.name, role: dom.role, text: bulletinAsk(yesterday), dry: true })
+        .catch((e: Error) => { log(`bulletin de la maison : ${e.message}`); return null; }).finally(() => bulletinTrack.done());
       interviews = (await pool(chefs, 3, async (c) => {
         let cost = 0;
         const membres = equipeDe(c, AGENTS);
@@ -727,7 +732,8 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
           return { agent: c.id, name: c.name, text: r.text.slice(0, 2500), cost: cost + (r.cost ?? 0) };
         } catch (e) { log(`interview de ${c.name} : ${(e as Error).message}`); return null; } finally { b.done(); }
       })).filter((x): x is Interview & { cost: number } => !!x);
-      const interviewCost = interviews.reduce((s, i) => s + ((i as { cost?: number }).cost ?? 0), 0);
+      const bulletin = await bulletinP;
+      const interviewCost = (bulletin?.cost ?? 0) + interviews.reduce((s, i) => s + ((i as { cost?: number }).cost ?? 0), 0);
       interviews = interviews.map(({ agent, name, text }) => ({ agent, name, text }));
       // 2. l'édition quotidienne
       actif.step('écrit le récap et fait sa veille');
@@ -735,6 +741,9 @@ async function writeNews(o: { daily?: boolean; theme?: string | null } = {}): Pr
 
 ## Les interviews des chefs (ce matin, après le tour de leur équipe)
 ${interviews.map((i) => `### ${i.name} (id ${i.agent})\n${i.text}`).join('\n\n') || 'Personne n’a répondu.'}
+
+## Le bulletin de la maison (Domoticien, ce matin)
+${bulletin?.text.slice(0, 3000) ?? 'Indisponible ce matin.'}
 
 ## Les échanges d'Aymeric avec les agents hier
 ${exchangesBetween(asks, names, yesterday, yesterday)}

@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { REGLES_AYMERIC } from './journaliste.ts';
 
 const run = promisify(execFile);
 
@@ -98,7 +99,7 @@ export const DOSSIER_MOTS = '60 à 80 mots';
 const hm = (m: number | null | undefined) => (m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
 /**
  * Le point du jour à partir du planning de Creator Studio (rendez-vous et tâches Todo du jour, non faites) et des
- * contacts de People (anniversaires dans les 7 jours, contacts masqués exclus).
+ * contacts de People (anniversaires à J-2, J-1 et le jour même, contacts masqués exclus).
  */
 export function jourFrom(board: unknown, contacts: unknown, date: string, meteo: Meteo | null = null): Jour {
   const b = (board ?? {}) as { days?: { date: string; events?: { summary?: string; start?: number; allDay?: boolean }[]; tasks?: { title?: string; done?: boolean; overdue?: boolean; placement?: { startTime?: string } }[] }[] };
@@ -107,7 +108,7 @@ export function jourFrom(board: unknown, contacts: unknown, date: string, meteo:
   const taches = (day?.tasks ?? []).filter((t) => t.title && !t.done)
     .map((t) => ({ title: String(t.title).slice(0, 80), ...(t.placement?.startTime ? { time: t.placement.startTime } : {}), ...(t.overdue ? { overdue: true } : {}) })).slice(0, 7);
   const list = Array.isArray(contacts) ? contacts as { name?: string; nickname?: string | null; hidden?: boolean; next_birthday?: { days: number; turning?: number | null } | null }[] : [];
-  const anniversaires = list.filter((c) => c.name && !c.hidden && c.next_birthday && c.next_birthday.days >= 0 && c.next_birthday.days <= 7)
+  const anniversaires = list.filter((c) => c.name && !c.hidden && c.next_birthday && c.next_birthday.days >= 0 && c.next_birthday.days <= 2)
     .sort((x, y) => x.next_birthday!.days - y.next_birthday!.days)
     .map((c) => {
       const d = c.next_birthday!.days;
@@ -123,7 +124,7 @@ export function jourText(j: Jour): string {
     `Météo : ${m ? [m.condition, m.temp != null ? `${m.temp} degrés maintenant` : '', m.min != null ? `minimum ${m.min}` : '', m.max != null ? `maximum ${m.max}` : '', m.rain != null ? `pluie ${m.rain} pour cent` : '', m.summary ?? ''].filter(Boolean).join(', ') : 'inconnue (ne pas en parler)'}`,
     `Rendez-vous du jour : ${j.agenda.map((a) => `${a.time} ${a.title}`).join(' ; ') || 'aucun'}`,
     `Tâches du jour à faire : ${j.taches.map((t) => `${t.title}${t.time ? ` (à ${t.time})` : ''}${t.overdue ? ' (en retard)' : ''}`).join(' ; ') || 'aucune'}`,
-    `Anniversaires des 7 prochains jours : ${j.anniversaires.map((a) => `${a.name} ${a.when}${a.age ? `, ${a.age} ans` : ''}`).join(' ; ') || 'aucun'}`,
+    `Anniversaires (aujourd'hui, demain ou après-demain) : ${j.anniversaires.map((a) => `${a.name} ${a.when}${a.age ? `, ${a.age} ans` : ''}`).join(' ; ') || 'aucun'}`,
   ].join('\n');
 }
 
@@ -152,12 +153,14 @@ Tu écris le script à partir de l'édition du jour de News et des interviews de
 Déroulé :
 Tu es le CHEF du daily : tu le mènes et tu coordonnes, tu passes la parole, tu relances, tu fais les liens entre les équipes. Glisse quelques touches d'humour (une ou deux petites blagues légères, jamais aux dépens de l'info).
 1. Toi (agent "journaliste") : bonjour Aymeric, la date, puis L'ESSENTIEL tout de suite (les 2 ou 3 points vraiment importants, le plus important d'abord). 40 à 70 mots.
-2. Le point du jour, juste après (seulement ce qui existe dans « Le point du jour », rien d'inventé) : une prise de parole "rubrique": "meteo" par celui qui a la météo (15 à 35 mots, ce qu'il faut prévoir : parapluie, manteau), une "rubrique": "taches" par celui qui a la journée (les rendez-vous et les tâches du jour, 20 à 50 mots, sans tout lire si la liste est longue), une "rubrique": "anniversaires" s'il y en a dans les 7 jours (10 à 30 mots, celui d'aujourd'hui en premier). Pas de rubrique sans données.
+2. Le point du jour, juste après (seulement ce qui existe dans « Le point du jour », rien d'inventé) : une prise de parole "rubrique": "meteo" par celui qui a la météo (15 à 35 mots, ce qu'il faut prévoir : parapluie, manteau), une "rubrique": "taches" par celui qui a la journée (les rendez-vous et les tâches du jour, 20 à 50 mots, sans tout lire si la liste est longue), une "rubrique": "anniversaires" s'il y en a dans « Le point du jour » (10 à 30 mots, celui d'aujourd'hui en premier). Pas de rubrique sans données.
 2 bis. Si « Les vidéos regardées cette nuit » n'est pas vide : toi, un récap de ta veille vidéo (20 à 60 mots) : combien de vidéos, la plus marquante et pourquoi elle marche, la leçon pour AyLabs. Rien d'inventé.
 3. Les chefs, un par prise de parole, du plus important au moins important : chacun parle à la première personne pour son équipe (« de mon côté », « le Sysadmin a vu… »), 35 à 90 mots, des faits, des chiffres, ce qu'Aymeric doit décider. Un chef sans rien d'important ne parle pas : tu le résumes d'une phrase dans ta conclusion. Tu peux passer la parole par une relance très courte (ta prise de parole, 12 mots au plus), sans en abuser.
 4. Si « Le dossier du jour » n'est pas vide : toi, en clôture, une prise de parole "rubrique": "dossier" d'environ 30 secondes (${DOSSIER_MOTS}) : le sujet du dossier, son idée forte, un ou deux chiffres ou conseils qui en sortent, et une invitation à le lire dans News. Rien d'inventé, seulement ce qui est dans le dossier. Pas de dossier : pas de prise de parole "dossier".
 5. Toi pour conclure : ce qu'il faut surveiller ou décider aujourd'hui, en 15 à 35 mots, puis « À demain ».
 Le passage du Coach (dans le récap du Chef maison) : des conseils actionnables pour la journée (quoi faire : une séance et laquelle, de la mobilité, de la récupération, une marche de tant de minutes), jamais une liste de chiffres comme le nombre de pas ; un chiffre seulement s'il justifie le conseil.
+Dans le récap du Chef maison, tire aussi de la section « La maison » de l'édition : la consommation d'hier comparée à la veille, puis les appareils hors ligne et les batteries à changer s'il y en a.
+${REGLES_AYMERIC}
 Au total 650 mots au plus (moins de 5 minutes). Le plus important est toujours dit en premier : les derniers chefs peuvent être coupés (le dossier du jour et ta conclusion restent).
 Écris pour l'oral : phrases courtes, pas de markdown, pas d'emoji, pas de parenthèses, pas d'abréviations (« par exemple », pas « ex. »), pas d'adresses web ni d'identifiants techniques illisibles, « pour cent » plutôt que « % », les heures en toutes lettres (« vingt-trois heures »). Tutoiement d'Aymeric, ton vivant mais sobre. N'invente rien : seulement ce qui est dans la matière.
 Les retours d'Aymeric sur les podcasts précédents (s'il y en a) passent avant ces consignes : applique-les.

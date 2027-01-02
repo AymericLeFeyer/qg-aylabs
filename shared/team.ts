@@ -5,18 +5,45 @@ import type { AgentDef, Llm, Tool } from './types.ts';
 const REMOTION = '-Users-aymeric-Git-aylabs-remotion';
 
 /** Le planning des vidéos (productions pas encore sorties de Creator Studio), sans les scripts. */
+/** La date et l'heure de Paris d'un instant ISO : « 2027-01-02 10:00 ». */
+const parisHeure = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).slice(0, 16);
+const parisJour = (decalage = 0) => parisHeure(new Date(Date.now() + decalage * 864e5).toISOString()).slice(0, 10);
+
+/** Où en est un post, en toutes lettres : le 02/01/2027, le Diffuseur (IA locale) lisait « publie: null » sur les posts
+ *  programmés du jour et annonçait qu'ils étaient à publier à la main, et que ceux de la veille n'étaient pas partis. */
+export function etatPost(p: any): string {
+  const ratees = (p.attempts ?? []).filter((a: any) => a.status === 'failed').map((a: any) => a.platform);
+  const parties = (p.attempts ?? []).filter((a: any) => a.status === 'published').map((a: any) => a.platform);
+  const manquees = ratees.filter((x: string) => !parties.includes(x));
+  if (manquees.length) return `ÉCHEC sur ${[...new Set(manquees)].join(', ')}`;
+  if (parties.length) return `publié tout seul le ${parisHeure(p.publishStartedAt ?? p.scheduledAt)}`;
+  if (p.publishStartedAt) return 'publication en cours';
+  if (p.scheduledAt) return `programmé : partira tout seul le ${parisHeure(p.scheduledAt)}, rien à faire`;
+  return 'brouillon, pas programmé';
+}
+
+/** Une vidéo déjà déposée sur YouTube n'est pas publique avant sa date de sortie : en avant-première pour les membres
+ *  (annoncée sur Discord), ou programmée. */
+export function visibiliteVideo(p: any, jour = parisJour()): string | undefined {
+  if (!p.videoExternalId || !p.plannedDate) return undefined;
+  const membres = p.discordAnnouncedAt ? 'en avant-première, réservée aux membres' : 'programmée, pas encore visible';
+  if (p.plannedDate > jour) return `PAS PUBLIQUE : ${membres} ; devient publique le ${p.plannedDate}`;
+  if (p.plannedDate === jour) return `devient publique AUJOURD’HUI pour tout le monde (jusque-là ${membres})`;
+  return `publique depuis le ${p.plannedDate}`;
+}
+
 const PLANNING = {
-  label: 'Planning des vidéos pas encore sorties (productions Creator Studio : idea = idée, in_progress = en cours, done = prête ; prevue = date de sortie prévue ; programmee = déjà mise en ligne sur YouTube, elle sortira toute seule à sa date : rien à faire ni à attendre ; etapes = ce qui est coché dans la fiche, la seule source de vérité sur l’avancée)',
+  label: 'Planning des vidéos pas encore sorties (productions Creator Studio : idea = idée, in_progress = en cours, done = prête ; prevue = date de sortie prévue ; programmee = déjà déposée sur YouTube, elle sortira toute seule à sa date : rien à faire ni à attendre ; visibilite = qui peut la voir : ne dis « en ligne » ou « sortie » que si elle est publique ; etapes = ce qui est coché dans la fiche, la seule source de vérité sur l’avancée)',
   url: 'https://aylabs-creator-studio.lefeyer.fr/api/productions',
   // une vidéo « done » dont la sortie est à venir est programmée (le 28/12, Ayko #2, prête pour le 02/01, avait disparu
   // du planning et le Chef vidéo croyait son script encore attendu)
-  pick: (d: any) => (Array.isArray(d) ? d : d.items).filter((p: any) => p.status !== 'done' || String(p.plannedDate ?? '') >= new Date().toISOString().slice(0, 10))
+  pick: (d: any) => (Array.isArray(d) ? d : d.items).filter((p: any) => p.status !== 'done' || String(p.plannedDate ?? '') >= parisJour(-1))
     .sort((a: any, b: any) => (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) || String(a.plannedDate ?? '9').localeCompare(String(b.plannedDate ?? '9')))
     .map((p: any) => {
       const fait = new Set((p.steps ?? []).map((s: any) => s.stepId));
       const nommees = (p.stepIds ?? []).filter((s: string) => !/^[0-9a-f-]{36}$/.test(s));
       return {
-        titre: p.title, statut: p.status, prevue: p.plannedDate, programmee: p.status === 'done' && p.videoExternalId ? true : undefined, commencee: p.startDate, chaine: p.channelName, format: p.format,
+        titre: p.title, statut: p.status, prevue: p.plannedDate, programmee: p.status === 'done' && p.videoExternalId ? true : undefined, visibilite: p.status === 'done' ? visibiliteVideo(p) : undefined, commencee: p.startDate, chaine: p.channelName, format: p.format,
         enPause: p.pausedAt ? (p.pausedReason || 'oui') : undefined,
         etapes: (p.stepIds ?? []).length ? `${fait.size}/${p.stepIds.length} faites${nommees.length ? ` (restent : ${nommees.filter((s: string) => !fait.has(s)).join(', ') || 'aucune nommée'})` : ''}` : undefined,
         aFaire: (p.todos ?? []).filter((t: any) => !t.checked).map((t: any) => t.label).slice(0, 8),
@@ -586,10 +613,10 @@ export const AGENTS: AgentDef[] = [
       { tool: 'creator-studio', access: 'lecture', via: 'api', note: 'calendrier des vidéos (productions), planning (créneaux de travail, agenda) et brouillons de posts ; la publication reste dans Creator Studio' },
     ],
     reply: { context: [
-      { label: 'Posts prévus et en brouillon (Creator Studio)', url: 'https://aylabs-creator-studio.lefeyer.fr/api/post-drafts',
+      { label: 'Posts prévus et en brouillon (Creator Studio ; heures de Paris). « etat » dit tout : un post programmé part TOUT SEUL, Instagram compris, Aymeric n’a rien à faire ; un post publié est bien parti', url: 'https://aylabs-creator-studio.lefeyer.fr/api/post-drafts',
         pick: (d: any) => d.filter((p: any) => !p.archivedAt && (!p.plannedDate || p.plannedDate >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)))
           .sort((a: any, b: any) => String(a.plannedDate ?? '9').localeCompare(String(b.plannedDate ?? '9'))).slice(0, 40)
-          .map((p: any) => ({ titre: p.title, texte: String(p.description ?? '').slice(0, 300), prevu: p.plannedDate, programme: p.scheduledAt, plateformes: p.platforms, publie: p.publishStartedAt })) },
+          .map((p: any) => ({ titre: p.title, texte: String(p.description ?? '').slice(0, 300), prevu: p.plannedDate, plateformes: p.platforms, etat: etatPost(p) })) },
       PLANNING,
       AGENDA,
     ] },

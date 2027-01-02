@@ -71,19 +71,20 @@ test('podcast : retours appliqués, voix demandée, retours impossibles', async 
   assert.deepEqual(r.unhandled, ['Mettre la tête de Tony plus grosse']);
 });
 
-test('le point du jour : tâches non faites, rendez-vous, anniversaires dans les 7 jours (masqués exclus)', () => {
+test('le point du jour : tâches non faites, rendez-vous, anniversaires à J-2, J-1 et jour J (masqués exclus)', () => {
   const board = { days: [{ date: '2026-12-21', events: [{ summary: 'Dentiste', start: 630 }, { summary: 'Noël', allDay: true }],
     tasks: [{ title: 'Test du QG', done: true }, { title: 'Répondre aux mails' }, { title: 'Navimow', overdue: true, placement: { startTime: '14:00' } }] }] };
   const contacts = [
     { name: 'Bastian Martin', next_birthday: { days: 0, turning: 30 } },
-    { name: 'Léa Dupont', nickname: 'Léa', next_birthday: { days: 4 } },
+    { name: 'Léa Dupont', nickname: 'Léa', next_birthday: { days: 2 } },
+    { name: 'Trop tôt', next_birthday: { days: 3 } },
     { name: 'Loin', next_birthday: { days: 20 } },
     { name: 'Caché', hidden: true, next_birthday: { days: 1 } },
   ];
   const j = jourFrom(board, contacts, '2026-12-21', { condition: 'rainy', temp: 6 });
   assert.deepEqual(j.agenda, [{ time: '10:30', title: 'Dentiste' }, { time: 'journée', title: 'Noël' }]);
   assert.deepEqual(j.taches, [{ title: 'Répondre aux mails' }, { title: 'Navimow', time: '14:00', overdue: true }]);
-  assert.deepEqual(j.anniversaires, [{ name: 'Bastian Martin', when: 'aujourd’hui', age: 30 }, { name: 'Léa', when: 'dans 4 j' }]);
+  assert.deepEqual(j.anniversaires, [{ name: 'Bastian Martin', when: 'aujourd’hui', age: 30 }, { name: 'Léa', when: 'dans 2 j' }]);
   assert.match(jourText(j), /pluie|rainy/);
   assert.deepEqual(jourFrom(null, null, '2026-12-21'), { meteo: null, taches: [], agenda: [], anniversaires: [] });
 });
