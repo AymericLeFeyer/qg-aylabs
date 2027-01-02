@@ -447,6 +447,8 @@ export const AGENTS: AgentDef[] = [
       'ha_get_logs', 'ha_get_integration', 'ha_config_list_helpers', 'ha_get_system_health',
       // agir (absents tant que ha-mcp est réglé en lecture seule)
       'ha_call_service', 'ha_bulk_control', 'ha_config_set_automation', 'ha_config_set_script', 'ha_config_set_scene',
+      // dashboards, lire et modifier (accord d'Aymeric, 02/01/2027) ; supprimer un dashboard ou une ressource reste interdit
+      'ha_config_get_dashboard', 'ha_config_set_dashboard',
     ], params: {
       ha_search: ['query', 'domain_filter', 'area_filter', 'limit'],
       ha_get_state: ['entity_id'],
