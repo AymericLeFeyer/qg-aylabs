@@ -262,8 +262,8 @@ async function replyCore({ agent: id, name, role, text, history = [], dry = fals
   if (!agent?.reply) throw new Error(`Agent sans réponse directe : ${id}`);
   // un GO dit au Sysadmin dans la conversation lance tout de suite l'intervention qui l'attend (moteur/intervention.ts)
   if (agent.reply.actions === 'homelab' && !dry && !String(text).startsWith(SUITE)) { const go = await goFromChat(String(text)).catch(() => null); if (go) return { text: go, cost: null }; }
-  // TEMPORAIRE (02/01/2027, accord d'Aymeric) : installer SA carte « tuile dessin » par HACS, puis à retirer
-  const temporaire = id === RICK && String(text).includes('AymericLeFeyer/ha-tuile-card') ? ['ha_get_hacs_info', 'ha_manage_hacs'] : undefined;
+  // TEMPORAIRE (02/01/2027, accord d'Aymeric) : vérifier que la ressource de SA carte « tuile dessin » est chargée, puis à retirer
+  const temporaire = id === RICK && String(text).includes('AymericLeFeyer/ha-tuile-card') ? ['ha_config_list_dashboard_resources'] : undefined;
   // la conversation : les 3 derniers échanges, 5 pour l'Améliorateur (il relit ce qui s'est passé)
   history = history.slice(id === AMELIORATEUR ? -RECENT : -3);
   // ses consignes : agents/<id>/CLAUDE.md, ou le CLAUDE.md du dossier de sa session
