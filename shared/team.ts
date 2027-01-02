@@ -420,6 +420,8 @@ export const AGENTS: AgentDef[] = [
       'ha_get_logs', 'ha_get_integration', 'ha_config_list_helpers', 'ha_get_system_health',
       // agir (absents tant que ha-mcp est réglé en lecture seule)
       'ha_call_service', 'ha_bulk_control', 'ha_config_set_automation', 'ha_config_set_script', 'ha_config_set_scene',
+      // TEMPORAIRE (02/01/2027, accord d'Aymeric) : créer les 6 entités de mise à jour (scrape + helpers), puis à retirer
+      'ha_set_integration', 'ha_config_set_helper',
     ], params: {
       ha_search: ['query', 'domain_filter', 'area_filter', 'limit'],
       ha_get_state: ['entity_id'],
