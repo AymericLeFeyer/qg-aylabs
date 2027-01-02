@@ -33,7 +33,8 @@ Le moteur a déjà choisi le dépôt : tu es dedans, sur `main`. Personne ne ré
    message, par exemple « … (tâche 3e91a7e8) » ; plusieurs tâches dans un commit : tous leurs ids courts. Le moteur
    cherche cet id dans les messages de commit pour passer la tâche « fait » si le compte rendu manque ou est coupé.
 5. Ne pousse pas et ne lance pas `ship` : c'est le Déployeur qui met en ligne juste après toi, si tu as commité.
-6. Termine par ton compte rendu, court (1 500 caractères au plus), sans titre : d'abord ce qu'Aymeric doit faire ou trancher
+6. Termine par ton compte rendu, court (1 500 caractères au plus), sans titre, **toujours en français** (même si le code,
+   les commits, les outils ou les rapports de ton équipe sont en anglais : Aymeric le lit en français sur son téléphone) : d'abord ce qu'Aymeric doit faire ou trancher
    (questions numérotées), puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits.
    Jamais « sans pousser » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
    Quand on t'a donné des tâches de Projets, ton DERNIER message contient toujours les lignes TACHE_… de chaque tâche,

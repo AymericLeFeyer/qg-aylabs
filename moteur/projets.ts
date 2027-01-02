@@ -552,6 +552,7 @@ Une tâche qui touche une autre appli que ce dépôt, un accès ou un service ex
 Un défaut repéré en chemin et non corrigé (hors périmètre), ou une vérification qui reste à faire : ne sors pas du périmètre, mais note-le en tâche par une ligne DEFAUT_NOTE (voir plus haut), en plus du compte rendu.
 S'il te manque une information pour finir une tâche (un choix, un accès, une précision), ne devine pas : fais ce que tu peux, puis pose tes questions.
 Ne t'arrête pas parce que certaines sont déjà faites : signale-les, puis fais les autres.
+Le compte rendu, lignes TACHE_ comprises, est toujours en français, même si le code ou les outils parlent anglais.
 À la toute fin de ton compte rendu, une ligne pour CHAQUE tâche ci-dessus, sans en oublier, exactement sous l'une de ces formes :
 TACHE_FAITE: <id> | <ce que tu as fait pour elle et son commit, en une ou deux phrases>
 TACHE_A_VERIFIER: <id> | <ce qui reste et tes questions pour Aymeric, en une ou deux phrases>
@@ -641,6 +642,11 @@ export async function settleTasks(r: Report, taken: string[], author: string, ex
 // Il note désormais chaque défaut hors périmètre par une ligne DEFAUT_NOTE ; le moteur la change en tâche dans le bon projet
 // (story « Défauts repérés »), et signale un défaut cité dans le compte rendu sans cette ligne.
 export const DEFAUTS_STORY = 'Défauts repérés';
+/** La langue du compte rendu : Aymeric le lit en français sur Telegram (le 01/01 à 01:05, un compte rendu est sorti en anglais). */
+export const LANGUE_RULES = `Ton compte rendu est toujours écrit en français, en entier, quelle que soit la langue du code, des commits, des outils,
+des logs ou des rapports de ton équipe : Aymeric le lit en français sur son téléphone. Traduis ce que tu cites d'anglais
+(garde tels quels les noms de fichiers, de commandes et les lignes TACHE_ / DEFAUT_NOTE / SUITE_DANS).`;
+
 export const DEFAUT_RULES = `Un défaut repéré pendant le chantier que tu ne corriges pas (hors périmètre, antérieur) ou une vérification qui reste
 à faire (« à voir à l'écran ») : ne le corrige pas, mais note-le en tâche, en plus de le dire dans le compte rendu, par une
 ligne à la fin (3 au plus), le moteur la crée dans le bon projet de Projets :

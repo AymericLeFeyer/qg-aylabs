@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { conversation } from '../shared/routing.ts';
 import { publishCaptures } from './captures.ts';
-import { DEFAUT_RULES } from './projets.ts';
+import { DEFAUT_RULES, LANGUE_RULES } from './projets.ts';
 import type { Turn } from '../shared/types.ts';
 
 export const GIT = path.join(os.homedir(), 'Git');
@@ -33,7 +33,7 @@ confie, dans le style du code autour, sans toucher aux autres fichiers (un autre
 temps). Vérifie ce que tu peux (typecheck, tests du module). Ne commite pas, ne pousse pas : le Tech lead s'en charge.
 Le garde-fou refuse une commande : ne le contourne jamais, dis-le. Un serveur ou un processus que tu as lancé, arrête-le
 toi-même avant de rendre la main (\`kill <pid>\`, \`pkill -f "<motif>"\` ou par son port) : rien ne reste au Tech lead ni à Aymeric.
-Termine par : fichiers modifiés, vérifications, doutes.`,
+Termine par : fichiers modifiés, vérifications, doutes, en français (le Tech lead le reprend pour Aymeric).`,
     tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'MultiEdit'],
     model: 'opus',
   },
@@ -53,7 +53,7 @@ Un serveur que tu lances toi-même (hors capture.ts, qui arrête le sien), arrê
 est libre. Rien ne doit rester au Tech lead ni à Aymeric.
 Termine par : ce qui passe, ce qui casse, les tests ajoutés, et pour une interface les chemins des captures, tels que
 capture.ts les affiche (chemins complets, un par ligne, sans les déplacer ni les recopier ailleurs) : le moteur les
-envoie au QG et les remplace par des liens https://qg.lefeyer.fr/captures/… qu'Aymeric ouvre depuis son téléphone.`,
+envoie au QG et les remplace par des liens https://qg.lefeyer.fr/captures/… qu'Aymeric ouvre depuis son téléphone. Ton rapport est en français (le Tech lead le reprend pour Aymeric).`,
     tools: ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'],
     model: 'sonnet',
   },
@@ -123,6 +123,7 @@ Fais la modification, vérifie-la, commite tes fichiers sur ${opts.branch ? 'ta 
 Termine par ton compte rendu, court (1 500 caractères au plus) : d'abord ce qu'Aymeric doit faire ou trancher (questions numérotées),
 s'il y en a ; puis une ligne par chose faite (commit, fichiers, vérification). Les détails vont dans les commits ou la doc.
 N'écris pas « sans pousser » ni « pas en ligne » : le Déployeur met en ligne tes commits juste après et le dit lui-même.
+${LANGUE_RULES}
 ${opts.busy?.length ? `\nD'autres agents (Monteur, Animateur…) travaillent en ce moment dans ce dépôt. Ces fichiers sont à eux, en cours : n'y touche pas
 et ne les commite pas ; ajoute seulement tes propres fichiers (git add <tes fichiers>, jamais -A ni .) :
 ${opts.busy.slice(0, 40).map((f) => `- ${f}`).join('\n')}
@@ -362,7 +363,8 @@ ${log}
 Lis ce log, corrige, vérifie (npm test, typecheck… ce que le projet a), puis commite seulement tes fichiers sur la même
 branche, dans un nouveau commit (pas d'amend). Ne pousse pas : le Déployeur relance la mise en ligne juste après toi.
 Si ça vient d'un workflow ou d'un secret que tu ne peux pas changer, dis-le clairement et ne commite rien.
-Termine par ton compte rendu complet (il remplace le précédent), avec à nouveau toutes les lignes TACHE_… de chaque tâche.`;
+Termine par ton compte rendu complet (il remplace le précédent), avec à nouveau toutes les lignes TACHE_… de chaque tâche.
+${LANGUE_RULES}`;
 }
 
 export interface RepairDeps {

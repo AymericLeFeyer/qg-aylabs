@@ -162,3 +162,17 @@ DEFAUT_NOTE: projets | fiche de story : titre écrasé et fin de titre coupée s
   const { devPrompt } = await import('../moteur/dev.ts');
   assert.match(devPrompt({ repo: 'qg-aylabs', name: 'Tech lead', text: 'x' }), /DEFAUT_NOTE/);
 });
+
+test('compte rendu du Tech lead : toujours en français (le 01/01 à 01:05, il était sorti en anglais)', async () => {
+  const { LANGUE_RULES, tasksBrief } = await import('../moteur/projets.ts');
+  const { devPrompt, retryPrompt, CREW } = await import('../moteur/dev.ts');
+  const { readFileSync } = await import('node:fs');
+  const fr = /compte rendu[^\n]*toujours[^\n]*en français/i;
+  assert.match(LANGUE_RULES, fr);
+  // le chantier seul, une suite dans un autre dépôt, une copie sur branche : la règle y est toujours
+  for (const o of [{}, { suite: true }, { branch: 'qg/x' }]) assert.match(devPrompt({ repo: 'projets', name: 'Tech lead', text: 'x', ...o }), fr);
+  assert.match(retryPrompt('log', 1), fr);
+  assert.match(tasksBrief({ project: { id: 'p', name: 'Projets' } as never, tasks: [], stories: [] }), /toujours en français/);
+  for (const m of Object.values(CREW)) assert.match(m.prompt, /en français/);
+  assert.match(readFileSync(new URL('../agents/developpeur/CLAUDE.md', import.meta.url), 'utf8'), /compte rendu[^\n]*toujours en français/);
+});
